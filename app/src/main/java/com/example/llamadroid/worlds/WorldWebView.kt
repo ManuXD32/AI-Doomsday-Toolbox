@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.MotionEvent
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -135,6 +136,12 @@ fun WorldWebView(
                 modifier = Modifier.matchParentSize(),
                 factory = { context ->
                     WebView(context).also { web ->
+                        // WRAP_CONTENT (the AndroidView default) makes WebView force a zero layout height, so pages
+                        // using html,body{height:100%;overflow:hidden} clip their canvas and show only fixed overlays.
+                        web.layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         state.web = web
                         configure(web)
                         web.webViewClient = WorldWebViewClient(context.applicationContext, state, onReady)
@@ -143,6 +150,7 @@ fun WorldWebView(
                                 onSave = { file -> if (state.pendingFile == null) state.pendingFile = file },
                                 onDiagnostics = { state.showPanel = true },
                                 onChromeHidden = { hidden -> currentOnChromeHidden?.invoke(hidden) },
+                                failedUrls = { state.diag.problemList().joinToString("\n") },
                             ),
                             "ADTHost",
                         )
@@ -152,6 +160,7 @@ fun WorldWebView(
                                     message.messageLevel().name, message.message().orEmpty(),
                                     message.sourceId(), message.lineNumber(),
                                 )
+                                logConsole(message)
                                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && !state.firstErrorLogged) {
                                     state.firstErrorLogged = true
                                     DebugLog.log("World page console error: " + message.message().orEmpty().take(160))
@@ -199,14 +208,19 @@ fun WorldWebView(
 /**
  * The `ADTHost` object injected into the page. Calls arrive on a WebView binder thread; they are
  * validated there and results are posted to the main thread. The page is untrusted model output, so
- * the surface is exactly three methods and [WorldDownloads] restricts what `saveFile` accepts.
+ * the surface is exactly four methods and [WorldDownloads] restricts what `saveFile` accepts.
  */
 private class WorldHostBridge(
     private val onSave: (WorldPendingFile) -> Unit,
     private val onDiagnostics: () -> Unit,
     private val onChromeHidden: (Boolean) -> Unit,
+    private val failedUrls: () -> String,
 ) {
     private val main = Handler(Looper.getMainLooper())
+
+    /** Blocked / 404 request URLs (newline separated, already truncated) for the in-page error panel. */
+    @JavascriptInterface
+    fun getFailedUrls(): String = failedUrls().take(FAILED_URLS_MAX_CHARS)
 
     @JavascriptInterface
     fun saveFile(name: String?, mime: String?, base64: String?) {
@@ -344,15 +358,34 @@ private class WorldWebViewClient(
         val path = if (url.host.equals(WORLDS_HOST, ignoreCase = true)) {
             url.path.orEmpty()
         } else {
-            WorldPageBuilder.rewriteUrl(urlString).also { if (it == null) state.diag.recordProblem("blocked", urlString) }
+            WorldPageBuilder.rewriteUrl(urlString, ::assetExists).also {
+                if (it == null) recordProblem("blocked", urlString)
+            }
         }
         val served = path?.let { serveAsset(it) }
         if (served != null) {
             state.diag.recordServed()
             return served
         }
-        if (path != null) state.diag.recordProblem("404", urlString)
+        if (path != null) recordProblem("404", urlString)
         return notFound()
+    }
+
+    private fun recordProblem(kind: String, url: String) {
+        state.diag.recordProblem(kind, url)
+        Log.w(LOG_TAG, "$kind ${url.take(LOG_MAX_CHARS)}")
+        DebugLog.log("World page $kind: ${url.take(LOG_MAX_CHARS)}")
+    }
+
+    private fun assetExists(path: String): Boolean {
+        val clean = path.trimStart('/')
+        if (clean.isEmpty() || clean.contains("..") || clean.contains('\\')) return false
+        return try {
+            appContext.assets.open("worlds/$clean").close()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun serveAsset(path: String): WebResourceResponse? {
@@ -383,4 +416,22 @@ private class WorldWebViewClient(
         // Rewritten CDN module imports are cross-origin from the page's point of view.
         val CORS_HEADERS = mapOf("Access-Control-Allow-Origin" to "*")
     }
+}
+
+private const val LOG_TAG = "WorldWebView"
+private const val LOG_MAX_CHARS = 300
+private const val FAILED_URLS_MAX_CHARS = 4000
+
+/** Every page console line goes to logcat and the in-app debug log (text truncated, no page content beyond it). */
+private fun logConsole(message: ConsoleMessage) {
+    val text = message.message().orEmpty().take(LOG_MAX_CHARS)
+    val where = message.sourceId().orEmpty().substringAfterLast('/').take(80) + ":" + message.lineNumber()
+    val level = message.messageLevel()
+    val line = "[$level] $text ($where)"
+    when (level) {
+        ConsoleMessage.MessageLevel.ERROR -> Log.e(LOG_TAG, line)
+        ConsoleMessage.MessageLevel.WARNING -> Log.w(LOG_TAG, line)
+        else -> Log.i(LOG_TAG, line)
+    }
+    DebugLog.log("World page console $line")
 }

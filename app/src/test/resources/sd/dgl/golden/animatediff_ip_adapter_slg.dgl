@@ -1,0 +1,53 @@
+# version: 0.0.0
+# AnimateDiff (text to video)
+
+var {
+    weights = "/models/realisticVision.safetensors"
+    model_path = "/models/mm_sd15_v3.safetensors"
+    vision_encoder_path = "/models/clip_vision_h.safetensors"
+    ip_adapter_path = "/models/ip-adapter-plus_sd15.safetensors"
+    ip_image_path = "/in/ref.png"
+    ip_strength = 0.6
+    output_path = "/out/clip.avi"
+    prompt = "photo of coastline, rocks, storm weather"
+    negative_prompt = ""
+    seed = 42
+    rng_type = "cuda"
+    steps = 20
+    cfg_scale = 8.0
+    method = "euler"
+    scheduler = "discrete"
+    width = 384
+    height = 384
+    frames = 16
+    fps = 8
+}
+
+fn main() {
+    base_unet = load_unet(weights, params_backend = "cpu")
+    motion = animatediff::load(model_path, params_backend = "cpu")
+    unet = animatediff::apply(base_unet, motion)
+    text = load_text_encoder(weights, params_backend = "cpu")
+    vae = load_vae(weights, params_backend = "cpu")
+    vision = load_vision_encoder(vision_encoder_path, params_backend = "cpu")
+    adapter = ip_adapter::load(ip_adapter_path, family = "sd1", params_backend = "cpu")
+    reference = image::load(ip_image_path)
+    embedding = encode_vision(vision, reference)
+    positive_image = ip_adapter::project(adapter, embedding)
+    negative_image = ip_adapter::project(adapter, encode_vision(vision, reference, zero_input = true))
+    base = tensor::zeros(latent_shape(vae, width = width, height = height, batch = frames))
+    rng = make_rng(rng_type, seed = seed)
+    positive_condition = ip_adapter::apply(encode_prompt(text, prompt), adapter, positive_image, strength = ip_strength)
+    negative_condition = ip_adapter::apply(encode_prompt(text, negative_prompt), adapter, negative_image, strength = ip_strength)
+    pos = predictor(unet, positive_condition)
+    neg = predictor(unet, negative_condition)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    skipped = predictor(unet, positive_condition, skip_layers = [6, 7])
+    pred = slg(guided, pos, skipped, scale = 2.0, start_step_fraction = 0.01, stop_step_fraction = 0.2)
+    sigmas = make_sigmas(guided, latent = base, scheduler = scheduler, steps = steps)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = pred, method = method, rng = rng)
+    video = vae_decode(vae, unet_to_vae_latents(vae, latent))
+    video::save(output_path, {frames = video, fps_num = fps, fps_den = 1})
+    return { video = video, latent = latent }
+}

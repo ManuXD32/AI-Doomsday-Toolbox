@@ -3,6 +3,7 @@ package com.example.llamadroid.service.ram
 import android.app.ActivityManager
 import android.content.Context
 import com.example.llamadroid.service.LlamaLoadMode
+import com.example.llamadroid.service.LlamaMoeOptions
 import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.util.NativeProcessCleanup
 import java.io.File
@@ -18,7 +19,8 @@ class LlamaRamGate(context: Context) {
     fun estimate(profile: LlamaServerLaunchProfile): LlamaRamEstimate {
         val model = File(profile.modelPath)
         val shape = GgufModelShapeReader.read(model)
-        return LlamaRamEstimator.estimate(inputsFor(profile, model.length(), mmprojBytesFor(profile), shape))
+        val expertFacts = GgufExpertBytesReader.read(model) // experts and the Gemma per-layer table (header only)
+        return LlamaRamEstimator.estimate(inputsFor(profile, com.example.llamadroid.data.model.GgufSplitFiles.totalBytes(model.path, profile.engramTablePath), mmprojBytesFor(profile), shape, expertFacts))
     }
 
     fun snapshot(excludePort: Int? = null): RamSnapshot {
@@ -26,7 +28,7 @@ class LlamaRamGate(context: Context) {
             ?: return RamSnapshot(0L, true, 0L)
         val info = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(info)
-        // Mapped pages of other loaded models are in MemAvailable but in use: subtract RssFile only.
+        // Mapped pages of other loaded models are in MemAvailable but in use: subtract only the non-pageable part (see [nonPageableFileBytes]).
         val avail = (info.availMem - otherLlamaResidentFileBytes(excludePort)).coerceAtLeast(0L)
         return RamSnapshot(avail, info.lowMemory, readInactiveFileBytes())
     }
@@ -34,7 +36,7 @@ class LlamaRamGate(context: Context) {
     fun decide(estimate: LlamaRamEstimate, snapshot: RamSnapshot = snapshot()): LlamaRamDecision =
         LlamaRamEstimator.decide(estimate, snapshot.availBytes, snapshot.lowMemory, snapshot.reclaimableCacheBytes)
 
-    /** Sum of `RssFile` of same-UID llama-server processes, skipping the one listening on [excludePort]. */
+    /** Sum of [nonPageableFileBytes] of same-UID llama-server processes, skipping the one listening on [excludePort]. */
     fun otherLlamaResidentFileBytes(excludePort: Int?, procRoot: File = File("/proc")): Long = runCatching {
         val myPid = android.os.Process.myPid()
         val myUid = android.os.Process.myUid()
@@ -43,7 +45,7 @@ class LlamaRamGate(context: Context) {
             ?.map { it.pid }?.toSet().orEmpty()
         NativeProcessCleanup.findSameUidLlamaServers(procRoot, myPid, myUid)
             .filter { it.pid !in excluded }
-            .sumOf { File(procRoot, "${it.pid}/status").takeIf(File::canRead)?.readText()?.let { parseRssFileBytes(it) } ?: 0L }
+            .sumOf { File(procRoot, "${it.pid}/status").takeIf(File::canRead)?.readText()?.let { nonPageableFileBytes(it) } ?: 0L }
     }.getOrDefault(0L)
 
     private fun readInactiveFileBytes(): Long = runCatching {
@@ -58,6 +60,20 @@ class LlamaRamGate(context: Context) {
         fun parseRssFileBytes(statusText: String): Long =
             statusText.lineSequence().firstOrNull { it.startsWith("RssFile:") }
                 ?.filter { it.isDigit() }?.toLongOrNull()?.times(1024L) ?: 0L
+
+        /** Parses the `VmLck:` line (kB, mlocked pages) of /proc/<pid>/status into bytes; 0 when absent. */
+        fun parseVmLckBytes(statusText: String): Long =
+            statusText.lineSequence().firstOrNull { it.startsWith("VmLck:") }
+                ?.filter { it.isDigit() }?.toLongOrNull()?.times(1024L) ?: 0L
+
+        /**
+         * File-backed bytes another llama-server really pins: min(RssFile, VmLck). Unlocked mmap'd pages (CPU experts,
+         * lazy tables) are reclaimable page cache and stay in the free figure; mlocked pages cannot be reclaimed.
+         * The other server's launch profile is not known here, so VmLck is the proof of "needs to stay resident".
+         * `--no-mmap` weights are anonymous memory and are already absent from MemAvailable.
+         */
+        fun nonPageableFileBytes(statusText: String): Long =
+            minOf(parseRssFileBytes(statusText), parseVmLckBytes(statusText))
 
         /** Parses the `RssAnon:` line (kB) of /proc/<pid>/status into bytes; 0 when absent. */
         fun parseRssAnonBytes(statusText: String): Long =
@@ -79,11 +95,33 @@ class LlamaRamGate(context: Context) {
                 Regex("""(^|\s)--(mlock|no-mmap)(\s|$)""").containsMatchIn(flags)
         }
 
+        private val CPU_MOE_FLAG = Regex("""(^|\s)(--cpu-moe|-cmoe)(\s|$)""")
+
+        /** True when experts are pinned to the CPU through the MoE options or custom flags. */
+        fun expertsOnCpu(profile: LlamaServerLaunchProfile): Boolean =
+            profile.moeCpuMode == LlamaMoeOptions.MOE_ALL ||
+                (profile.moeCpuMode == LlamaMoeOptions.MOE_LAYERS && profile.moeCpuLayers > 0) ||
+                CPU_MOE_FLAG.containsMatchIn(profile.customFlags.orEmpty())
+
+        /** Expert bytes kept on the CPU: all with `--cpu-moe`, the first N layers' share with `--n-cpu-moe N`. */
+        fun cpuExpertBytes(profile: LlamaServerLaunchProfile, facts: GgufExpertFacts?): Long {
+            if (facts == null || !facts.isMoe) return 0L
+            if (profile.moeCpuMode == LlamaMoeOptions.MOE_LAYERS &&
+                !CPU_MOE_FLAG.containsMatchIn(profile.customFlags.orEmpty())
+            ) {
+                if (facts.layers <= 0) return 0L
+                val n = profile.moeCpuLayers.coerceIn(0, facts.layers)
+                return (facts.expertBytes.toDouble() * n / facts.layers).toLong()
+            }
+            return if (expertsOnCpu(profile)) facts.expertBytes else 0L
+        }
+
         fun inputsFor(
             profile: LlamaServerLaunchProfile,
             modelBytes: Long,
             mmprojBytes: Long,
-            shape: LlamaModelShape?
+            shape: LlamaModelShape?,
+            expertFacts: GgufExpertFacts? = null
         ): LlamaRamInputs = LlamaRamInputs(
             modelFileBytes = modelBytes,
             mmprojBytes = mmprojBytes,
@@ -94,7 +132,9 @@ class LlamaRamGate(context: Context) {
             kvTypeV = profile.kvCacheTypeV,
             fullyResident = fullyResident(profile),
             swaFull = profile.swaFull,
-            shape = shape
+            shape = shape,
+            cpuExpertBytes = cpuExpertBytes(profile, expertFacts),
+            pageableTableBytes = expertFacts?.tableBytes ?: 0L
         )
 
         private fun mmprojBytesFor(profile: LlamaServerLaunchProfile): Long =

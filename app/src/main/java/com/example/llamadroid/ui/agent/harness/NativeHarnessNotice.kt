@@ -20,6 +20,7 @@ internal fun localizedHarnessNoticeMessage(code: String): Int? = when (code) {
     "settings/conflict" -> R.string.harness_settings_revision_conflict
     "PROVIDER_NOT_DECLARED" -> R.string.harness_notice_provider_not_declared
     "PROVIDER_NOT_REMOVABLE" -> R.string.harness_notice_provider_not_removable
+    "PROVIDER_DISCOVERY_KEY_NEEDED" -> R.string.harness_notice_provider_discovery_key_needed
     "PROVIDER_DISCOVERY_EMPTY" -> R.string.harness_provider_discovery_empty
     "PROVIDER_DISCOVERY_INVALID" -> R.string.harness_notice_provider_discovery_invalid
     "PROVIDER_DISCOVERY_FAILED" -> R.string.harness_notice_provider_discovery_failed
@@ -64,7 +65,6 @@ internal fun localizedHarnessNoticeMessage(code: String): Int? = when (code) {
     "OFFLINE_SESSION_READ_FAILED" -> R.string.harness_notice_offline_session_read_failed
     "CAPABILITY_UNAVAILABLE" -> R.string.harness_notice_capability_unavailable
     "INTERACTION_BRIDGE_UNAVAILABLE" -> R.string.harness_notice_interaction_unavailable
-    "JOB_READ_UNAVAILABLE" -> R.string.harness_notice_job_read_unavailable
     "JOB_KILL_UNAVAILABLE" -> R.string.harness_notice_job_kill_unavailable
     "SUBAGENTS_READ_ONLY" -> R.string.harness_notice_subagents_read_only
     "SUBAGENT_ADDRESS_UNAVAILABLE" -> R.string.harness_notice_subagent_address_unavailable
@@ -84,6 +84,10 @@ internal fun localizedHarnessNoticeMessage(code: String): Int? = when (code) {
         R.string.managed_llama_start_failed
     "MODEL_REASONING_EFFORT_INVALID" -> R.string.harness_notice_model_reasoning_invalid
     "MODEL_CONTEXT_UNKNOWN" -> R.string.harness_notice_model_context_unknown
+    "MODEL_SELECTION_STALE" -> R.string.harness_notice_model_selection_stale
+    "MODEL_UNKNOWN" -> R.string.harness_notice_model_unknown
+    "PROVIDER_MISSING" -> R.string.harness_notice_provider_missing
+    "MODEL_CONTEXT_SAVE_UNAVAILABLE" -> R.string.harness_notice_model_context_save_unavailable
     "LITERT_PROMPT_OVER_LIMIT" -> R.string.harness_litert_0984_prompt_over_limit_generic
     "LITERT_WORKER_CRASHED" -> R.string.harness_litert_0985_worker_interrupted
     "PERMISSION_SESSION_MISSING" -> R.string.harness_notice_permission_session_missing
@@ -104,8 +108,10 @@ internal fun localizedHarnessNoticeMessage(code: String): Int? = when (code) {
     "TRANSCRIPT_DETAIL_REFERENCE_INVALID" -> R.string.harness_notice_transcript_detail_reference_invalid
     "TRANSCRIPT_DETAIL_REQUEST_FAILED" -> R.string.harness_notice_transcript_detail_request_failed
     "TRANSCRIPT_COPY_TOO_LARGE" -> R.string.harness_transcript_copy_too_large
+    "SUBAGENT_SETTINGS_FAILED" -> R.string.harness_r31d_subagents_failed
+    "PLAN_COMMAND_FAILED" -> R.string.harness_r31d_plan_failed
     else -> when {
-        code.startsWith("gateway/") -> R.string.harness_gateway_operation_failed
+        code.startsWith("gateway/") -> R.string.harness_gateway_rejected
         code.startsWith("TRANSCRIPT_COPY_") || code.startsWith("TRANSCRIPT_FORK_") ||
             code == "TRANSCRIPT_ACTION_FAILED" -> R.string.harness_transcript_action_failed
         else -> null

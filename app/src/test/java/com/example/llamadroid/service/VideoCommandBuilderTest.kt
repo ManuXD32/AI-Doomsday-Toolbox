@@ -1,6 +1,12 @@
 package com.example.llamadroid.service
 
 import com.example.llamadroid.sd.SdVideoComponentPaths
+import com.example.llamadroid.sd.dgl.SdDglFeature
+import com.example.llamadroid.sd.dgl.SdDglRequiredException
+import com.example.llamadroid.sd.dgl.SdDglUnsupportedException
+import com.example.llamadroid.sd.dgl.SdDglUnsupportedReason
+import com.example.llamadroid.sd.dgl.planVideoLaunch
+import com.example.llamadroid.sd.dgl.sdVideoDglFeature
 import com.example.llamadroid.sd.SdVideoFamily
 import com.example.llamadroid.sd.SdVideoFamilyProfiles
 import com.example.llamadroid.sd.SdVideoInputs
@@ -12,8 +18,17 @@ import com.example.llamadroid.sd.requiredRolesFor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private val REMOVED_NATIVE_VIDEO_FLAGS = setOf(
+    "--motion-module", "--ip-adapter", "--ip-adapter-image", "--ip-adapter-strength", "--slg-scale",
+    "--skip-layers", "--skip-layer-start", "--skip-layer-end", "--high-noise-cfg-scale",
+    "--high-noise-sampling-method", "--high-noise-guidance", "--high-noise-img-cfg-scale",
+    "--high-noise-slg-scale", "--high-noise-skip-layers", "--high-noise-skip-layer-start",
+    "--high-noise-skip-layer-end", "--high-noise-eta", "--increase-ref-index", "--ref-image-args"
+)
 
 class VideoCommandBuilderTest {
 
@@ -77,35 +92,18 @@ class VideoCommandBuilderTest {
         val config = baseConfig().copy(
             videoComponents = SdVideoComponentPaths(
                 diffusionModelPath = "/models/video.gguf",
-                uncondDiffusionModelPath = "/models/uncond.gguf",
-                ipAdapterPath = "/models/ip-adapter.safetensors"
+                uncondDiffusionModelPath = "/models/uncond.gguf"
             ),
-            videoInputs = SdVideoInputs(ipAdapterImagePath = "/inputs/reference.png"),
             imgCfgScale = 1.5f,
             guidance = 3.25f,
-            slgScale = 2.5f,
-            skipLayerStart = 0.01f,
-            skipLayerEnd = 0.2f,
-            skipLayers = "[7,8,9]",
             eta = 0.1f,
             strength = 0.75f,
-            highNoiseImgCfgScale = 1.2f,
-            highNoiseGuidance = 2.5f,
-            highNoiseSlgScale = 1.5f,
-            highNoiseSkipLayerStart = 0.02f,
-            highNoiseSkipLayerEnd = 0.3f,
-            highNoiseSkipLayers = "[5,6]",
-            highNoiseEta = 0.2f,
             moeBoundary = 0.875f,
             vaceStrength = 0.8f,
-            ipAdapterStrength = 0.9f,
             vaeFormat = "wan",
             sigmas = "14.6,7.8,0",
-            refImageArgs = "preset=qwen_layered",
             extraSampleArgs = "base_shift=0.5",
             extraTilingArgs = "temporal_tile_frames=4",
-            increaseRefIndex = true,
-            disableAutoResizeRefImage = true,
             circular = true,
             circularX = true,
             circularY = true,
@@ -115,35 +113,148 @@ class VideoCommandBuilderTest {
         val args = buildVideoCommandArgs(config)
 
         assertEquals("/models/uncond.gguf", args[args.indexOf("--uncond-diffusion-model") + 1])
-        assertEquals("/models/ip-adapter.safetensors", args[args.indexOf("--ip-adapter") + 1])
-        assertEquals("/inputs/reference.png", args[args.indexOf("--ip-adapter-image") + 1])
-        assertEquals("[7,8,9]", args[args.indexOf("--skip-layers") + 1])
-        assertEquals("[5,6]", args[args.indexOf("--high-noise-skip-layers") + 1])
-        assertEquals(
-            "preset=qwen_layered,resize_before_vae=off",
-            args[args.indexOf("--ref-image-args") + 1]
-        )
-        assertFalse(args.contains("--disable-auto-resize-ref-image"))
         assertTrue(args.containsAll(listOf(
-            "--img-cfg-scale", "--guidance", "--slg-scale", "--eta", "--strength",
-            "--high-noise-img-cfg-scale", "--high-noise-guidance", "--high-noise-slg-scale",
-            "--high-noise-eta", "--moe-boundary", "--vace-strength", "--vae-format",
-            "--sigmas", "--ref-image-args", "--extra-sample-args", "--extra-tiling-args",
-            "--increase-ref-index", "--temporal-tiling",
-            "--circular", "--circularx", "--circulary"
+            "--img-cfg-scale", "--guidance", "--eta", "--strength",
+            "--moe-boundary", "--vace-strength", "--vae-format",
+            "--sigmas", "--extra-sample-args", "--extra-tiling-args",
+            "--temporal-tiling", "--circular", "--circularx", "--circulary"
         )))
+        // Removed upstream in master-1171: never emitted by the native builder.
+        assertFalse(args.any { it in REMOVED_NATIVE_VIDEO_FLAGS })
+    }
+
+    @Test
+    fun `features removed from the native CLI are refused natively and routed to DGL`() {
+        val features = listOf(
+            SdDglFeature.WAN to baseConfig().copy(slgScale = 2.5f, skipLayers = "[7,8,9]"),
+            SdDglFeature.ANIMATEDIFF to baseConfig().copy(
+                videoComponents = SdVideoComponentPaths(motionModulePath = "/models/mm.safetensors")
+            ),
+            SdDglFeature.REF_IMAGE to baseConfig().copy(increaseRefIndex = true),
+            SdDglFeature.WAN to baseConfig().copy(highNoiseEta = 0.2f)
+        )
+        features.forEach { (feature, config) ->
+            assertEquals(feature, sdVideoDglFeature(config))
+            val error = assertThrows(SdDglRequiredException::class.java) { buildVideoCommandArgs(config) }
+            assertEquals(feature, error.feature)
+        }
+        assertEquals(null, sdVideoDglFeature(baseConfig()))
+        assertEquals(null, planVideoLaunch(baseConfig()).dglJob)
+    }
+
+    @Test
+    fun `Wan 2 point 2 per pass guidance builds a split DGL script`() {
+        val config = wanSplitConfig().copy(
+            seed = 11L,
+            highNoiseSteps = 8,
+            highNoiseCfgScale = 3.5f,
+            highNoiseSamplingMethod = SamplingMethod.DPM2,
+            highNoiseEta = 0.2f,
+            slgScale = 2.8f,
+            skipLayers = "7,8,9",
+            highNoiseSkipLayers = "[5,6]",
+            highNoiseSlgScale = 1.5f,
+            videoFrames = 33,
+            fps = 16
+        )
+        val plan = planVideoLaunch(config, "/bin/sd-cli", SdBinaryCapabilities.ALLOW_ALL)
+        val job = requireNotNull(plan.dglJob)
+        assertEquals(2, job.expectedSamplingPasses)
+        assertTrue(job.script.contains("high_cfg_scale = 3.5"))
+        assertTrue(job.script.contains("high_method = \"dpm2\""))
+        assertTrue(job.script.contains("skip_layers = [7, 8, 9]"))
+        assertTrue(job.script.contains("skip_layers = [5, 6]"))
+        assertTrue(job.script.contains("high_noise_steps = 8"))
+        assertTrue(job.script.contains("seed = 11"))
+        assertTrue(job.script.contains("output_path = \"/tmp/video.avi\""))
+        val args = job.runArgs("/tmp/s.dgl")
+        assertEquals(listOf("-M", "dgl", "--script", "/tmp/s.dgl"), args.take(4))
+        assertFalse(args.any { it in REMOVED_NATIVE_VIDEO_FLAGS })
+        assertEquals(listOf("-M", "dgl", "--script", "/tmp/s.dgl", "--check"), job.checkArgs("/tmp/s.dgl"))
+    }
+
+    @Test
+    fun `DGL video routing rejects unsupported combinations with typed errors`() {
+        val ref = assertThrows(SdDglUnsupportedException::class.java) {
+            planVideoLaunch(wanSplitConfig().copy(increaseRefIndex = true))
+        }
+        assertEquals(SdDglUnsupportedReason.REF_IMAGE_OPTIONS, ref.reason)
+        val vace = assertThrows(SdDglUnsupportedException::class.java) {
+            planVideoLaunch(wanSplitConfig().copy(slgScale = 1f, skipLayers = "7", vaceStrength = 0.8f))
+        }
+        assertEquals(SdDglUnsupportedReason.FEATURE_COMBINATION, vace.reason)
+        val preset = assertThrows(SdDglUnsupportedException::class.java) {
+            planVideoLaunch(wanSplitConfig().copy(slgScale = 1f, skipLayers = "7", sigmas = "preset-name"))
+        }
+        assertEquals(SdDglUnsupportedReason.FEATURE_COMBINATION, preset.reason)
+        val noDgl = assertThrows(SdUnsupportedModesException::class.java) {
+            planVideoLaunch(
+                wanSplitConfig().copy(slgScale = 1f, skipLayers = "7"),
+                "/bin/sd-cli",
+                SdBinaryCapabilities(setOf("-M"), supportedModes = setOf("vid_gen"))
+            )
+        }
+        assertEquals(listOf("dgl"), noDgl.modes)
+    }
+
+    @Test
+    fun `sigmas cache circular and extra args carry into the DGL script`() {
+        val job = requireNotNull(
+            planVideoLaunch(
+                wanSplitConfig().copy(
+                    slgScale = 1f, skipLayers = "7", sigmas = "[1.0, 0.5, 0.0]",
+                    cacheMode = SdCacheMode.EASYCACHE, cacheOption = "threshold=0.2",
+                    circularX = true, extraSampleArgs = "a=1", vaeTiling = true, extraTilingArgs = "temporal_tile_frames=4"
+                )
+            ).dglJob
+        )
+        assertTrue(job.script.contains("custom_sigmas = [1.0, 0.5, 0.0]"))
+        assertTrue(job.script.contains("cache(mode = \"easycache\", reuse_threshold = 0.2)"))
+        assertTrue(job.script.contains("circular_x = true"))
+        assertTrue(job.script.contains("extra_args = \"a=1\""))
+        assertTrue(job.script.contains("extra_args = \"temporal_tile_frames=4\""))
+    }
+
+    @Test
+    fun `random seed is made explicit for native and DGL video launches`() {
+        val args = buildVideoCommandArgs(baseConfig().copy(seed = -1L))
+        val seed = args[args.indexOf("--seed") + 1].toLong()
+        assertTrue(seed >= 0)
+        val job = requireNotNull(planVideoLaunch(wanSplitConfig().copy(seed = -1L, slgScale = 1f, skipLayers = "7")).dglJob)
+        assertTrue(Regex("(?m)^    seed = \\d+$").containsMatchIn(job.script))
+    }
+
+    @Test
+    fun `AnimateDiff always runs as a DGL script with its motion module`() {
+        val config = baseConfig().copy(
+            videoFamily = SdVideoFamily.ANIMATEDIFF,
+            workflow = SdVideoWorkflow.TEXT_TO_VIDEO,
+            videoComponents = SdVideoComponentPaths(
+                fullModelPath = "/models/rv.safetensors",
+                diffusionModelPath = "/models/rv.safetensors",
+                motionModulePath = "/models/mm_sd15_v3.safetensors"
+            ),
+            videoFrames = 16,
+            fps = 8,
+            seed = 4L
+        )
+        val job = requireNotNull(planVideoLaunch(config).dglJob)
+        assertEquals(SdDglFeature.ANIMATEDIFF, job.feature)
+        assertTrue(job.script.contains("animatediff::load(model_path"))
+        assertTrue(job.script.contains("model_path = \"/models/mm_sd15_v3.safetensors\""))
+        assertTrue(job.script.contains("frames = 16"))
     }
 
     @Test
     fun `native list and key value options reject malformed values`() {
         val listError = runCatching {
-            buildVideoCommandArgs(baseConfig().copy(skipLayers = "7,8,9"))
+            buildVideoCommandArgs(baseConfig().copy(skipLayers = "7,x"))
         }.exceptionOrNull()
         val keyValueError = runCatching {
             buildVideoCommandArgs(baseConfig().copy(extraSampleArgs = "not-a-pair"))
         }.exceptionOrNull()
 
-        assertTrue(listError is IllegalArgumentException)
+        assertTrue(listError is com.example.llamadroid.sd.SdVideoInputException)
         assertTrue(keyValueError is IllegalArgumentException)
     }
 
@@ -204,8 +315,6 @@ class VideoCommandBuilderTest {
                 endImagePath = "/inputs/end.png"
             ),
             highNoiseSteps = 8,
-            highNoiseCfgScale = 3.5f,
-            highNoiseSamplingMethod = SamplingMethod.EULER,
             flowShift = 3.0f,
             diffusionFa = false,
             mmap = false
@@ -504,6 +613,30 @@ class VideoCommandBuilderTest {
         assertFalse(profile.requiredRolesFor(SdVideoWorkflow.TEXT_TO_VIDEO).contains(
             com.example.llamadroid.sd.SdVideoComponentRole.EMBEDDINGS_CONNECTORS
         ))
+    }
+
+    private fun wanSplitConfig(): VideoGenerationConfig = baseConfig().copy(
+        videoFamily = SdVideoFamily.WAN,
+        workflow = SdVideoWorkflow.TEXT_TO_VIDEO,
+        videoComponents = SdVideoComponentPaths(
+            diffusionModelPath = "/models/wan-low.gguf",
+            highNoiseDiffusionModelPath = "/models/wan-high.gguf",
+            t5xxlPath = "/models/umt5.gguf",
+            vaePath = "/models/wan-vae.safetensors"
+        )
+    )
+
+    @Test
+    fun staleLingBotFormatOnWanFamilyStaysPlainPrompt() {
+        val config = wanSplitConfig().copy(
+            promptFormat = SdVideoPromptFormat.LINGBOT_CAPTION_JSON,
+            lingBotPromptJson = "{\"caption\":{}}"
+        )
+        assertEquals("test prompt", config.resolvedVideoPrompt())
+        assertEquals("test prompt", buildVideoPrompt(config))
+        val args = buildVideoCommandArgs(config.copy(negativePrompt = "blur"))
+        assertEquals("test prompt", args[args.indexOf("--prompt") + 1])
+        assertEquals("blur", args[args.indexOf("-n") + 1])
     }
 
     private fun baseConfig(): VideoGenerationConfig = VideoGenerationConfig(

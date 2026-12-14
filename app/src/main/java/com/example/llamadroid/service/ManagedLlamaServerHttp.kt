@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 /** Bounded, metadata-only control probes shared by preparation and the idle watchdog. */
 internal object ManagedLlamaServerHttp {
     private val client = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS)
-        .readTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).build()
+        .readTimeout(2, TimeUnit.SECONDS).callTimeout(3, TimeUnit.SECONDS).addInterceptor(LlamaServerAuth.interceptor).build()
 
     fun healthy(baseUrl: String): Boolean = runCatching {
         client.newCall(Request.Builder().url("$baseUrl/health").build()).execute().use { it.isSuccessful }

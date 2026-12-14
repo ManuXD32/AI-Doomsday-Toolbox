@@ -92,7 +92,7 @@ data class LayerDistribution(
  * In WORKER mode: Runs rpc-server binary to provide compute resources
  * In MASTER mode: Coordinates with LlamaService to connect to workers
  */
-class DistributedService : Service() {
+class DistributedService : com.example.llamadroid.util.LocalizedService() {
 
     companion object {
         private const val TAG = "DistributedService"

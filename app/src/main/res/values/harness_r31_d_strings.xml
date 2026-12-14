@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_r31d_plan_chip">Plan</string>
+    <string name="harness_r31d_subagents_chip_on">Subagents · %1$d</string>
+    <string name="harness_r31d_subagents_chip_off">Subagents off</string>
+    <string name="harness_r31d_subagents_title">Subagents</string>
+    <string name="harness_r31d_subagents_description">Let the agent hand work to helper agents. Off blocks spawning; the limit is how many can run at once (1 to 8).</string>
+    <string name="harness_r31d_subagents_switch">Allow subagents</string>
+    <string name="harness_r31d_subagents_limit">Active subagents at once</string>
+    <string name="harness_r31d_subagents_less">Fewer subagents</string>
+    <string name="harness_r31d_subagents_more">More subagents</string>
+    <string name="harness_r31d_subagents_failed">Could not update the subagent setting. It will be retried when you open a chat.</string>
+    <string name="harness_r31d_plan_failed">Could not change plan mode. Try again.</string>
+</resources>

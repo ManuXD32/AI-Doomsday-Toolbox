@@ -25,18 +25,18 @@ class HarnessWorkspaceNavigationTest {
     }
 
     @Test
-    fun everyPanelHasABoundedExitThroughItsSessionAndProjects() {
+    fun everyPanelHasABoundedExitToItsConversation() {
         for (tab in HarnessSurfaceTab.entries) {
             var current = HarnessNavigationLocation("project-a", tab)
             var steps = 0
             while (true) {
                 val parent = harnessNavigationParent(current, true) ?: break
                 steps++
-                assertTrue("Back must reach the dashboard in at most two internal steps", steps <= 2)
+                assertTrue("Back must reach the conversation in at most one internal step", steps <= 1)
                 if (current.tab != HarnessSurfaceTab.CONVERSATION) assertEquals("project-a", parent.projectId)
                 current = parent
             }
-            assertEquals(HarnessNavigationLocation(null, HarnessSurfaceTab.CONVERSATION), current)
+            assertEquals(HarnessNavigationLocation("project-a", HarnessSurfaceTab.CONVERSATION), current)
         }
         assertEquals(
             HarnessNavigationLocation(null, HarnessSurfaceTab.CONVERSATION),
@@ -197,5 +197,31 @@ class HarnessWorkspaceNavigationTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun initialSurfaceMapsInlineRequestLinksToConversation() {
+        assertEquals(HarnessSurfaceTab.CONVERSATION, harnessInitialSurface("requests"))
+        assertEquals(HarnessSurfaceTab.CONVERSATION, harnessInitialSurface("Plan"))
+        assertEquals(HarnessSurfaceTab.CONVERSATION, harnessInitialSurface("conversation"))
+        assertEquals(HarnessSurfaceTab.SETTINGS, harnessInitialSurface("settings"))
+        assertEquals(HarnessSurfaceTab.RUNTIME, harnessInitialSurface("RUNTIME"))
+        assertEquals(null, harnessInitialSurface("unknown"))
+        assertEquals(null, harnessInitialSurface(null))
+    }
+
+    @Test
+    fun leavingAndReturningRestoresTheLastTabOnlyWhenItCanBeShown() {
+        // Same project and tab come back; the chat is kept by the session's controller.
+        assertEquals("FILES", harnessRestorableTabName("FILES", null, "project-a"))
+        assertEquals("TERMINAL", harnessRestorableTabName("TERMINAL", null, "project-a"))
+        // Installation-wide pages need no project.
+        assertEquals("SETTINGS", harnessRestorableTabName("SETTINGS", null, null))
+        // A project tab without a project, the in-app Web UI, junk and a deep link fall back to the chat.
+        assertEquals("CONVERSATION", harnessRestorableTabName("FILES", null, null))
+        assertEquals("CONVERSATION", harnessRestorableTabName("WEB", null, "project-a"))
+        assertEquals("CONVERSATION", harnessRestorableTabName("nope", null, "project-a"))
+        assertEquals("CONVERSATION", harnessRestorableTabName(null, null, "project-a"))
+        assertEquals("CONVERSATION", harnessRestorableTabName("FILES", "settings", "project-a"))
     }
 }

@@ -1,5 +1,6 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,8 +49,7 @@ import com.example.llamadroid.ui.components.AppStateKind
 import com.example.llamadroid.ui.components.AppStatePanel
 
 private const val SETTINGS_ROOT = ""
-private const val SETTINGS_PROVIDERS = "providers"
-private const val SETTINGS_MODEL = "model"
+private const val SETTINGS_MODELS = "models"
 private const val SETTINGS_GENERAL = "general"
 private const val SETTINGS_ADVANCED = "advanced"
 private const val SETTINGS_DOCUMENT = "document"
@@ -62,6 +62,17 @@ private const val SETTINGS_CAPABILITY_PREFIX = "capability:"
 private const val SETTINGS_PROVIDER_PREFIX = "provider:"
 private const val SETTINGS_ADD_PROVIDER = "provider:add"
 
+/** One level up inside Settings: the parent page of [destination] (root when already at the top). */
+internal fun harnessSettingsParent(destination: String): String = when {
+    destination == SETTINGS_ROOT -> SETTINGS_ROOT
+    destination == SETTINGS_ADD_PROVIDER -> SETTINGS_MODELS
+    destination.startsWith(SETTINGS_PROVIDER_PREFIX) -> SETTINGS_MODELS
+    destination.startsWith(SETTINGS_SCHEMA_PREFIX) -> SETTINGS_GENERAL
+    destination.startsWith(SETTINGS_CAPABILITY_PREFIX) -> SETTINGS_CAPABILITIES
+    destination in setOf(SETTINGS_PERMISSIONS, SETTINGS_PRESETS, SETTINGS_WORKSPACE) -> SETTINGS_ADVANCED
+    else -> SETTINGS_ROOT
+}
+
 private data class HarnessSettingsEntry(
     val key: String,
     val title: String,
@@ -70,7 +81,7 @@ private data class HarnessSettingsEntry(
     val searchText: String = ""
 )
 
-private fun harnessStableDestinationPart(value: String): String = value
+internal fun harnessStableDestinationPart(value: String): String = value
     .trim()
     .lowercase()
     .replace(Regex("[^a-z0-9]+"), "-")
@@ -137,38 +148,30 @@ internal fun HarnessSettingsNavigator(
     openModelToken: Int = 0,
 ) {
     var destination by rememberSaveable { mutableStateOf(SETTINGS_ROOT) }
-    // A positive token means a shortcut (composer model menu) asked for the Model editor.
+    // A positive token means a shortcut (composer model menu, picker "manage models") asked for
+    // the Models page.
     LaunchedEffect(openModelToken) {
-        if (openModelToken > 0) destination = SETTINGS_MODEL
+        if (openModelToken > 0) destination = SETTINGS_MODELS
     }
+    // System Back goes up one level inside Settings before the screen handler leaves it.
+    BackHandler(enabled = destination != SETTINGS_ROOT) { destination = harnessSettingsParent(destination) }
     var query by rememberSaveable { mutableStateOf("") }
     val stateHolder = rememberSaveableStateHolder()
-    val providerSearchText = remember(state.provider.providers, state.provider.configs) {
-        (state.provider.providers.flatMap { provider ->
-            listOf(provider.id, provider.name) + provider.models + provider.modelNames.values
-        } + state.provider.configs.map { it.id + " " + it.name }).joinToString(" ")
-    }
-    val modelSearchText = remember(state.provider.providers, state.provider.selectedModel) {
+    val modelsSearchText = remember(state.provider.providers, state.provider.configs, state.provider.selectedModel) {
         (state.provider.selectedModel.orEmpty() + " " +
             state.provider.providers.flatMap { provider ->
-                provider.models + provider.modelNames.values
-            }.joinToString(" ")).trim()
+                listOf(provider.id, provider.name) + provider.models + provider.modelNames.values
+            }.joinToString(" ") + " " +
+            state.provider.configs.joinToString(" ") { it.id + " " + it.name }).trim()
     }
 
     val topEntries = listOf(
         HarnessSettingsEntry(
-            SETTINGS_PROVIDERS,
-            stringResource(R.string.harness_settings_category_providers),
-            stringResource(R.string.harness_settings_category_providers_description),
+            SETTINGS_MODELS,
+            stringResource(R.string.harness_models_title),
+            stringResource(R.string.harness_models_description),
             Icons.Default.Cloud,
-            searchText = providerSearchText
-        ),
-        HarnessSettingsEntry(
-            SETTINGS_MODEL,
-            stringResource(R.string.harness_settings_category_model),
-            stringResource(R.string.harness_settings_category_model_description),
-            Icons.Default.Settings,
-            searchText = modelSearchText
+            searchText = modelsSearchText
         ),
         HarnessSettingsEntry(
             SETTINGS_GENERAL,
@@ -242,7 +245,8 @@ internal fun HarnessSettingsNavigator(
         HarnessAddProviderViewport(
             state = state,
             onAction = onAction,
-            onBack = { destination = SETTINGS_PROVIDERS },
+            onBack = { destination = SETTINGS_MODELS },
+            onOpenProvider = { destination = "$SETTINGS_PROVIDER_PREFIX$it" },
             stateHolder = stateHolder,
             modifier = modifier,
         )
@@ -254,7 +258,7 @@ internal fun HarnessSettingsNavigator(
             .fillMaxWidth()
             .testTag("harness_settings_scroll"),
         contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         state.notice?.let { notice ->
             item(key = "settings-notice") {
@@ -278,11 +282,6 @@ internal fun HarnessSettingsNavigator(
                         stringResource(R.string.harness_settings_menu_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        stringResource(R.string.harness_settings_menu_description),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = query,
@@ -328,19 +327,18 @@ internal fun HarnessSettingsNavigator(
             item(key = "settings-back") {
                 TextButton(
                     onClick = {
-                        destination = when {
-                            destination.startsWith(SETTINGS_PROVIDER_PREFIX) -> SETTINGS_PROVIDERS
-                            destination.startsWith(SETTINGS_SCHEMA_PREFIX) -> SETTINGS_GENERAL
-                            destination.startsWith(SETTINGS_CAPABILITY_PREFIX) -> SETTINGS_CAPABILITIES
-                            destination in setOf(SETTINGS_PERMISSIONS, SETTINGS_PRESETS, SETTINGS_WORKSPACE) -> SETTINGS_ADVANCED
-                            else -> SETTINGS_ROOT
-                        }
+                        destination = harnessSettingsParent(destination)
                     },
                     modifier = Modifier.testTag("harness_settings_back")
                 ) {
                     Icon(Icons.Default.ArrowBack, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.harness_settings_back))
+                    Text(
+                        stringResource(
+                            if (destination.startsWith(SETTINGS_PROVIDER_PREFIX)) R.string.harness_models_back
+                            else R.string.harness_settings_back
+                        )
+                    )
                 }
             }
             item(key = "settings-load-destination") {
@@ -351,22 +349,17 @@ internal fun HarnessSettingsNavigator(
                 )
             }
             when (destination) {
-                SETTINGS_PROVIDERS -> item(key = SETTINGS_PROVIDERS) {
-                    stateHolder.SaveableStateProvider(SETTINGS_PROVIDERS) {
-                        HarnessProviderDirectory(
-                            provider = state.provider,
-                            onProviderSelected = { providerId ->
-                                destination = "$SETTINGS_PROVIDER_PREFIX$providerId"
-                            },
-                            onAddProvider = { destination = SETTINGS_ADD_PROVIDER }
-                        )
-                    }
-                }
-                SETTINGS_MODEL -> item(key = SETTINGS_MODEL) {
-                    stateHolder.SaveableStateProvider(SETTINGS_MODEL) {
-                        HarnessModelEditor(
+                SETTINGS_MODELS -> item(key = SETTINGS_MODELS) {
+                    stateHolder.SaveableStateProvider(SETTINGS_MODELS) {
+                        HarnessModelsListPage(
                             provider = state.provider,
                             onAction = onAction,
+                            onOpenProvider = { providerId ->
+                                destination = "$SETTINGS_PROVIDER_PREFIX$providerId"
+                            },
+                            onAddProvider = { destination = SETTINGS_ADD_PROVIDER },
+                            toolsMode = state.agentPresets.toolsMode,
+                            subagents = state.subagents,
                         )
                     }
                 }
@@ -450,10 +443,12 @@ internal fun HarnessSettingsNavigator(
                         val providerId = destination.removePrefix(SETTINGS_PROVIDER_PREFIX)
                         item(key = destination) {
                             stateHolder.SaveableStateProvider(destination) {
-                                HarnessProviderEditor(
+                                HarnessModelsProviderPage(
                                     provider = state.provider,
                                     providerId = providerId,
-                                    onAction = onAction
+                                    selectedSessionId = state.selectedSessionId,
+                                    onAction = onAction,
+                                    onBack = { destination = SETTINGS_MODELS },
                                 )
                             }
                         }
@@ -486,6 +481,7 @@ private fun HarnessAddProviderViewport(
     state: NativeHarnessUiState,
     onAction: (NativeHarnessUiAction) -> Unit,
     onBack: () -> Unit,
+    onOpenProvider: (String) -> Unit,
     stateHolder: androidx.compose.runtime.saveable.SaveableStateHolder,
     modifier: Modifier = Modifier,
 ) {
@@ -506,7 +502,7 @@ private fun HarnessAddProviderViewport(
         ) {
             Icon(Icons.Default.ArrowBack, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.harness_settings_back))
+            Text(stringResource(R.string.harness_models_back))
         }
         HarnessSettingsLoadPanel(
             load = state.managementLoads[HarnessManagementArea.SETTINGS],
@@ -514,9 +510,10 @@ private fun HarnessAddProviderViewport(
             tag = "harness_settings_destination_load_state",
         )
         stateHolder.SaveableStateProvider(SETTINGS_ADD_PROVIDER) {
-            HarnessAddProviderEditor(
+            HarnessModelsAddPage(
                 provider = state.provider,
                 onAction = onAction,
+                onOpenProvider = onOpenProvider,
             )
         }
     }
@@ -527,41 +524,13 @@ private fun HarnessSettingsMenuRow(
     entry: HarnessSettingsEntry,
     onClick: () -> Unit
 ) {
-    AppSectionCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = AppChromeDefaults.InnerCardShape
-    ) {
-        TextButton(
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("harness_settings_section_${entry.key.replace(':', '_')}")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(entry.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        entry.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        entry.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
+    HarnessSettingsListRow(
+        icon = entry.icon,
+        title = entry.title,
+        description = entry.description,
+        onClick = onClick,
+        modifier = Modifier.testTag("harness_settings_section_${entry.key.replace(':', '_')}"),
+    )
 }
 
 @Composable
@@ -570,210 +539,4 @@ private fun HarnessSettingsEmptyDetail(
     message: String
 ) {
     AppStatePanel(kind = AppStateKind.Empty, title = title, message = message)
-}
-
-@Composable
-private fun HarnessProviderDirectory(
-    provider: HarnessProviderUiState,
-    onProviderSelected: (String) -> Unit,
-    onAddProvider: () -> Unit
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val options = remember(provider.providers, provider.configs) {
-        val configuredIds = provider.providers.map { it.id }.toSet()
-        val configOnly = provider.configs
-            .filter { it.id !in configuredIds }
-            .map { config ->
-                HarnessProviderOption(
-                    id = config.id,
-                    name = config.name,
-                    detail = config.credentialReference,
-                    configured = config.credentialOptional || config.credentialConfigured || config.auth.configured,
-                    canEdit = config.canSave,
-                    canDelete = config.canDelete
-                )
-            }
-        (provider.providers + configOnly)
-            .distinctBy { it.id }
-            .sortedWith(
-                compareBy<HarnessProviderOption> { it.id != "deepseek-official" }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.id }
-            )
-    }
-    val configById = remember(provider.configs) { provider.configs.associateBy { it.id } }
-    val officialLabelTemplate = stringResource(R.string.harness_provider_official_label)
-    val filteredOptions = remember(options, query) {
-        if (query.isBlank()) {
-            options
-        } else {
-            options.filter { option ->
-                val searchText = buildString {
-                    append(option.id)
-                    append(' ')
-                    append(option.name)
-                    append(' ')
-                    append(option.detail.orEmpty())
-                    append(' ')
-                    append(option.models.joinToString(" ") { model -> harnessModelOptionLabel(option, model) })
-                }
-                searchText.contains(query, ignoreCase = true)
-            }
-        }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("harness_provider_directory"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            stringResource(R.string.harness_provider_directory_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            stringResource(R.string.harness_provider_directory_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedButton(
-            onClick = onAddProvider,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("harness_provider_add")
-        ) {
-            Text(stringResource(R.string.harness_provider_directory_add))
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("harness_provider_search"),
-            label = { Text(stringResource(R.string.harness_provider_directory_search)) },
-            singleLine = true
-        )
-        if (filteredOptions.isEmpty()) {
-            AppStatePanel(
-                kind = AppStateKind.Empty,
-                title = stringResource(R.string.harness_settings_search_empty),
-                message = stringResource(R.string.harness_settings_search_empty_description)
-            )
-        } else {
-            filteredOptions.forEach { option ->
-                val config = configById[option.id]
-                val status = when {
-                    config?.credentialConfigured == true || config?.auth?.configured == true ->
-                        stringResource(R.string.harness_provider_status_configured)
-                    config?.credentialOptional == true ->
-                        stringResource(R.string.harness_provider_status_available_key_optional)
-                    config != null -> stringResource(R.string.harness_provider_status_missing)
-                    option.configured -> stringResource(R.string.harness_provider_status_available)
-                    else -> stringResource(R.string.harness_provider_status_missing)
-                }
-                OutlinedButton(
-                    onClick = { onProviderSelected(option.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("harness_provider_entry_${harnessStableDestinationPart(option.id)}")
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Text(
-                            harnessProviderOptionLabel(option, options, officialLabelTemplate),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            status,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HarnessProviderEditor(
-    provider: HarnessProviderUiState,
-    providerId: String,
-    onAction: (NativeHarnessUiAction) -> Unit
-) {
-    val config = provider.configs.firstOrNull { it.id == providerId }
-    val option = provider.providers.firstOrNull { it.id == providerId }
-    val officialLabelTemplate = stringResource(R.string.harness_provider_official_label)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("harness_provider_editor_${harnessStableDestinationPart(providerId)}"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (config != null) {
-            HarnessProviderConfigCard(
-                config = config,
-                onAction = onAction,
-                modifier = Modifier.testTag("harness_provider_config_${harnessStableDestinationPart(providerId)}")
-            )
-        } else {
-            AppSectionCard(shape = AppChromeDefaults.InnerCardShape) {
-                Text(
-                    option?.let {
-                        harnessProviderOptionLabel(it, provider.providers, officialLabelTemplate)
-                    } ?: providerId,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(stringResource(R.string.harness_provider_editor_unavailable))
-                option?.detail?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
-                }
-                option?.models?.takeIf { it.isNotEmpty() }?.let { models ->
-                    Text(
-                        models.joinToString(", ") { model -> harnessModelOptionLabel(option, model) },
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HarnessAddProviderEditor(
-    provider: HarnessProviderUiState,
-    onAction: (NativeHarnessUiAction) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("harness_provider_add_editor"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            stringResource(R.string.harness_provider_directory_add),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        NativeHarnessCustomProviderPanel(
-            existingRoutes = (provider.providers.map { it.id } + provider.configs.map { it.id }).toSet(),
-            protocols = provider.customProviderProtocols.ifEmpty { NATIVE_CUSTOM_PROVIDER_PROTOCOLS },
-            enabled = provider.canCreateProvider,
-            onCreate = { onAction(NativeHarnessUiAction.CreateCustomProvider(it)) },
-            discovery = provider.customProviderDiscovery,
-            onDiscover = { onAction(NativeHarnessUiAction.DiscoverCustomProviderModels(it)) },
-            onDismissDiscovery = { onAction(NativeHarnessUiAction.DismissCustomProviderModels) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
 }

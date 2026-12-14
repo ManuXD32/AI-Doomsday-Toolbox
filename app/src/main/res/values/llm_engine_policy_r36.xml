@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_engine_failed_explicit">%1$s failed: %2$s. The engine was not changed automatically. Pick Automatic or a CPU engine in this server\'s Engine card.</string>
+    <string name="llm_engine_auto_cpu_notice">%1$s failed, running on CPU: %2$s</string>
+    <string name="llm_engine_module_missing">its engine module is not installed, so %1$s was found instead</string>
+</resources>

@@ -341,10 +341,11 @@ private fun NativeHarnessScheduleCard(records: List<NativeHarnessScheduleRecord>
         if (records.isEmpty()) Text(labels.noItems, style = MaterialTheme.typography.bodySmall)
         page.items.forEach { record ->
             val timing = nativeHarnessScheduleTiming(record.scheduledAt, now, locale = locale)
+            val recurring = record as? NativeHarnessScheduleRecord.Recurring
             val frequency = nativeHarnessScheduleFrequency(record)?.let { value ->
                 val unit = scheduleUnitLabel(value.unit, value.value, labels)
                 String.format(locale, labels.frequencyEvery, value.value, unit)
-            } ?: labels.frequencyOnce
+            } ?: recurring?.let { stringResource(nativeHarnessRecurringKindLabelRes(it.kind)) } ?: labels.frequencyOnce
             val relative = when {
                 timing.relativeValue == null -> labels.relativeNow
                 timing.overdue -> String.format(

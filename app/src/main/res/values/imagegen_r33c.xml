@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="imagegen_delete_dialog_title">Delete this image?</string>
+    <string name="imagegen_delete_dialog_text">%1$s and its saved settings will be permanently deleted.</string>
+    <string name="imagegen_share_failed">Failed to share: %1$s</string>
+    <string name="sd_scheduler_needs_steps_hint">Karras, exponential and gits need at least 2 steps.</string>
+    <string name="imagegen_readiness_prompt_adetailer">Describe the detail to add in step 4 below.</string>
+    <string name="imagegen_enlarge_original_size">Original: %1$s×%2$s</string>
+</resources>

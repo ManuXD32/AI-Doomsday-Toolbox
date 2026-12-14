@@ -55,6 +55,17 @@ enum class HarnessRecoveryTerminalPhase {
     FAILED
 }
 
+/**
+ * Start folder for the system shell: the requested guest folder when it is the projects root or inside it
+ * (no `..`, no control characters), otherwise the projects root.
+ */
+internal fun harnessRecoveryWorkingDirectory(requested: String?, projectsGuest: String): String {
+    val path = requested?.trim()?.trimEnd('/').orEmpty()
+    val inside = path == projectsGuest || path.startsWith("$projectsGuest/")
+    val safe = path.none { it.isISOControl() } && path.split('/').none { it == ".." || it == "." }
+    return if (inside && safe) path else projectsGuest
+}
+
 internal fun harnessRecoveryTerminalFailureCode(phase: HarnessRecoveryTerminalPhase): String = when (phase) {
     HarnessRecoveryTerminalPhase.PREPARING_ENVIRONMENT -> "RECOVERY_TERMINAL_ENVIRONMENT_UNAVAILABLE"
     HarnessRecoveryTerminalPhase.BUILDING_LAUNCH -> "RECOVERY_TERMINAL_LAUNCH_FAILED"
@@ -228,13 +239,17 @@ class HarnessRecoveryTerminalSessionManager private constructor(context: Context
         override fun logStackTrace(tag: String, error: Exception) { Log.e(TAG, tag, error) }
     }
 
-    /** Opens the shell, preparing only the verified Debian rootfs and its persistent mounts. */
-    suspend fun open(): Result<HarnessRecoveryTerminalState> = HarnessInstallationManager.lifecycleFor(com.example.llamadroid.harness.runtime.HarnessRuntimeScope.id(appContext)).runStart {
+    /**
+     * Opens the shell, preparing only the verified Debian rootfs and its persistent mounts. The shell
+     * starts in [workingDirectory] (a guest path inside the projects mount, normally the active
+     * project's folder); anything else falls back to the projects root.
+     */
+    suspend fun open(workingDirectory: String? = null): Result<HarnessRecoveryTerminalState> = HarnessInstallationManager.lifecycleFor(com.example.llamadroid.harness.runtime.HarnessRuntimeScope.id(appContext)).runStart {
         HarnessInstallationManager.get(appContext).requireAvailable(com.example.llamadroid.harness.runtime.HarnessRuntimeScope.id(appContext))
-        openOwned()
+        openOwned(workingDirectory)
     }
 
-    private suspend fun openOwned(): Result<HarnessRecoveryTerminalState> = withContext(Dispatchers.IO) {
+    private suspend fun openOwned(workingDirectory: String?): Result<HarnessRecoveryTerminalState> = withContext(Dispatchers.IO) {
         lifecycleLock.withLock {
             var startupPhase = HarnessRecoveryTerminalPhase.PREPARING_ENVIRONMENT
             var guestReadyReceipt: AgentProotGuestReadyReceipt? = null
@@ -270,7 +285,7 @@ class HarnessRecoveryTerminalSessionManager private constructor(context: Context
                 startupPhase = HarnessRecoveryTerminalPhase.BUILDING_LAUNCH
                 publish(_state.value.copy(phase = startupPhase))
                 val sessionId = "recovery_${UUID.randomUUID()}"
-                val launch = buildLaunch(sessionId, paths)
+                val launch = buildLaunch(sessionId, paths, workingDirectory)
                 guestReadyReceipt = launch.guestReadyReceipt
                 startupPhase = HarnessRecoveryTerminalPhase.CREATING_PTY
                 publish(_state.value.copy(phase = startupPhase))
@@ -451,7 +466,7 @@ class HarnessRecoveryTerminalSessionManager private constructor(context: Context
         scope.launch { close() }
     }
 
-    private fun buildLaunch(sessionId: String, paths: HarnessEnvironmentPaths): AgentProotTerminalLaunch {
+    private fun buildLaunch(sessionId: String, paths: HarnessEnvironmentPaths, workingDirectory: String?): AgentProotTerminalLaunch {
         val recoveryRoot = File(appContext.cacheDir, "agent_harness/recovery/${paths.environmentId}")
             .canonicalFile
         val tempRoot = File(recoveryRoot, "tmp").apply { mkdirs() }.canonicalFile
@@ -478,7 +493,7 @@ class HarnessRecoveryTerminalSessionManager private constructor(context: Context
         val guestReadyReceipt = createAgentProotGuestReadyReceipt(runRoot, sessionId)
         try {
             arguments += agentProotInteractiveShellArguments(
-                workingDirectory = paths.projectsGuest,
+                workingDirectory = harnessRecoveryWorkingDirectory(workingDirectory, paths.projectsGuest),
                 guestReadyFile = guestReadyReceipt.guestFile,
                 guestReadyNonce = guestReadyReceipt.nonce
             )

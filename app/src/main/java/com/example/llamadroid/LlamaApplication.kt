@@ -62,6 +62,7 @@ class LlamaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.llamadroid.util.AppForegroundState.register(this)
         instance = this  // Safe: Application lives for entire app lifecycle
         // Must run before anything else (and before MainActivity writes last_seen_version_code)
         // so the first-run visual style is chosen from the legacy markers.

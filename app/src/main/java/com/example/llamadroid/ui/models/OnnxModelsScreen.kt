@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import com.example.llamadroid.ui.walkthrough.WalkthroughAlertDialog as AlertDial
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -44,8 +46,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -54,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -112,6 +113,11 @@ import com.example.llamadroid.onnx.backgroundRemovalRiskClass
 import com.example.llamadroid.onnx.buildOnnxImageGenModelEntity
 import com.example.llamadroid.onnx.isOnnxBackgroundRemovalModel
 import com.example.llamadroid.onnx.isOnnxTxt2ImgBundle
+import com.example.llamadroid.onnx.ONNX_PIPELINE_FAMILY_QNN_SD15
+import com.example.llamadroid.onnx.qnn.QnnBundleValidator
+import com.example.llamadroid.ui.ai.QnnLicenseDialog
+import com.example.llamadroid.ui.ai.QnnLicensePrefs
+import com.example.llamadroid.onnx.qnn.isQnnSd15Bundle
 import com.example.llamadroid.onnx.parseOnnxCatalogProvider
 import com.example.llamadroid.onnx.resolveOnnxCatalogEntry
 import com.example.llamadroid.util.FormatUtils
@@ -165,7 +171,7 @@ fun OnnxModelsScreen(navController: NavController, initialTab: String? = null) {
         listOf(ModelType.ONNX_IMAGE_GEN, ModelType.ONNX_TTS, ModelType.ONNX_BACKGROUND_REMOVAL)
     ).collectAsState(initial = emptyList())
     val onnxModels = remember(installedModels) {
-        installedModels.filter { it.type == ModelType.ONNX_TTS || it.isOnnxTxt2ImgBundle() || it.isOnnxBackgroundRemovalModel() }
+        installedModels.filter { it.type == ModelType.ONNX_TTS || it.isOnnxTxt2ImgBundle() || it.isQnnSd15Bundle() || it.isOnnxBackgroundRemovalModel() }
     }
     val downloadProgress by DownloadProgressHolder.progress.collectAsState()
     val downloadStatus by DownloadProgressHolder.status.collectAsState()
@@ -213,6 +219,7 @@ fun OnnxModelsScreen(navController: NavController, initialTab: String? = null) {
     var selectedImportSourceMember by rememberSaveable { mutableStateOf<String?>(null) }
     var sourceAsset by remember { mutableStateOf<com.example.llamadroid.data.model.library.InstalledModelAsset?>(null) }
     var pendingDeleteModel by remember { mutableStateOf<ModelEntity?>(null) }
+    var pendingQnnLicenseEntry by remember { mutableStateOf<OnnxCatalogEntry?>(null) }
     var deleteErrorMessage by remember { mutableStateOf<String?>(null) }
     var huggingFaceToken by remember { mutableStateOf(repository.huggingFaceToken()) }
 
@@ -221,6 +228,14 @@ fun OnnxModelsScreen(navController: NavController, initialTab: String? = null) {
             onnxModels.forEach { model ->
                 validationMap[model.filename] = when {
                     model.type == ModelType.ONNX_TTS -> OnnxTtsBundleValidator.validateDirectory(File(model.path))
+                    model.isQnnSd15Bundle() -> QnnBundleValidator.validateModels(File(model.path)).let { qnn ->
+                        OnnxBundleValidationResult(
+                            isValid = qnn.isValid,
+                            missingPaths = qnn.missingPaths,
+                            bundleRoot = File(model.path),
+                            supportedCapabilities = if (qnn.isValid) model.onnxCapabilityTokens() else emptySet()
+                        )
+                    }
                     model.isOnnxTxt2ImgBundle() -> com.example.llamadroid.onnx.OnnxBundleValidator.validateDirectory(File(model.path))
                     else -> OnnxBundleValidationResult(
                         isValid = File(model.path).isFile,
@@ -564,12 +579,17 @@ fun OnnxModelsScreen(navController: NavController, initialTab: String? = null) {
                         repository.saveHuggingFaceToken(it)
                     },
                     onDownload = { entry ->
-                        repository.startOnnxCatalogDownload(entry)
-                        Toast.makeText(
-                            context,
-                            resources.getString(R.string.onnx_models_download_started, entry.title),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        if (entry.pipelineFamily == ONNX_PIPELINE_FAMILY_QNN_SD15 && !QnnLicensePrefs.isAccepted(context)) {
+                            // OpenRAIL-M / Qualcomm notice first; the download starts once it is accepted.
+                            pendingQnnLicenseEntry = entry
+                        } else {
+                            repository.startOnnxCatalogDownload(entry)
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.onnx_models_download_started, entry.title),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
             }
@@ -615,6 +635,22 @@ fun OnnxModelsScreen(navController: NavController, initialTab: String? = null) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.onnx_models_import_bundle))
             }
         }
+    }
+
+    pendingQnnLicenseEntry?.let { entry ->
+        QnnLicenseDialog(
+            onAccept = {
+                QnnLicensePrefs.accept(context)
+                pendingQnnLicenseEntry = null
+                repository.startOnnxCatalogDownload(entry)
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.onnx_models_download_started, entry.title),
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { pendingQnnLicenseEntry = null }
+        )
     }
 
     pendingDeleteModel?.let { model ->
@@ -693,8 +729,13 @@ private fun InstalledOnnxModelsTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(6.dp))
+                            val realSize by produceState(model.sizeBytes, model.path, model.sizeBytes) {
+                                value = withContext(Dispatchers.IO) {
+                                    com.example.llamadroid.onnx.OnnxInstalledSize.resolve(model.path, model.sizeBytes)
+                                }
+                            }
                             Text(
-                                stringResource(R.string.onnx_models_size_label, FormatUtils.formatFileSize(model.sizeBytes)),
+                                stringResource(R.string.onnx_models_size_label, FormatUtils.formatFileSize(realSize)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -859,7 +900,7 @@ private fun DownloadingOnnxModelsTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (task.repoId.isNotBlank()) {
+                            if (task.repoId.isNotBlank() && catalogEntry == null && !task.repoId.startsWith("onnx_catalog/")) {
                                 Text(
                                     task.repoId,
                                     style = MaterialTheme.typography.bodySmall,
@@ -994,18 +1035,24 @@ private fun CatalogOnnxModelsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        OnnxCatalogProvider.entries.forEachIndexed { index, provider ->
-                            SegmentedButton(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OnnxCatalogProvider.entries.forEach { provider ->
+                            FilterChip(
                                 selected = selectedProvider == provider,
                                 onClick = { onProviderChange(provider) },
-                                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = OnnxCatalogProvider.entries.size
-                                )
-                            ) {
-                                Text(onnxProviderLabel(provider))
-                            }
+                                label = {
+                                    Text(
+                                        onnxProviderLabel(provider),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
                         }
                     }
                     if (selectedProvider == OnnxCatalogProvider.BACKGROUND_REMOVAL) {

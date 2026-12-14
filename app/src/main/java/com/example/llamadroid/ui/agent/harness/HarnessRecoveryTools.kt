@@ -97,7 +97,9 @@ private val RecoveryTerminalText = Color(0xFFD7FFE0)
 @OptIn(ExperimentalMaterial3Api::class)
 fun HarnessRecoveryTerminalScreen(
     onBack: () -> Unit,
-    manager: HarnessRecoveryTerminalSessionManager = HarnessRecoveryTerminalSessionManager.get(LocalContext.current)
+    manager: HarnessRecoveryTerminalSessionManager = HarnessRecoveryTerminalSessionManager.get(LocalContext.current),
+    /** Guest folder to start in (the active project's folder); null opens the projects root. */
+    workingDirectory: String? = null,
 ) {
     val state by manager.state.collectAsState()
     val context = LocalContext.current
@@ -108,7 +110,7 @@ fun HarnessRecoveryTerminalScreen(
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     LaunchedEffect(manager) {
-        manager.open()
+        manager.open(workingDirectory)
     }
     DisposableEffect(manager) {
         manager.setScreenListener { latestHost?.onScreenUpdated() }
@@ -167,7 +169,7 @@ fun HarnessRecoveryTerminalScreen(
                             )
                         }
                     } else if (!state.isOpening) {
-                        IconButton(onClick = { scope.launch { manager.open() } }) {
+                        IconButton(onClick = { scope.launch { manager.open(workingDirectory) } }) {
                             Icon(
                                 Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.harness_recovery_retry)
@@ -186,6 +188,7 @@ fun HarnessRecoveryTerminalScreen(
             context = context,
             keyboardVisible = keyboardVisible,
             modifierState = modifierState,
+            workingDirectory = workingDirectory,
         )
     }
 }
@@ -200,6 +203,7 @@ fun HarnessRecoveryTerminalViewport(
     context: Context,
     keyboardVisible: Boolean,
     modifierState: HarnessTerminalModifierState = HarnessTerminalModifierState(),
+    workingDirectory: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -262,6 +266,7 @@ fun HarnessRecoveryTerminalViewport(
             context = context,
             keyboardVisible = keyboardVisible,
             modifierState = modifierState,
+            workingDirectory = workingDirectory,
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
@@ -298,10 +303,10 @@ private fun RecoveryTerminalControls(
     context: Context,
     keyboardVisible: Boolean,
     modifierState: HarnessTerminalModifierState,
+    workingDirectory: String?,
     modifier: Modifier
 ) {
     val scope = rememberCoroutineScope()
-    val copyHint = stringResource(R.string.harness_recovery_terminal_copy_hint)
     Column(
         modifier = modifier.padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -318,7 +323,7 @@ private fun RecoveryTerminalControls(
                     label = stringResource(R.string.harness_recovery_start_proot),
                     enabled = !state.isConnected && !state.isOpening,
                 ) {
-                    scope.launch { manager.open() }
+                    scope.launch { manager.open(workingDirectory) }
                 }
                 RecoveryTerminalButton(
                     label = stringResource(R.string.harness_recovery_stop_proot),
@@ -350,19 +355,6 @@ private fun RecoveryTerminalControls(
                     label = stringResource(R.string.harness_recovery_keyboard),
                     enabled = host != null,
                 ) { host?.showKeyboard() }
-                TextButton(onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(
-                        ClipData.newPlainText(
-                            "Debian recovery terminal",
-                            copyHint
-                        )
-                    )
-                }) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.harness_recovery_copy_hint))
-                }
             }
         }
         Text(

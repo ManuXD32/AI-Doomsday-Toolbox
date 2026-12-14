@@ -2,6 +2,7 @@ package com.example.llamadroid.util
 
 import android.content.Context
 import android.os.Build
+import com.example.llamadroid.data.model.currentLiteRtDeviceTargetInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
@@ -42,6 +43,16 @@ object DeviceAcceleration {
     const val MODULE_LLM_SNAPDRAGON_OPENCL = "feature_llm_snapdragon_opencl"
     const val MODULE_MEDIA_SNAPDRAGON_VULKAN = "feature_media_snapdragon_vulkan"
     const val MODULE_MEDIA_SNAPDRAGON_OPENCL = "feature_media_snapdragon_opencl"
+
+    /** On-demand SD1.5 NPU (QNN/HTP) engine; installed by its own flow, not part of the GPU accelerator lists. */
+    const val MODULE_MEDIA_SNAPDRAGON_QNN = "feature_media_snapdragon_qnn"
+
+    /**
+     * On-demand ggml-hexagon (HTP/NPU) engines for llama.cpp and stable-diffusion.cpp. Experimental,
+     * manual opt-in; not part of the automatic GPU accelerator lists.
+     */
+    const val MODULE_LLM_SNAPDRAGON_HEXAGON = "feature_llm_snapdragon_hexagon"
+    const val MODULE_MEDIA_SNAPDRAGON_HEXAGON = "feature_media_snapdragon_hexagon"
 
     val llamaSnapdragonModules = listOf(
         MODULE_LLM_SNAPDRAGON_OPENCL
@@ -103,6 +114,31 @@ object DeviceAcceleration {
     fun supportsSnapdragonNativeBinaries(): Boolean =
         isSnapdragonCompatible() && runCatching { CpuFeatures.hasDotProd() }.getOrDefault(false)
 
+    /**
+     * The AI Hub SD1.5 context binaries are compiled for SM8650 (Snapdragon 8 Gen 3,
+     * HTP v75, socModel 57); other SoCs cannot load them.
+     */
+    fun isSnapdragonQnnSd15Supported(): Boolean =
+        isSnapdragonQnnSd15Supported(runCatching { currentLiteRtDeviceTargetInfo().normalizedTargets }.getOrDefault(emptySet()))
+
+    fun isSnapdragonQnnSd15Supported(deviceTargets: Set<String>): Boolean =
+        "sm8650" in deviceTargets
+
+    /**
+     * Hexagon HTP architecture (`v73`, `v75`, `v79`, `v81`) for the current SoC, or null when the
+     * SoC has no packaged skel (including SM8450/SM8475 = v69, which is not built).
+     */
+    fun hexagonHtpArch(): String? =
+        hexagonHtpArch(runCatching { currentLiteRtDeviceTargetInfo().normalizedTargets }.getOrDefault(emptySet()))
+
+    fun hexagonHtpArch(deviceTargets: Set<String>): String? = when {
+        "sm8550" in deviceTargets -> "v73"
+        "sm8650" in deviceTargets -> "v75"
+        "sm8750" in deviceTargets -> "v79"
+        "sm8850" in deviceTargets -> "v81"
+        else -> null
+    }
+
     fun optionalModulesForDevice(): List<String> {
         if (!supportsSnapdragonNativeBinaries()) return emptyList()
         return (llamaSnapdragonModules + stableDiffusionSnapdragonModules).distinct()
@@ -161,9 +197,13 @@ object DeviceAcceleration {
         val name = file.name.lowercase(Locale.US)
         return "snapdragon_opencl" in name ||
             "snapdragon_vulkan" in name ||
+            "snapdragon_hexagon" in name ||
             "opencl" in name ||
             "vulkan" in name
     }
+
+    /** True for the ggml-hexagon (HTP/NPU) llama/sd executables, which need the DSP skel environment. */
+    fun isHexagonBinary(file: File): Boolean = "hexagon" in file.name.lowercase(Locale.US)
 
     fun acceleratorLibrarySearchDirs(): List<File> =
         listOf(

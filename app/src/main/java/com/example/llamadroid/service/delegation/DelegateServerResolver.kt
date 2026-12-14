@@ -11,6 +11,7 @@ import com.example.llamadroid.service.NATIVE_CHAT_PARAM_MAX_OUTPUT_TOKENS_ENABLE
 import com.example.llamadroid.service.NativeChatLocalServerStarter
 import com.example.llamadroid.service.NativeChatServerStartRequest
 import com.example.llamadroid.service.isNativeChatLoopbackHost
+import com.example.llamadroid.service.compaction.SubagentContextWindow
 import com.example.llamadroid.service.managedLlamaConnectHost
 import kotlinx.coroutines.CancellationException
 
@@ -55,7 +56,7 @@ object DelegationServerValidation {
     }
 
     /** Output budget default when the user entered none. */
-    fun defaultMaxOutput(contextTokens: Int): Int = (contextTokens / 4).coerceIn(512, 8192)
+    fun defaultMaxOutput(contextTokens: Int): Int = SubagentContextWindow.defaultMaxOutput(contextTokens)
 }
 
 /** Resolves and prepares the subagent server (starts local/managed servers when needed). */
@@ -90,7 +91,7 @@ class DelegateServerResolver(context: Context) {
                 val profile = ready.profile ?: throw DelegationServerException("server_down", "The managed server profile is missing.")
                 val host = managedLlamaConnectHost(profile.host)
                 val resolved = row.copy(host = host, port = profile.serverPort)
-                val ctx = (ready.contextTokens ?: chat.contextSize).coerceAtLeast(2048)
+                val ctx = SubagentContextWindow.resolve(resolved, entered?.contextTokens, ready.contextTokens, chat.contextSize)
                 val out = (if (entered == null) chatMaxOutput else null) ?: DelegationServerValidation.defaultMaxOutput(ctx)
                 return ResolvedDelegationServer(resolved, resolved.baseUrl(), ctx, out.coerceAtMost(ctx / 2).coerceAtLeast(256), true, cardId)
             }
@@ -100,7 +101,7 @@ class DelegateServerResolver(context: Context) {
             } else if (!LlamaServerChatService().checkConnection(row.baseUrl())) {
                 throw DelegationServerException("server_down", "The subagent server ${row.name} is not reachable.")
             }
-            val ctx = (entered?.contextTokens ?: chat.contextSize).coerceAtLeast(2048)
+            val ctx = SubagentContextWindow.resolve(row, entered?.contextTokens, null, chat.contextSize)
             val out = (entered?.maxOutputTokens ?: chatMaxOutput ?: DelegationServerValidation.defaultMaxOutput(ctx))
                 .coerceAtMost(ctx / 2).coerceAtLeast(256)
             return ResolvedDelegationServer(row, row.baseUrl(), ctx, out, loopback, null)

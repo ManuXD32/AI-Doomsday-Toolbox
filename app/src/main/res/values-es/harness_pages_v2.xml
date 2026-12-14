@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_pages_start_project">Empezar un proyecto</string>
+    <string name="harness_pages_new_empty_project">Proyecto vacío nuevo</string>
+    <string name="harness_pages_new_empty_project_hint">Una carpeta vacía para empezar de cero</string>
+    <string name="harness_pages_context_system">Sistema</string>
+    <string name="harness_pages_context_tools">Herramientas</string>
+    <string name="harness_pages_context_messages">Mensajes</string>
+    <string name="harness_pages_stats_in_out">%1$s prompt · %2$s salida</string>
+    <string name="harness_pages_stats_llm">LLM %1$s</string>
+    <string name="harness_pages_stats_tools">herramientas %1$s</string>
+    <string name="harness_pages_stats_cache">Caché %1$d%%</string>
+    <string name="harness_pages_permission">Permiso</string>
+    <string name="harness_pages_goal_none">Sin objetivo activo</string>
+    <string name="harness_pages_jobs_none">Sin trabajos</string>
+    <string name="harness_pages_jobs_count">Total: %1$d</string>
+    <string name="harness_pages_subagents_none">Sin subagentes</string>
+    <string name="harness_pages_subagents_count">Activos: %1$d</string>
+</resources>

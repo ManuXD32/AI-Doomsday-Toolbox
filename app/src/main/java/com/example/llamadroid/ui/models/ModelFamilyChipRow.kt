@@ -31,6 +31,7 @@ internal val modelFamilyChips: List<ModelFamilyChip> = listOf(
     ModelFamilyChip("chat", ModelFamily.LLM, R.string.model_family_chip_chat, Screen.LLMModels.route),
     ModelFamilyChip("images", ModelFamily.SD, R.string.model_family_chip_images, Screen.SDModels.route),
     ModelFamilyChip("onnx", ModelFamily.ONNX, R.string.model_family_chip_onnx, Screen.OnnxModels.route),
+    ModelFamilyChip("qnn", null, R.string.model_family_chip_qnn, Screen.QnnModels.route),
     ModelFamilyChip("litert", ModelFamily.LITERT, R.string.model_family_chip_litert, Screen.LiteRtModels.createRoute()),
     ModelFamilyChip("stt", ModelFamily.WHISPER, R.string.model_family_chip_stt, Screen.WhisperModels.route),
     ModelFamilyChip("audio", ModelFamily.AUDIO, R.string.model_family_chip_audio, Screen.AudioModels.route),
@@ -46,7 +47,8 @@ internal fun ModelFamilyChipRow(
     navController: NavController,
     current: ModelFamily?,
     modifier: Modifier = Modifier,
-    sourcesSelected: Boolean = false
+    sourcesSelected: Boolean = false,
+    qnnSelected: Boolean = false
 ) {
     LazyRow(
         modifier = modifier
@@ -57,7 +59,11 @@ internal fun ModelFamilyChipRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(modelFamilyChips, key = { it.id }) { chip ->
-            val selected = if (chip.family == null) sourcesSelected else chip.family == current
+            val selected = when {
+                chip.id == "qnn" -> qnnSelected
+                chip.family == null -> sourcesSelected
+                else -> chip.family == current
+            }
             FilterChip(
                 selected = selected,
                 onClick = {

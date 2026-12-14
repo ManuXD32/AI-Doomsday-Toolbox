@@ -14,6 +14,25 @@ import kotlinx.coroutines.withContext
  * so the runtime does not need to be the one currently focused in the Harness UI.
  */
 object HarnessProjectFilesNavigator {
+    /**
+     * Points the shared workspace state at [workspaceId] without navigating, for the embedded Files
+     * tab. Returns false when the project cannot be resolved for [runtimeId].
+     */
+    suspend fun selectProject(context: Context, runtimeId: String, workspaceId: String): Boolean = try {
+        val runtime = HarnessAppRuntime.forRuntime(context.applicationContext, runtimeId)
+        val captured = withContext(Dispatchers.IO) { runtime.workspaces.openWorkspace(workspaceId) }
+        if (captured.conversation.runtimeId != runtimeId) {
+            false
+        } else {
+            withContext(Dispatchers.Main) { AgentService.selectHarnessWorkspace(captured.conversation) }
+            true
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
     /** Returns false when the project cannot be opened; callers then offer Runtime files only. */
     suspend fun openProjectFiles(
         context: Context,

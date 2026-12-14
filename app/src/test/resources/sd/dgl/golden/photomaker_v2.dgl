@@ -1,0 +1,49 @@
+# version: 0.0.0
+# PhotoMaker version 2
+
+var {
+    weights = "/models/sdxl.safetensors"
+    vae_path = "/models/sdxl_vae.safetensors"
+    output_path = "/out/result.png"
+    prompt = "a portrait"
+    negative_prompt = ""
+    seed = 42
+    rng_type = "cuda"
+    steps = 25
+    cfg_scale = 6.0
+    method = "dpm++2m"
+    scheduler = "karras"
+    width = 1024
+    height = 1024
+    model_path = "/models/photomaker-v2.safetensors"
+    image_dir = "/in/id_photos"
+    embedding_path = "/in/id_embeds.npy"
+    style_strength = 20.0
+}
+
+fn main() {
+    base_unet = load_unet(weights)
+    text = load_text_encoder(weights)
+    vae = load_vae(vae_path, conv_scale = 0.03125)
+    photomaker = photomaker::load(model_path, family = "sdxl")
+    images = image::load_dir(image_dir)
+    identity = tensor::load(embedding_path)
+    photomaker_lora = load_lora(model_path)
+    unet = apply_lora(base_unet, photomaker_lora)
+    tokens = photomaker::encode_images(photomaker, images, id_embedding = identity)
+    conditions = photomaker::encode_prompt(text, prompt, tokens, width = width, height = height)
+    fused = photomaker::apply(conditions.condition, photomaker, tokens, conditions.mask)
+    plain_predictor = predictor(unet, conditions.plain)
+    identity_predictor = predictor(unet, fused)
+    pos = switch_predictor(plain_predictor, identity_predictor, after_steps = math::floor(steps * style_strength / 100))
+    neg = predictor(unet, encode_prompt(text, negative_prompt, width = width, height = height))
+    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    guided = cfg(pos, neg, scale = cfg_scale)
+    sigmas = make_sigmas(guided, latent = base, scheduler = scheduler, steps = steps)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = guided, method = method, rng = rng)
+    image = vae_decode(vae, unet_to_vae_latents(vae, latent), tiling = tiling(tile_size_w = 256, tile_size_h = 256, target_overlap = 0.5))
+    image::save(output_path, image)
+    return image
+}

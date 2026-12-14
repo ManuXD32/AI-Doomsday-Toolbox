@@ -47,6 +47,23 @@ object LocalModelStartPolicy {
 }
 
 /**
+ * Idle sessions to stop before a start that never refuses: the planned stops when they make the model
+ * fit, otherwise none (stopping servers whose RSS cannot make the start fit would only lose them).
+ */
+fun bestEffortStops(
+    neededBytes: Long,
+    availBytes: Long,
+    lowMemory: Boolean,
+    candidates: List<LocalModelCandidate>
+): List<LocalModelCandidate> =
+    when (val plan = LocalModelStartPolicy.plan(neededBytes, availBytes, lowMemory, candidates)) {
+        is LocalModelStartPlan.Fits -> emptyList()
+        is LocalModelStartPlan.StopThenStart -> plan.stop
+        // Even every idle session would not make it fit: stopping them only loses running servers.
+        is LocalModelStartPlan.Refuse -> emptyList()
+    }
+
+/**
  * Best-effort "last activity" on the SystemClock.elapsedRealtime() axis. Takes the newest of the
  * runtime's idle checkpoint, the usage receipts and the snapshot's wall-clock `updatedAt` converted
  * to elapsed time, so a missing checkpoint never makes an active session look ancient.

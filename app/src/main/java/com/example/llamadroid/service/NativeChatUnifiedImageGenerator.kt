@@ -25,6 +25,7 @@ class NativeChatUnifiedImageGenerator(
     private val database: AppDatabase
 ) : NativeChatImageGenerator {
     private val onnxGenerator by lazy { NativeChatOnnxImageGenerator(context, database) }
+    private val qnnGenerator by lazy { NativeChatQnnImageGenerator(context, database) }
     private val sdGenerator by lazy { NativeChatSdImageGenerator(context, database) }
 
     override suspend fun generateImage(
@@ -33,7 +34,12 @@ class NativeChatUnifiedImageGenerator(
         config: NativeChatToolConfig
     ): Result<NativeChatGeneratedImage> {
         return when (config.imageParams.engine) {
-            NativeChatImageGenerationEngine.ONNX -> onnxGenerator.generateImage(prompt, negativePrompt, config)
+            NativeChatImageGenerationEngine.ONNX ->
+                if (config.imageParams.onnxEngine == NativeChatOnnxEngine.QNN) {
+                    qnnGenerator.generateImage(prompt, negativePrompt, config)
+                } else {
+                    onnxGenerator.generateImage(prompt, negativePrompt, config)
+                }
             NativeChatImageGenerationEngine.SD -> sdGenerator.generateImage(prompt, negativePrompt, config)
         }
     }

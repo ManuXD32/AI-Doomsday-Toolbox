@@ -270,6 +270,18 @@ private val LINGBOT_TAEW21 = SdCuratedBundleFile(
     downloadUrlOverride = "https://raw.githubusercontent.com/madebyollin/taehv/a1c8e6a2ba77b91f284ef98935ec5bd21a41d786/safetensors/taew2_1.safetensors"
 )
 
+private val LINGBOT_WAN21_VAE = SdCuratedBundleFile(
+    id = "lingbot-wan21-vae",
+    repoId = "Comfy-Org/Wan-2.1",
+    revision = "d6258323e18f14c60d37899da97ca555f3118259",
+    remotePath = "split_files/vae/wan_2.1_vae.safetensors",
+    modelType = ModelType.SD_VAE,
+    sizeBytes = 253_815_318L,
+    sha256 = "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+    licenseLabel = "Apache-2.0",
+    sdCompatProfiles = "lingbot_video:dense_1.3b,wan2.1"
+)
+
 private val QWEN_IMAGE_21_DIFFUSION_Q4 = SdCuratedBundleFile(
     id = "qwen-image-21-diffusion-q4",
     repoId = "leejet/Qwen-Image-2.1-GGUF",
@@ -468,7 +480,7 @@ object SdCuratedBundleCatalog {
             titleRes = R.string.sd_bundle_lingbot_phone_title,
             descriptionRes = R.string.sd_bundle_lingbot_phone_desc,
             installPrefix = "LingBot-Phone",
-            files = listOf(LINGBOT_DENSE_13B, LINGBOT_QWEN3_VL_4B_Q4, LINGBOT_TAEW21)
+            files = listOf(LINGBOT_DENSE_13B, LINGBOT_QWEN3_VL_4B_Q4, LINGBOT_TAEW21, LINGBOT_WAN21_VAE)
         ),
         SdCuratedBundle(
             id = "qwen-image-21-q4-vision",
@@ -537,6 +549,16 @@ object SdCuratedBundleCatalog {
     ) + SdWorkflowPresetCatalog.bundles
 
     fun byId(id: String): SdCuratedBundle? = bundles.firstOrNull { it.id == id }
+
+    /**
+     * Every curated bundle that ships the file installed under [filename]. Bundles that share one
+     * payload (Low-End, SD 1.5 Fast and the IP-Adapter starter all pin `sd15-q4`) are matched by
+     * file id, so a deduplicated install is attributed to all of them. Catalog order.
+     */
+    fun bundlesForLocalFilename(filename: String): List<SdCuratedBundle> {
+        val fileId = fileForLocalFilename(filename)?.id ?: return emptyList()
+        return bundles.filter { bundle -> bundle.files.any { it.id == fileId } }
+    }
 
     fun fileForLocalFilename(filename: String): SdCuratedBundleFile? =
         bundles.firstNotNullOfOrNull { bundle ->

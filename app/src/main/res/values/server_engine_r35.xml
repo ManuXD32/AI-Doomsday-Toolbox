@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="srv_engine_card_title">Engine</string>
+    <string name="srv_engine_card_subtitle">Choose which llama.cpp engine this server uses: CPU tiers, GPU (OpenCL) or NPU. Automatic picks the best installed one. Applies on the next start.</string>
+    <string name="srv_engine_install_in_settings">GPU and NPU engines are installed in Settings → General.</string>
+    <string name="srv_engine_open_general">Open Settings → General</string>
+    <string name="general_acceleration_server_hint">Chat servers can pick their own engine in the server editor.</string>
+    <string name="srv_engine_use_general">Use the engine from Settings → General</string>
+    <string name="srv_engine_currently">Currently: %1$s</string>
+    <string name="srv_engine_auto">Auto</string>
+</resources>

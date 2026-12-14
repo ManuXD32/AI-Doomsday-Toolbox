@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upscaler_release_title">Descargar desde GitHub</string>
+    <string name="upscaler_release_description">¿Sin paquete de Play Store? Descarga los modelos que necesites directamente desde la release del proyecto. Cada uno se verifica y se instala de forma privada en la app.</string>
+    <string name="upscaler_release_download">Descargar (%1$s)</string>
+    <string name="upscaler_release_installed">Instalado</string>
+    <string name="upscaler_release_cancel">Cancelar</string>
+    <string name="upscaler_release_progress">Descargando %1$s: %2$d%%</string>
+    <string name="upscaler_release_verifying">Verificando e instalando %1$s</string>
+    <string name="upscaler_release_failed">Error en la descarga. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="upscaler_release_failed_http">Error en la descarga (HTTP %1$d). Puede que el archivo aún no esté publicado.</string>
+    <string name="upscaler_release_pack_only">Requiere la versión de Play Store</string>
+    <string name="upscaler_release_other_models">Otros modelos</string>
+    <string name="upscaler_release_action">Descargar desde GitHub</string>
+</resources>

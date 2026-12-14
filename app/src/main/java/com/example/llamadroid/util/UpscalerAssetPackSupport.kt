@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import com.example.llamadroid.util.AssetDownloadErrors.failOnStall
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,6 +21,7 @@ object UpscalerAssetPackSupport {
     private const val MODELS_DIR_NAME = "upscaler_models"
     private const val VERSION_MARKER_NAME = ".version_code"
     private const val PACK_NAME = "asset_upscaler"
+    internal const val STALL_TIMEOUT_MS = 90_000L
 
     sealed interface PreparationState {
         data object Pending : PreparationState
@@ -28,7 +30,10 @@ object UpscalerAssetPackSupport {
         data object Extracting : PreparationState
         data object RemovingPack : PreparationState
         data object Completed : PreparationState
-        data class Failed(val error: String) : PreparationState
+        data class Failed(
+            val error: String,
+            val kind: AssetDownloadErrors.Kind? = null
+        ) : PreparationState
     }
 
     fun getModelsDir(context: Context): File = File(context.filesDir, MODELS_DIR_NAME)
@@ -65,21 +70,40 @@ object UpscalerAssetPackSupport {
             )
             emit(PreparationState.InstallingFeature)
             var featureInstallFailed = false
-            DynamicFeatureManager
-                .monitorModuleInstallation(context, DynamicFeatureManager.MODULE_UPSCALER)
-                .collect { status ->
-                    when (status) {
-                        SplitInstallSessionStatus.FAILED,
-                        SplitInstallSessionStatus.CANCELED -> {
-                            featureInstallFailed = true
-                        }
-
-                        else -> Unit
+            var featureTimedOut = false
+            try {
+                DynamicFeatureManager
+                    .monitorModuleInstallation(context, DynamicFeatureManager.MODULE_UPSCALER)
+                    .failOnStall(STALL_TIMEOUT_MS) { last ->
+                        last == null ||
+                            last == SplitInstallSessionStatus.PENDING ||
+                            last == SplitInstallSessionStatus.UNKNOWN
                     }
-                }
+                    .collect { status ->
+                        when (status) {
+                            SplitInstallSessionStatus.FAILED,
+                            SplitInstallSessionStatus.CANCELED -> {
+                                featureInstallFailed = true
+                            }
 
+                            else -> Unit
+                        }
+                    }
+            } catch (_: AssetDownloadErrors.StallTimeoutException) {
+                featureTimedOut = true
+            }
+
+            if (featureTimedOut) {
+                emit(PreparationState.Failed("Feature install timed out", AssetDownloadErrors.Kind.TIMEOUT))
+                return@flow
+            }
             if (featureInstallFailed || !DynamicFeatureManager.isModuleInstalled(context, DynamicFeatureManager.MODULE_UPSCALER)) {
-                emit(PreparationState.Failed("Feature install failed"))
+                emit(
+                    PreparationState.Failed(
+                        "Feature install failed",
+                        DynamicFeatureManager.lastInstallFailureKind(DynamicFeatureManager.MODULE_UPSCALER)
+                    )
+                )
                 return@flow
             }
         }
@@ -117,31 +141,43 @@ object UpscalerAssetPackSupport {
         )
 
         var terminalError: String? = null
-        AssetPackManagerUtil.downloadPack(context, AssetPackManagerUtil.AssetPack.UPSCALER).collect { state ->
-            when (state) {
-                is AssetPackManagerUtil.InstallState.Pending -> emit(PreparationState.Pending)
-                is AssetPackManagerUtil.InstallState.Downloading -> emit(PreparationState.Downloading(state.progress))
-                is AssetPackManagerUtil.InstallState.Extracting -> emit(PreparationState.Extracting)
-                is AssetPackManagerUtil.InstallState.Completed -> {
-                    emit(PreparationState.Extracting)
-                    val extractResult = ensureLocalModelsAvailable(context)
-                    if (extractResult.isFailure) {
-                        terminalError = extractResult.exceptionOrNull()?.message ?: "Extraction failed"
-                    } else {
-                        emit(PreparationState.RemovingPack)
-                        terminalError = removeInstalledPackIfPresent(context)
+        var terminalKind: AssetDownloadErrors.Kind? = null
+        try {
+            AssetPackManagerUtil.downloadPack(context, AssetPackManagerUtil.AssetPack.UPSCALER)
+                .failOnStall(STALL_TIMEOUT_MS) { last ->
+                    last == null || last is AssetPackManagerUtil.InstallState.Pending
+                }
+                .collect { state ->
+                    when (state) {
+                        is AssetPackManagerUtil.InstallState.Pending -> emit(PreparationState.Pending)
+                        is AssetPackManagerUtil.InstallState.Downloading -> emit(PreparationState.Downloading(state.progress))
+                        is AssetPackManagerUtil.InstallState.Extracting -> emit(PreparationState.Extracting)
+                        is AssetPackManagerUtil.InstallState.Completed -> {
+                            emit(PreparationState.Extracting)
+                            val extractResult = ensureLocalModelsAvailable(context)
+                            if (extractResult.isFailure) {
+                                terminalError = extractResult.exceptionOrNull()?.message ?: "Extraction failed"
+                            } else {
+                                emit(PreparationState.RemovingPack)
+                                terminalError = removeInstalledPackIfPresent(context)
+                            }
+                        }
+
+                        is AssetPackManagerUtil.InstallState.Failed -> {
+                            // The upstream flow now closes right after Failed.
+                            terminalError = state.error
+                            terminalKind = state.kind
+                        }
                     }
                 }
-
-                is AssetPackManagerUtil.InstallState.Failed -> {
-                    terminalError = state.error
-                }
-            }
+        } catch (_: AssetDownloadErrors.StallTimeoutException) {
+            terminalError = "Asset pack download timed out"
+            terminalKind = AssetDownloadErrors.Kind.TIMEOUT
         }
 
         val failure = terminalError
         if (failure != null) {
-            emit(PreparationState.Failed(failure))
+            emit(PreparationState.Failed(failure, terminalKind))
         } else {
             emit(PreparationState.Completed)
         }

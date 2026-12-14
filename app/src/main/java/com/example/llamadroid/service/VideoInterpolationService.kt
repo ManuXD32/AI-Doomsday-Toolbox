@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.os.Binder
 import android.os.IBinder
 import com.example.llamadroid.R
+import com.example.llamadroid.media.VideoProcessingMetadata
 import com.example.llamadroid.data.binary.BinaryRepository
 import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.WakeLockManager
@@ -30,7 +31,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 
-class VideoInterpolationService : Service() {
+class VideoInterpolationService : com.example.llamadroid.util.LocalizedService() {
     private val binder = VideoInterpolationBinder()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -232,6 +233,7 @@ class VideoInterpolationService : Service() {
         VideoInterpolationStateHolder.reset()
         VideoInterpolationStateHolder.setInputPath(config.inputPath)
         publishProgress(getString(R.string.interpolation_status_preparing), 0f)
+        val startedAtMs = System.currentTimeMillis()
 
         val jobId = "interpolation_${System.currentTimeMillis()}"
         val jobDir = File(cacheDir, "media_jobs/$jobId")
@@ -324,6 +326,10 @@ class VideoInterpolationService : Service() {
             ).getOrThrow()
 
             _state.value = VideoInterpolationState.Finalizing
+            VideoProcessingMetadata.write(
+                File(config.outputPath),
+                interpolationSidecar("interpolation", config, info, backendUsed, outputFps, outputFrameCount, startedAtMs)
+            )
             cleanup(jobDir)
             _state.value = VideoInterpolationState.Completed(config.outputPath, backendUsed)
             publishProgress(
@@ -371,6 +377,7 @@ class VideoInterpolationService : Service() {
 
     private suspend fun interpolateThenUpscaleInternal(config: VideoInterpolateUpscaleConfig): Result<String> = withContext(Dispatchers.IO) {
         isCancelled = false
+        val startedAtMs = System.currentTimeMillis()
         VideoInterpolateUpscaleStateHolder.reset()
         VideoUpscalerStateHolder.reset()
         val jobId = "interpolate_upscale_${System.currentTimeMillis()}"
@@ -438,6 +445,14 @@ class VideoInterpolationService : Service() {
                 0.98f
             )
             val finalInfo = validateVideoOutput(finalPath).getOrThrow()
+            VideoProcessingMetadata.write(
+                File(finalPath),
+                interpolationSidecar(
+                    "interpolate_upscale", interpolationConfig, sourceInfo, backendUsed,
+                    finalInfo.fps, null, startedAtMs, finalInfo.width, finalInfo.height,
+                    upscaleModel = config.upscaleConfig.model, upscaleBackend = VideoProcessingMetadata.read(File(finalPath))
+                )
+            )
             val galleryItem = VideoInterpolationGalleryStore.save(
                 context = applicationContext,
                 source = File(finalPath),
@@ -576,7 +591,7 @@ class VideoInterpolationService : Service() {
                 "-o", outputFramesDir.absolutePath,
                 "-m", modelDir.absolutePath,
                 "-n", outputFrameCount.toString(),
-                "-j", config.threadSpec,
+                "-j", RifeArgs.sanitizedThreadSpec(config.threadSpec),
                 "-f", "%08d.png"
             )
             when (backend) {
@@ -584,12 +599,13 @@ class VideoInterpolationService : Service() {
                 VideoInterpolationBackend.VULKAN -> args.addAll(listOf("-g", "0"))
                 VideoInterpolationBackend.AUTO -> Unit
             }
-            if (config.spatialTta || config.temporalTta) args.add("-x")
-            if (config.uhdMode) args.add("-u")
+            args.addAll(RifeArgs.qualityFlags(config))
             DebugLog.log("[INTERPOLATION] RIFE: ${args.joinToString(" ")}")
 
             val processBuilder = ProcessBuilder(args)
+            processBuilder.directory(binary.parentFile)
             processBuilder.environment()["LD_LIBRARY_PATH"] = "${ffmpegLibDir.absolutePath}:${binaryRepo.getLibraryDir()}"
+            NcnnProcessEnvironment.apply(processBuilder)
             processBuilder.redirectErrorStream(true)
             currentProcess = processBuilder.start()
             val startTime = System.currentTimeMillis()

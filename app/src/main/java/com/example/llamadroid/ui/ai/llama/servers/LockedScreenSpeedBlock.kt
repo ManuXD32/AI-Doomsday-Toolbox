@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.ai.llama.servers
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,12 +33,15 @@ private const val REFRESH_MS = 3_000L
 @Composable
 fun LockedScreenSpeedBlock(port: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val view by produceState<LockedScreenView?>(null, port) {
-        while (true) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { LockedScreenSpeedRecorder.viewFor(context, port) }.getOrNull()
+    val owner = LocalLifecycleOwner.current
+    val view by produceState<LockedScreenView?>(null, port, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching { LockedScreenSpeedRecorder.viewFor(context, port) }.getOrNull()
+                }
+                delay(REFRESH_MS)
             }
-            delay(REFRESH_MS)
         }
     }
     val current = view ?: return

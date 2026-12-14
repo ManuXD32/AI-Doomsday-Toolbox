@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.logs
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -66,10 +69,13 @@ fun LogsScreen(navController: NavController) {
     var selectedTab by remember { mutableStateOf(LogTab.APP) }
     var autoOpenedDiagnostics by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            DebugLog.refreshFromDisk()
-            delay(1000)
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                DebugLog.refreshFromDisk()
+                delay(1000)
+            }
         }
     }
 

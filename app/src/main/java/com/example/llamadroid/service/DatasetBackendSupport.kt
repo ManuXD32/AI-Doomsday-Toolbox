@@ -57,6 +57,7 @@ internal class OllamaDatasetLlmBackend(
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.MINUTES)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor(LlamaServerAuth.interceptor)
         .build()
 
     override suspend fun complete(
@@ -146,6 +147,7 @@ internal class LlamaSwapDatasetLlmBackend(
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.MINUTES)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor(LlamaServerAuth.interceptor)
         .build()
 
     override suspend fun complete(

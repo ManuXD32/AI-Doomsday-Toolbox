@@ -36,9 +36,10 @@ data class BundleFolder(val id: String, @StringRes val titleRes: Int, val count:
 fun BundleFolderBrowser(
     folders: List<BundleFolder>,
     modifier: Modifier = Modifier,
+    initialSelectedId: String? = null,
     content: @Composable (String) -> Unit
 ) {
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf(initialSelectedId) }
     val selected = folders.firstOrNull { it.id == selectedId }
     BackHandler(enabled = selected != null) { selectedId = null }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

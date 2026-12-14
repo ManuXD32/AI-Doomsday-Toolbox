@@ -37,6 +37,7 @@ enum class ModelLibraryErrorCode {
     ARTIFACT_DISCARD_PROTECTED,
     ARTIFACT_DISCARD_PROMOTED,
     ARTIFACT_DISCARD_FAILED,
+    ARTIFACT_DISCARD_LEFTOVERS,
     /** A deletion preflight found a live runtime/provenance dependency. */
     DELETION_BLOCKED,
     /** A deletion failed after the journal was opened and can be retried. */

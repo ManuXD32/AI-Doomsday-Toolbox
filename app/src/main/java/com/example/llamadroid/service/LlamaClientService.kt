@@ -201,7 +201,7 @@ internal fun normalizeNativeChatServerHost(host: String): String {
     }.getOrDefault(trimmed).lowercase()
 }
 
-class LlamaClientService : Service() {
+class LlamaClientService : com.example.llamadroid.util.LocalizedService() {
 
     internal val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -1466,6 +1466,7 @@ class LlamaClientService : Service() {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(LlamaServerAuth.interceptor)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .header("Content-Type", "application/json")

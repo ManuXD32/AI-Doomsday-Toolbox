@@ -266,6 +266,7 @@ class ModelRepository(
         val subfolder = when (type) {
             ModelType.LLM, ModelType.LORA, ModelType.EMBEDDING, ModelType.VISION -> "llm"
             ModelType.LLM_DRAFT -> "llm/drafts"
+            ModelType.LLM_ENGRAM -> "llm/engram"
             ModelType.SD_LLM -> "sd/llm"
             ModelType.VISION_PROJECTOR, ModelType.MMPROJ -> "mmproj"
             ModelType.QUADTRIX -> "quadtrix"
@@ -1761,6 +1762,7 @@ class ModelRepository(
             val relevantTypes = listOf(
                 ModelType.LLM,
                 ModelType.LLM_DRAFT,
+                ModelType.LLM_ENGRAM,
                 ModelType.LORA,
                 ModelType.EMBEDDING,
                 ModelType.VISION,

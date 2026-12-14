@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_jobs_tab_empty_title">Sin trabajos en segundo plano</string>
+    <string name="harness_jobs_tab_empty">No hay trabajos en segundo plano. Los servidores y comandos largos que el agente inicia en segundo plano aparecen aquí. Se detienen cuando se reinicia Harness o se archiva el chat.</string>
+    <string name="harness_jobs_stop">Detener</string>
+    <string name="harness_jobs_stop_confirm">Confirmar</string>
+    <string name="harness_jobs_output_waiting">Esperando salida…</string>
+    <string name="harness_jobs_output_failed">No se pudo leer la salida de este trabajo. Contrae y expande la fila para reintentar.</string>
+    <string name="harness_jobs_output_finished">Terminado: %1$s</string>
+    <string name="harness_jobs_open_tab">Abrir la pestaña Trabajos</string>
+</resources>

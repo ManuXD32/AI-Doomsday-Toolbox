@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llama_telemetry_read">Storage read %1$s MB/s</string>
+    <string name="llama_telemetry_faults">faults %1$s/s</string>
+    <string name="llama_telemetry_rss">RSS %1$s GB</string>
+    <string name="llama_telemetry_swap">swap %1$s GB</string>
+    <string name="llama_telemetry_free">free RAM %1$s GB</string>
+</resources>

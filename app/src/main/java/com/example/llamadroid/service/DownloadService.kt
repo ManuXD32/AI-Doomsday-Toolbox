@@ -32,6 +32,7 @@ import com.example.llamadroid.data.model.library.sourceIsVerifiedForRecovery
 import com.example.llamadroid.data.model.library.PendingArtifactStatus
 import com.example.llamadroid.data.db.PendingModelArtifactEntity
 import com.example.llamadroid.data.model.library.ModelArtifactFinalizer
+import com.example.llamadroid.data.model.library.ModelArtifactDiscardFailures
 import com.example.llamadroid.data.model.library.ModelArtifactDiscardPolicy
 import com.example.llamadroid.data.model.library.ModelClassificationPolicy
 import com.example.llamadroid.data.model.library.PendingArtifactRuntimeMetadata
@@ -142,7 +143,7 @@ internal object DownloadCancelAllPolicy {
  * Foreground service for downloading models.
  * Keeps downloads running when app is backgrounded.
  */
-class DownloadService : Service() {
+class DownloadService : com.example.llamadroid.util.LocalizedService() {
     
     companion object {
         const val ACTION_START_DOWNLOAD = "start_download"
@@ -1368,6 +1369,7 @@ class DownloadService : Service() {
             } catch (failure: Throwable) {
                 cleanup.state.suppressQueuedRetries = true
                 DebugLog.log("DownloadService: discard cleanup failed - ${failure.message}")
+                pendingArtifactId?.let { ModelArtifactDiscardFailures.record(it, failure) }
             } finally {
                 completeTaskCleanup(cleanup.state, suppressRetries = true)
             }
@@ -1723,7 +1725,7 @@ class DownloadService : Service() {
     private fun deleteIncompleteFiles(path: String) {
         val destination = File(path)
         runCatching { destination.delete() }
-        runCatching { File(destination.parentFile ?: File("."), "${destination.name}.part").delete() }
+        listOf(".part", ".part.resume", ".part.resume.tmp").forEach { runCatching { File(destination.parentFile ?: File("."), "${destination.name}$it").delete() } }
     }
 
     private fun nextStateTimestamp(previous: Long, now: Long = System.currentTimeMillis()): Long =

@@ -2,7 +2,7 @@
 <resources>
     <string name="sd_r4_images_title">Imágenes distribuidas</string>
     <string name="sd_r4_video_title">Vídeo distribuido</string>
-    <string name="sd_r4_hub_images_desc">Crea imágenes con tus ayudantes: texto a imagen, imagen a imagen, escalado y ADetailer.</string>
+    <string name="sd_r4_hub_images_desc">Crea imágenes con tus ayudantes: texto a imagen, imagen a imagen, y escalado.</string>
     <string name="sd_r4_hub_video_desc">Crea clips de vídeo con tus ayudantes: texto a vídeo e imagen a vídeo.</string>
     <string name="sd_r4_open_images">Abrir imágenes</string>
     <string name="sd_r4_open_video">Abrir vídeo</string>
@@ -31,4 +31,11 @@
     <string name="sd_r4_placement_none">ningún módulo asignado</string>
     <string name="sd_r4_placement_master">Este dispositivo</string>
     <string name="sd_r4_log_title">Salida del generador</string>
+    <string name="sd_r4_master_unreachable_title">Ningún ayudante responde</string>
+    <string name="sd_r4_master_unreachable_message">Tus ayudantes están activados pero ninguno responde. Comprueba que estén compartiendo y que ambos móviles estén en la misma red.</string>
+    <plurals name="sd_r4_master_ready_ratio">
+        <item quantity="one">%1$d de %2$d ayudante accesible</item>
+        <item quantity="many">%1$d de %2$d ayudantes accesibles</item>
+        <item quantity="other">%1$d de %2$d ayudantes accesibles</item>
+    </plurals>
 </resources>

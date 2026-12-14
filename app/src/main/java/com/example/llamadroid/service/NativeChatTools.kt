@@ -153,7 +153,7 @@ data class NativeChatImageToolParams(
     val cpuArenaAllocator: Boolean = true,
     val nnapiCpuDisabled: Boolean = true,
     val nnapiUseFp16: Boolean = false,
-    val sdParams: NativeChatSdImageToolParams = NativeChatSdImageToolParams()
+    val sdParams: NativeChatSdImageToolParams = NativeChatSdImageToolParams(), val onnxEngine: NativeChatOnnxEngine = NativeChatOnnxEngine.ONNX_RUNTIME
 ) {
     fun toParamMap(): Map<String, Any?> = linkedMapOf(
         NativeChatToolConfig.KEY_IMAGE_ENGINE to engine.name,
@@ -176,7 +176,7 @@ data class NativeChatImageToolParams(
         NativeChatToolConfig.KEY_IMAGE_MEMORY_PATTERN to memoryPatternOptimization,
         NativeChatToolConfig.KEY_IMAGE_CPU_ARENA to cpuArenaAllocator,
         NativeChatToolConfig.KEY_IMAGE_NNAPI_CPU_DISABLED to nnapiCpuDisabled,
-        NativeChatToolConfig.KEY_IMAGE_NNAPI_FP16 to nnapiUseFp16
+        NativeChatToolConfig.KEY_IMAGE_NNAPI_FP16 to nnapiUseFp16, NativeChatToolConfig.KEY_IMAGE_ONNX_ENGINE to onnxEngine.name
     ).plus(sdParams.toParamMap()).filterValues { it != null }
 
     companion object {
@@ -522,7 +522,7 @@ data class NativeChatToolConfig(
         const val KEY_IMAGE_MEMORY_PATTERN = "tool_image_memory_pattern"
         const val KEY_IMAGE_CPU_ARENA = "tool_image_cpu_arena"
         const val KEY_IMAGE_NNAPI_CPU_DISABLED = "tool_image_nnapi_cpu_disabled"
-        const val KEY_IMAGE_NNAPI_FP16 = "tool_image_nnapi_fp16"
+        const val KEY_IMAGE_NNAPI_FP16 = "tool_image_nnapi_fp16"; const val KEY_IMAGE_ONNX_ENGINE = "tool_image_onnx_engine"
         const val KEY_IMAGE_SD_MODEL = "tool_image_sd_model"
         const val KEY_IMAGE_SD_VAE = "tool_image_sd_vae"
         const val KEY_IMAGE_SD_TAE = "tool_image_sd_tae"
@@ -721,7 +721,7 @@ data class NativeChatToolConfig(
                 cpuArenaAllocator = booleanParam(params, KEY_IMAGE_CPU_ARENA, true),
                 nnapiCpuDisabled = booleanParam(params, KEY_IMAGE_NNAPI_CPU_DISABLED, true),
                 nnapiUseFp16 = booleanParam(params, KEY_IMAGE_NNAPI_FP16, false),
-                sdParams = sdImageParamsFromParams(params)
+                sdParams = sdImageParamsFromParams(params), onnxEngine = enumParam(params, KEY_IMAGE_ONNX_ENGINE, NativeChatOnnxEngine.ONNX_RUNTIME)
             )
 
         private fun sdImageParamsFromParams(params: Map<String, Any?>): NativeChatSdImageToolParams =

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llama_card_status_sleeping">Inactivo (en reposo) · despierta con la siguiente petición</string>
+    <string name="llama_card_status_waking">Despertando…</string>
+</resources>

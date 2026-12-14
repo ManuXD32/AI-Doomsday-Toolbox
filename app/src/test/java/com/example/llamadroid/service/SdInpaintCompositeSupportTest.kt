@@ -23,4 +23,15 @@ class SdInpaintCompositeSupportTest {
             compositeInpaintPixel(0xff000000.toInt(), 0xffffffff.toInt(), 128)
         )
     }
+
+    @Test
+    fun `feather fades the mask edge inward and keeps unmasked pixels at zero`() {
+        val width = 20
+        val mask = ByteArray(width) { if (it >= 10) 0xff.toByte() else 0 }
+        val feathered = featherInpaintMask(mask, width, 1, 3)
+        for (x in 0 until 10) assertEquals(0, feathered[x].toInt())
+        val edge = feathered[10].toInt() and 0xff
+        assertEquals(true, edge in 1..254)
+        assertEquals(255, feathered[19].toInt() and 0xff)
+    }
 }

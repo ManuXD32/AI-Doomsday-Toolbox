@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "shared_rules": "SHARED RULES",
+  "fallback": "generic",
+  "guides": [
+    {"id":"sd15","display":"Stable Diffusion 1.x","families":["CHECKPOINT:sd1"],"name_hints":[],"positive":"SD15 POS","negative":"SD15 NEG","modes":{"INPAINT":"inpaint note"},"max_words":60,"negative_supported":true},
+    {"id":"sdxl","display":"SDXL","families":["CHECKPOINT:sdxl"],"name_hints":[],"positive":"SDXL POS","negative":"SDXL NEG","modes":{},"max_words":70,"negative_supported":true},
+    {"id":"sdxl_anime","display":"SDXL anime","families":["CHECKPOINT:sdxl"],"name_hints":["pony","illustrious","noob"],"positive":"ANIME POS","negative":"ANIME NEG","modes":{},"max_words":70,"negative_supported":true},
+    {"id":"z_image","display":"Z-Image","families":["Z_IMAGE"],"name_hints":[],"positive":"Z POS","negative":null,"modes":{},"max_words":80,"negative_supported":false},
+    {"id":"wan","display":"Wan","families":["WAN"],"name_hints":[],"positive":"WAN POS","negative":"WAN NEG","modes":{"IMAGE_TO_VIDEO":"motion only"},"max_words":90,"negative_supported":true},
+    {"id":"generic","display":"Generic","families":[],"name_hints":[],"positive":"GEN POS","negative":"GEN NEG","modes":{},"max_words":80,"negative_supported":true}
+  ]
+}

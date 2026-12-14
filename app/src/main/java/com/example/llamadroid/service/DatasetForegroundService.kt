@@ -31,7 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
-class DatasetForegroundService : Service(), DatasetProcessor.RuntimeHooks {
+class DatasetForegroundService : com.example.llamadroid.util.LocalizedService(), DatasetProcessor.RuntimeHooks {
 
     companion object {
         private const val TAG = "DatasetForegroundSvc"

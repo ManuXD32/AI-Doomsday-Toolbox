@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="srv_engine_card_title">Motor</string>
+    <string name="srv_engine_card_subtitle">Elige qué motor de llama.cpp usa este servidor: niveles de CPU, GPU (OpenCL) o NPU. Automático elige el mejor instalado. Se aplica en el próximo inicio.</string>
+    <string name="srv_engine_install_in_settings">Los motores GPU y NPU se instalan en Ajustes → General.</string>
+    <string name="srv_engine_open_general">Abrir Ajustes → General</string>
+    <string name="general_acceleration_server_hint">Los servidores de chat pueden elegir su propio motor en el editor de servidores.</string>
+    <string name="srv_engine_use_general">Usar el motor de Ajustes → General</string>
+    <string name="srv_engine_currently">Actualmente: %1$s</string>
+    <string name="srv_engine_auto">Automático</string>
+</resources>

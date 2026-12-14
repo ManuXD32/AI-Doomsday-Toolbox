@@ -147,4 +147,11 @@ class MarkdownTextTest {
         // Inside a code span the backslash stays.
         assertEquals(" a\\_b ", markdownInlineTextForTest("`a\\_b`"))
     }
+
+    @Test
+    fun proseFencesWrapButCodeFencesScroll() {
+        assertEquals(true, markdownCodeBlockWrapsProse(""))
+        assertEquals(true, markdownCodeBlockWrapsProse("Markdown"))
+        assertEquals(false, markdownCodeBlockWrapsProse("kotlin"))
+    }
 }

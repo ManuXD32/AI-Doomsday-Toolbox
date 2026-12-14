@@ -66,7 +66,14 @@ sealed class Screen(val route: String) {
     object ModelHub : Screen("model_hub")        // Landing page for model management
     object ModelSources : Screen("model_sources") // Saved sources, bundles, and pending artifacts
     object LLMModels : Screen("llm_models")      // LlamaCpp model management
-    object SDModels : Screen("sd_models")        // SD model management
+    object SDModels : Screen("sd_models") {      // SD model management
+        /** Opens the manager on Discover filtered to [type] (an `SDModelSelectionType` name, e.g. ADETAILER). */
+        fun createRoute(type: String? = null): String {
+            if (type == null) return route
+            require(type.isNotBlank() && type.all { it.isLetterOrDigit() || it == '_' }) { "Unknown SD model type" }
+            return "$route?type=$type"
+        }
+    }
     object OnnxModels : Screen("onnx_models") {  // ONNX model management
         fun createRoute(tab: String? = null): String {
             if (tab == null) return route
@@ -76,6 +83,7 @@ sealed class Screen(val route: String) {
             return "$route?tab=$tab"
         }
     }
+    object QnnModels : Screen("qnn_models") // Snapdragon NPU (QNN) model management
     object WhisperModels : Screen("whisper_models") // Whisper model management
     object LiteRtModels : Screen("litert_models") {
         fun createRoute(tab: String = "installed"): String {

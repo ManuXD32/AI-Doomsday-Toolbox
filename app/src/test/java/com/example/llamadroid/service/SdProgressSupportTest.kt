@@ -223,4 +223,23 @@ class SdProgressSupportTest {
         assertTrue(snapshot.isIndeterminate)
         assertTrue(snapshot.statusText.isNotBlank())
     }
+
+    @Test
+    fun `flags zero ADetailer detections and keeps the flag`() {
+        val tracker = SdProgressTracker(totalStepsHint = 20, startedAtMs = 0L)
+
+        val detected = tracker.update("ADetailer detected 0 object(s)", nowMs = 1_000L)
+        assertTrue(requireNotNull(detected).noDetections)
+
+        val next = tracker.update("save result image", nowMs = 2_000L)
+        assertTrue(requireNotNull(next).noDetections)
+    }
+
+    @Test
+    fun `does not flag non-empty ADetailer detections`() {
+        val tracker = SdProgressTracker(totalStepsHint = 20, startedAtMs = 0L)
+
+        val detected = tracker.update("ADetailer detected 2 object(s)", nowMs = 1_000L)
+        assertFalse(requireNotNull(detected).noDetections)
+    }
 }

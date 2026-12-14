@@ -35,7 +35,7 @@ class HarnessRuntimeQaCarrierTest {
 
         val harnessManifest = readAsset("harness/manifest.json")
         assertEquals("x64", harnessManifest.getString("architecture"))
-        assertEquals("0.1.6-alpha.2", harnessManifest.getString("version"))
+        assertEquals("0.2.2-rc.5", harnessManifest.getString("version"))
         assertEquals(
             "/opt/adt-harness/bin/dsh",
             harnessManifest.getJSONArray("command").getString(0)

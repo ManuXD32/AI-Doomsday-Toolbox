@@ -1,33 +1,20 @@
 package com.example.llamadroid.ui.ai
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * Per-screen keep-awake. Goes through [ScreenAwakeHolder] so it cannot clear the flag while
+ * another owner (startup guard, central job observer) still needs it.
+ */
 @Composable
-fun GenerationKeepScreenAwakeEffect(enabled: Boolean) {
+fun GenerationKeepScreenAwakeEffect(enabled: Boolean, reason: String = "screen_generation") {
     val context = LocalContext.current
 
     DisposableEffect(context, enabled) {
-        fun Context.findActivity(): Activity? = when (this) {
-            is Activity -> this
-            is ContextWrapper -> baseContext.findActivity()
-            else -> null
-        }
-
-        val activity = context.findActivity()
-        if (enabled) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-
-        onDispose {
-            if (enabled) {
-                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        val activity = context.findHostActivity()
+        val token = if (enabled && activity != null) ScreenAwakeHolder.acquire(activity, reason) else null
+        onDispose { token?.let { ScreenAwakeHolder.release(it) } }
     }
 }

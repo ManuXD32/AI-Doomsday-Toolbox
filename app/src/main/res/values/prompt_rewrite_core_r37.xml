@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prompt_rewrite_core_start_failed">Could not start the server: %1$s</string>
+    <string name="prompt_rewrite_core_start_timeout">The server took too long to start. Try again or pick another server.</string>
+    <string name="prompt_rewrite_core_connection_failed">Could not reach the server. Check that it is running and try again.</string>
+    <string name="prompt_rewrite_core_http_error">The server returned an error (HTTP %1$d).</string>
+    <string name="prompt_rewrite_core_empty_result">The model returned no usable prompt. Try again.</string>
+    <string name="prompt_rewrite_core_unchanged">The model returned the same prompt. Try again.</string>
+    <string name="prompt_rewrite_core_negative_unsupported">This model ignores negative prompts.</string>
+    <string name="prompt_rewrite_core_empty_input">Write a prompt first.</string>
+</resources>

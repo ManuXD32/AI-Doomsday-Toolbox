@@ -3,6 +3,7 @@ package com.example.llamadroid.util
 import android.content.Context
 import android.util.Log
 import com.example.llamadroid.BuildConfig
+import com.google.android.play.core.splitinstall.SplitInstallException
 import com.google.android.play.core.splitinstall.SplitInstallManager
 import com.google.android.play.core.splitinstall.SplitInstallManagerFactory
 import com.google.android.play.core.splitinstall.SplitInstallRequest
@@ -34,6 +35,9 @@ object DynamicFeatureManager {
     const val MODULE_MEDIA_SNAPDRAGON_VULKAN = "feature_media_snapdragon_vulkan"
     const val MODULE_MEDIA_I8MM = "feature_media_i8mm"
     const val MODULE_MEDIA_SNAPDRAGON_OPENCL = "feature_media_snapdragon_opencl"
+    const val MODULE_MEDIA_SNAPDRAGON_QNN = DeviceAcceleration.MODULE_MEDIA_SNAPDRAGON_QNN
+    const val MODULE_LLM_SNAPDRAGON_HEXAGON = DeviceAcceleration.MODULE_LLM_SNAPDRAGON_HEXAGON
+    const val MODULE_MEDIA_SNAPDRAGON_HEXAGON = DeviceAcceleration.MODULE_MEDIA_SNAPDRAGON_HEXAGON
 
     private val _optionalModuleStates = MutableStateFlow<Map<String, AcceleratorModuleState>>(emptyMap())
     val optionalModuleStates = _optionalModuleStates.asStateFlow()
@@ -172,6 +176,13 @@ object DynamicFeatureManager {
      * Monitor installation progress of a module.
      * For fast-follow, this might just confirm it's installed or waiting.
      */
+    private val lastInstallFailureKinds =
+        java.util.concurrent.ConcurrentHashMap<String, AssetDownloadErrors.Kind?>()
+
+    /** Error kind recorded by the most recent failed [monitorModuleInstallation] for [moduleName]. */
+    fun lastInstallFailureKind(moduleName: String): AssetDownloadErrors.Kind? =
+        lastInstallFailureKinds[moduleName]
+
     fun monitorModuleInstallation(context: Context, moduleName: String): Flow<Int> = callbackFlow {
         if (BuildConfig.IS_FAT_APK_BUILD) {
             val bundled = isModuleInstalled(context, moduleName)
@@ -184,6 +195,7 @@ object DynamicFeatureManager {
             return@callbackFlow
         }
 
+        lastInstallFailureKinds.remove(moduleName)
         val manager = SplitInstallManagerFactory.create(context)
 
         // If already installed, emit success immediately
@@ -196,6 +208,10 @@ object DynamicFeatureManager {
         lateinit var listener: SplitInstallStateUpdatedListener
         listener = SplitInstallStateUpdatedListener { state ->
             if (state.moduleNames().contains(moduleName)) {
+                if (state.status() == SplitInstallSessionStatus.FAILED) {
+                    lastInstallFailureKinds[moduleName] =
+                        AssetDownloadErrors.fromSplitInstallCode(state.errorCode())
+                }
                 trySend(state.status())
                 
                 if (state.status() == SplitInstallSessionStatus.INSTALLED || 
@@ -216,7 +232,12 @@ object DynamicFeatureManager {
         manager.startInstall(request)
             .addOnFailureListener { e ->
                 Log.e(TAG, "Failed to start install for $moduleName", e)
-                // Don't close flow here, let listener handle or user retry
+                val code = (e as? SplitInstallException)?.errorCode
+                lastInstallFailureKinds[moduleName] =
+                    code?.let { AssetDownloadErrors.fromSplitInstallCode(it) }
+                        ?: AssetDownloadErrors.Kind.UNKNOWN
+                trySend(SplitInstallSessionStatus.FAILED)
+                close()
             }
 
         awaitClose {

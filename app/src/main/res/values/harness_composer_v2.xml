@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_composer_placeholder_steer">Steer the agent…</string>
+    <string name="harness_composer_placeholder_message">Message the agent</string>
+    <string name="harness_composer_plus_menu">More composer actions</string>
+    <string name="harness_composer_menu_commands">Commands (/)</string>
+    <string name="harness_composer_menu_delivery">Delivery</string>
+    <string name="harness_pill_reasoning_header">Reasoning</string>
+    <string name="harness_context_card_title">Context</string>
+    <string name="harness_context_card_empty">No usage data yet.</string>
+    <string name="harness_usage_context_percent">%1$d%%</string>
+    <string name="harness_stats_ttft">TTFT %1$dms</string>
+    <string name="harness_stats_speed">%1$s tok/s</string>
+    <string name="harness_stats_cache">Cache %1$d%%</string>
+    <plurals name="harness_stats_turns">
+        <item quantity="one">%1$d turn</item>
+        <item quantity="other">%1$d turns</item>
+    </plurals>
+    <plurals name="harness_stats_steps">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
+</resources>

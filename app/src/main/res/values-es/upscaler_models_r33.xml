@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upscaler_model_desc_high_quality_general_purpose">Uso general de alta calidad</string>
+    <string name="upscaler_model_desc_general_purpose">Uso general</string>
+    <string name="upscaler_model_desc_anime_images">Imágenes anime</string>
+    <string name="upscaler_model_desc_anime_video_optimized">Optimizado para vídeo anime</string>
+    <string name="upscaler_model_desc_anime_v2">Anime v2</string>
+    <string name="upscaler_model_desc_anime_v3_latest">Anime v3 (última)</string>
+    <string name="upscaler_model_desc_enhanced_general">General mejorado</string>
+    <string name="upscaler_model_desc_enhanced_anime">Anime mejorado</string>
+    <string name="upscaler_model_desc_general_v3">General v3</string>
+    <string name="upscaler_model_desc_general_v3_with_denoising">General v3 con reducción de ruido</string>
+    <string name="upscaler_model_desc_source_book_manga">Libros y manga</string>
+    <string name="upscaler_model_desc_no_denoise_only">Solo sin reducción de ruido</string>
+    <string name="upscaler_model_desc_pro_quality_with_denoise">Calidad Pro con reducción de ruido</string>
+    <string name="upscaler_model_desc_se_quality_with_denoise">Calidad SE con reducción de ruido</string>
+</resources>

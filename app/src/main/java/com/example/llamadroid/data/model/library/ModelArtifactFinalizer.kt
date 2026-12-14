@@ -178,13 +178,18 @@ object ModelArtifactFinalizer {
         if (definition?.partGroup == null) {
             val group = resolvePendingArtifactGroup(dao, artifact, downloadedFile)
             if (!group.complete) return@runCatching keepGroupPending(dao, artifact)
-            return@runCatching finalizePrepared(
+            val result = finalizePrepared(
                 database = database,
-                artifact = artifact,
+                artifact = group.primary,
                 downloadedFile = group.entry,
                 metadata = metadata,
+                destinationOverride = group.entry.takeIf { group.members.size > 1 },
+                requiredArtifactIds = group.members.map { it.id },
                 context = context
             ).getOrThrow()
+            // Split GGUF shards share one runtime row; every shard row records the promotion.
+            if (result.promoted && group.members.size > 1) markGroupInstalled(dao, group, requireNotNull(result.reference))
+            return@runCatching result
         }
         // Materialize all members before considering any one of them runnable. Unknown
         // tokenizer/config files are companions and remain part of this same group.
@@ -403,6 +408,7 @@ object ModelArtifactFinalizer {
             copyArtifactWithoutOverwrite(sourceFile, destination, acceptIdentical = true)
         }
         val installedSize = com.example.llamadroid.data.model.physicalFiles(destination.absolutePath).values.sum()
+            .coerceAtLeast(com.example.llamadroid.data.model.GgufSplitFiles.totalBytes(destination.absolutePath))
         val installedHash = artifactFileSha256(destination)
         val sourceEntity = artifact.sourceId?.let { dao.getSourceById(it) }
         val liteRtDisplayName = effectiveMetadata.liteRtDisplayName ?: destination.nameWithoutExtension

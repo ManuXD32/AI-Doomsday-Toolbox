@@ -44,7 +44,7 @@ class EasyModelCatalogTest {
             }
         }
         assertEquals(4, EasyModelCatalog.entriesFor(EasyModelKind.CHAT).size)
-        assertEquals(5, EasyModelCatalog.entriesFor(EasyModelKind.IMAGE).size)
+        assertEquals(6, EasyModelCatalog.entriesFor(EasyModelKind.IMAGE).size)
         assertEquals(2, EasyModelCatalog.entriesFor(EasyModelKind.VOICE).size)
     }
 

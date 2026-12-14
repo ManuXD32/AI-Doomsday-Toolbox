@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import com.example.llamadroid.media.VideoProcessingMetadata
 import com.example.llamadroid.R
 import com.example.llamadroid.data.binary.BinaryRepository
 import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.UpscalerAssetPackSupport
+import com.example.llamadroid.util.UpscalerReleaseModels
 import com.example.llamadroid.util.WakeLockManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,7 @@ import java.io.InputStreamReader
  * Foreground service for video upscaling using realsr-ncnn/realcugan-ncnn
  * Workflow: Extract frames → Upscale → Rebuild with audio
  */
-class VideoUpscalerService : Service() {
+class VideoUpscalerService : com.example.llamadroid.util.LocalizedService() {
     
     private val binder = VideoUpscalerBinder()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -282,6 +284,7 @@ class VideoUpscalerService : Service() {
         VideoUpscalerStateHolder.reset()
         VideoUpscalerStateHolder.setInputPath(config.inputPath)
         publishProgress("Preparing video upscale", 0f)
+        val startedAtMs = System.currentTimeMillis()
         
         val tmpDir = File(cacheDir, "upscaler_tmp").apply { mkdirs() }
         val outDir = File(cacheDir, "upscaler_out").apply { mkdirs() }
@@ -324,7 +327,7 @@ class VideoUpscalerService : Service() {
             updateNotification("Upscaling 0/$frameCount frames...", 10)
             publishProgress("Upscaling 0/$frameCount frames", 0.1f, currentFrame = 0, totalFrames = frameCount)
             
-            val upscaleResult = upscaleFrames(config, tmpDir, outDir, frameCount)
+            val upscaleResult = upscaleFramesVerified(config, tmpDir, outDir, frameCount)
             if (upscaleResult.isFailure) {
                 throw upscaleResult.exceptionOrNull()!!
             }
@@ -349,6 +352,23 @@ class VideoUpscalerService : Service() {
                 throw rebuildResult.exceptionOrNull()!!
             }
             
+            VideoProcessingMetadata.write(
+                File(config.outputPath),
+                VideoProcessingMetadata(
+                    operation = "upscale",
+                    width = videoInfo.width * config.scale,
+                    height = videoInfo.height * config.scale,
+                    fps = videoInfo.fps,
+                    frames = frameCount,
+                    durationMs = (videoInfo.durationSeconds * 1000).toLong(),
+                    modelName = config.model,
+                    backend = if (usedCpuRetry) "ncnn CPU" else "ncnn Vulkan",
+                    fallbackReason = if (usedCpuRetry) "GPU fault" else null,
+                    processingTimeMs = System.currentTimeMillis() - startedAtMs,
+                    sourceName = File(config.inputPath).name
+                )
+            )
+
             // Cleanup
             cleanup(tmpDir, outDir)
             
@@ -428,12 +448,64 @@ class VideoUpscalerService : Service() {
             }
         }
     
+    @Volatile private var gpuFaultSeen = false
+
+    /** True when the last [upscaleFramesVerified] run finished on the CPU retry after a GPU fault. */
+    @Volatile private var usedCpuRetry = false
+
+    /**
+     * R37b WB4: runs the GPU pass, then verifies the written frames (count, size, not flat black).
+     * A GPU fault or invalid frames trigger one retry with `-g -1` (CPU), then a loud error; nothing
+     * invalid is ever encoded.
+     */
+    private suspend fun upscaleFramesVerified(
+        config: VideoUpscalerConfig,
+        inputDir: File,
+        outputDir: File,
+        totalFrames: Int
+    ): Result<Unit> {
+        usedCpuRetry = false
+        val first = upscaleFrames(config, inputDir, outputDir, totalFrames, useCpu = false)
+        if (isCancelled) return first
+        val firstProblem = first.exceptionOrNull()?.message
+            ?: verdictMessage(UpscaleFrameValidator.validate(inputDir, outputDir, config.scale))
+        if (firstProblem == null && !gpuFaultSeen) return first
+        // A failure with no GPU fault logged (missing model/binary, bad exit) is not a GPU problem: report it as is.
+        if (first.isFailure && !gpuFaultSeen) return first
+        DebugLog.log("[UPSCALER] GPU pass invalid (${firstProblem ?: "gpu fault logged"}); retrying once on CPU")
+        outputDir.listFiles()?.forEach { it.delete() }
+        _eta.value = ""
+        usedCpuRetry = true
+        val retry = upscaleFrames(config, inputDir, outputDir, totalFrames, useCpu = true)
+        if (isCancelled) return retry
+        val retryProblem = retry.exceptionOrNull()?.message
+            ?: verdictMessage(UpscaleFrameValidator.validate(inputDir, outputDir, config.scale))
+        return if (retryProblem == null) {
+            Result.success(Unit)
+        } else {
+            Result.failure(Exception(getString(R.string.upscaler_error_gpu_fault_retry_failed, retryProblem)))
+        }
+    }
+
+    private fun verdictMessage(verdict: UpscaleFrameValidator.Verdict): String? = when (verdict) {
+        UpscaleFrameValidator.Verdict.Ok -> null
+        is UpscaleFrameValidator.Verdict.CountMismatch ->
+            getString(R.string.upscaler_error_frame_count, verdict.expected, verdict.actual)
+        is UpscaleFrameValidator.Verdict.SizeMismatch -> getString(
+            R.string.upscaler_error_wrong_size, verdict.file, verdict.actualW, verdict.actualH, verdict.expectedW, verdict.expectedH
+        )
+        is UpscaleFrameValidator.Verdict.Blank -> getString(R.string.upscaler_error_blank_frames, verdict.file)
+        is UpscaleFrameValidator.Verdict.Unreadable -> getString(R.string.upscaler_error_unreadable_frame, verdict.file)
+    }
+
     private suspend fun upscaleFrames(
         config: VideoUpscalerConfig, 
         inputDir: File, 
         outputDir: File,
-        totalFrames: Int
+        totalFrames: Int,
+        useCpu: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        gpuFaultSeen = false
         try {
             val binaryName = config.engine.binaryName.removePrefix("lib").removeSuffix(".so")
             val binary = BinaryRepository(applicationContext).getTieredBinary(binaryName) 
@@ -448,7 +520,8 @@ class VideoUpscalerService : Service() {
                     Exception(getString(R.string.upscaler_error_model_unknown, config.model))
                 )
             val modelValidation = UpscalerModelFiles.validate(
-                modelsRoot = modelsDir,
+                // Play-pack copy first, GitHub-release fallback install second.
+                modelsRoot = UpscalerReleaseModels.resolveModelsRoot(applicationContext, modelCapability),
                 model = modelCapability,
                 scale = config.scale,
                 denoise = config.denoise
@@ -492,13 +565,17 @@ class VideoUpscalerService : Service() {
                 args.addAll(listOf("-n", config.denoise.toString()))
             }
             
+            // CPU retry after a GPU fault or invalid frames (ncnn tools: -g -1 = CPU)
+            if (useCpu) args.addAll(listOf("-g", "-1"))
+
             // Add thread configuration (load:proc:save)
             args.addAll(listOf("-j", "${config.loadThreads}:${config.procThreads}:${config.saveThreads}"))
             
             DebugLog.log("[UPSCALER] Upscaling: ${args.joinToString(" ")}")
             
-            val processBuilder = ProcessBuilder(args)
+            val processBuilder = ProcessBuilder(args).directory(binary.parentFile)
             processBuilder.environment()["LD_LIBRARY_PATH"] = "${ffmpegLibDir.absolutePath}:${BinaryRepository(applicationContext).getLibraryDir()}"
+            NcnnProcessEnvironment.apply(processBuilder)
             processBuilder.redirectErrorStream(true)
             
             currentProcess = processBuilder.start()
@@ -515,6 +592,7 @@ class VideoUpscalerService : Service() {
                         line = reader.readLine()
                         if (line != null) {
                             DebugLog.log("[UPSCALER_BIN] $line")
+                            if (UpscaleFrameValidator.isGpuFaultLine(line)) gpuFaultSeen = true
                             // Parse progress if available (realsr-ncnn usually prints percentage)
                             // But we are also counting files, so we can just log it for now
                             
@@ -578,7 +656,10 @@ class VideoUpscalerService : Service() {
             DebugLog.log("[UPSCALER] Binary exit code: $exitCode")
 
             if (exitCode != 0 && !isCancelled) {
-                return@withContext Result.failure(Exception("Upscaling failed with exit code $exitCode"))
+                return@withContext Result.failure(Exception(getString(R.string.upscaler_error_native_exit, exitCode)))
+            }
+            if (!isCancelled && (outputDir.listFiles()?.count { it.extension == "jpg" } ?: 0) <= 0) {
+                return@withContext Result.failure(Exception(getString(R.string.upscaler_error_no_output)))
             }
             
             Result.success(Unit)

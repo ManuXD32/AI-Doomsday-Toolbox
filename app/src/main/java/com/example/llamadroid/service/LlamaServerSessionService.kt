@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
  * several independent children because [LlamaServerSessionRuntime] keeps one controller/job per
  * session id. Legacy callers continue using [LlamaService].
  */
-class LlamaServerSessionService : Service() {
+class LlamaServerSessionService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val commandMutex = Mutex()
     private lateinit var runtime: LlamaServerSessionRuntime

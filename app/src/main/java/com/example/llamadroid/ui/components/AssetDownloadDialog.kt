@@ -17,11 +17,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.llamadroid.R
 import com.example.llamadroid.util.DynamicFeatureManager
 import com.example.llamadroid.util.UpscalerAssetPackSupport
 import com.example.llamadroid.util.UpscalerAssetPackSupport.PreparationState
+import com.example.llamadroid.util.AssetDownloadErrors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.DialogProperties
@@ -33,7 +36,9 @@ import androidx.compose.ui.window.DialogProperties
 fun AssetDownloadDialog(
     onDismiss: () -> Unit,
     onDownloadAll: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    /** Offered after a failed Play download; opens the GitHub-release fallback. */
+    onFallback: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -42,6 +47,53 @@ fun AssetDownloadDialog(
     var downloadProgress by remember { mutableIntStateOf(0) }
     var currentState by remember { mutableStateOf<PreparationState>(PreparationState.Pending) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorKind by remember { mutableStateOf<AssetDownloadErrors.Kind?>(null) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        isDownloading = false
+        downloadProgress = 0
+        currentState = PreparationState.Pending
+        errorMessage = null
+        errorKind = null
+    }
+
+    fun startDownload() {
+        downloadJob?.cancel()
+        isDownloading = true
+        downloadProgress = 0
+        currentState = PreparationState.Pending
+        errorMessage = null
+        errorKind = null
+        downloadJob = scope.launch {
+            UpscalerAssetPackSupport.prepareForUse(context).collectLatest { state ->
+                currentState = state
+                when (state) {
+                    is PreparationState.Downloading -> downloadProgress = state.progress
+                    is PreparationState.Completed -> {
+                        isDownloading = false
+                        downloadJob = null
+                        onDownloadAll()
+                    }
+                    is PreparationState.Failed -> {
+                        errorMessage = state.error
+                        errorKind = state.kind ?: AssetDownloadErrors.Kind.UNKNOWN
+                        isDownloading = false
+                        downloadJob = null
+                    }
+                    else -> {}
+                }
+            }
+            // The flow ended without a terminal state: never leave the dialog spinning.
+            if (isDownloading) {
+                errorKind = AssetDownloadErrors.Kind.UNKNOWN
+                isDownloading = false
+                downloadJob = null
+            }
+        }
+    }
 
     val featureInstalled = remember(isDownloading) {
         DynamicFeatureManager.isModuleInstalled(context, DynamicFeatureManager.MODULE_UPSCALER)
@@ -51,7 +103,7 @@ fun AssetDownloadDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!isDownloading) onDismiss() },
+        onDismissRequest = { if (isDownloading) cancelDownload() else onDismiss() },
         title = {
             Text(
                 text = stringResource(R.string.feature_upscaler_download_title),
@@ -112,11 +164,30 @@ fun AssetDownloadDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else if (errorMessage != null) {
+                } else if (errorKind != null) {
                     Text(
-                        text = errorMessage ?: "",
+                        text = stringResource(assetDownloadErrorRes(errorKind!!)),
                         color = MaterialTheme.colorScheme.error
                     )
+                    val detail = errorMessage
+                    if (!detail.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (onFallback != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = onFallback) {
+                            Text(
+                                stringResource(R.string.upscaler_release_action),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 } else {
                     Text(
                         text = stringResource(R.string.feature_upscaler_download_description),
@@ -155,43 +226,47 @@ fun AssetDownloadDialog(
             if (!isDownloading) {
                 Button(
                     modifier = Modifier.heightIn(min = 48.dp),
-                    onClick = {
-                        isDownloading = true
-                        errorMessage = null
-                        scope.launch {
-                            UpscalerAssetPackSupport.prepareForUse(context).collectLatest { state ->
-                                currentState = state
-                                when (state) {
-                                    is PreparationState.Downloading -> {
-                                        downloadProgress = state.progress
-                                    }
-                                    is PreparationState.Completed -> {
-                                        isDownloading = false
-                                        onDownloadAll()
-                                    }
-                                    is PreparationState.Failed -> {
-                                        errorMessage = state.error
-                                        isDownloading = false
-                                    }
-                                    else -> {}
-                                }
-                            }
-                        }
-                    }
+                    onClick = { startDownload() }
                 ) {
-                    Text(stringResource(R.string.feature_download_all))
+                    Text(
+                        text = stringResource(
+                            if (errorKind != null) R.string.action_retry else R.string.feature_download_all
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         },
         dismissButton = {
-            if (!isDownloading) {
+            if (isDownloading) {
+                TextButton(onClick = { cancelDownload() }) {
+                    Text(stringResource(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (errorKind != null) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_close), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
                 TextButton(onClick = onSkip) {
-                    Text(stringResource(R.string.action_cancel))
+                    Text(stringResource(R.string.action_cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
     )
+}
+
+private fun assetDownloadErrorRes(kind: AssetDownloadErrors.Kind): Int = when (kind) {
+    AssetDownloadErrors.Kind.PLAY_STORE_REQUIRED -> R.string.asset_download_error_play_store_required
+    AssetDownloadErrors.Kind.NETWORK -> R.string.asset_download_error_network
+    AssetDownloadErrors.Kind.STORAGE -> R.string.asset_download_error_storage
+    AssetDownloadErrors.Kind.PLAY_STORE_MISSING -> R.string.asset_download_error_play_store_missing
+    AssetDownloadErrors.Kind.NOT_OWNED -> R.string.asset_download_error_not_owned
+    AssetDownloadErrors.Kind.UNAVAILABLE -> R.string.asset_download_error_unavailable
+    AssetDownloadErrors.Kind.TIMEOUT -> R.string.asset_download_error_timeout
+    AssetDownloadErrors.Kind.INTERNAL -> R.string.asset_download_error_internal
+    AssetDownloadErrors.Kind.UNKNOWN -> R.string.asset_download_error_unknown
 }
 
 @Composable

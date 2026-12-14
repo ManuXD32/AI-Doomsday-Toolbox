@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_drawer_app_name">Harness</string>
+    <string name="harness_drawer_sessions_title">Chats</string>
+    <string name="harness_drawer_search">Search chats</string>
+    <string name="harness_drawer_search_hint">Search title or project</string>
+    <string name="harness_drawer_search_close">Close search</string>
+    <string name="harness_drawer_sort">Sort chats</string>
+    <string name="harness_drawer_sort_recent">Most recent</string>
+    <string name="harness_drawer_sort_title">Title A-Z</string>
+    <string name="harness_drawer_filter_all">All %1$d</string>
+    <string name="harness_drawer_filter_running">Running %1$d</string>
+    <string name="harness_drawer_filter_needs_you">Needs you %1$d</string>
+    <string name="harness_drawer_filter_archived">Archived %1$d</string>
+    <string name="harness_drawer_needs_you_label">NEEDS YOU</string>
+    <string name="harness_drawer_review">Review</string>
+    <string name="harness_drawer_needs_you_fallback">Waiting for your answer</string>
+    <string name="harness_drawer_bucket_today">Today</string>
+    <string name="harness_drawer_bucket_yesterday">Yesterday</string>
+    <string name="harness_drawer_bucket_earlier">Earlier</string>
+    <string name="harness_drawer_status_working">Working</string>
+    <string name="harness_drawer_status_idle">Idle</string>
+    <string name="harness_drawer_status_needs_you">Needs you</string>
+    <string name="harness_drawer_status_stopping">Stopping</string>
+    <string name="harness_drawer_row_subtitle">%1$s · %2$s</string>
+    <string name="harness_drawer_empty">No chats match this filter.</string>
+    <string name="harness_drawer_start_task_hint">Start a task…</string>
+    <string name="harness_drawer_start_task_send">Start task</string>
+    <string name="harness_drawer_manage_sessions">Manage chats</string>
+    <string name="harness_drawer_new_chat">New chat</string>
+    <string name="harness_drawer_new_project">New project</string>
+    <string name="harness_drawer_new_chat_in">New chat in %1$s</string>
+    <string name="harness_drawer_new_chat_short">Chat</string>
+    <string name="harness_drawer_new_project_short">Project</string>
+    <string name="harness_drawer_project_no_chats">No chats yet</string>
+    <string name="harness_extensions_desc_plugins">Installed Harness extensions</string>
+    <string name="harness_extensions_desc_cordis">Services that keep running</string>
+    <string name="harness_extensions_desc_skills">Reusable instructions</string>
+    <string name="harness_extensions_desc_commands">Shortcuts typed with a slash</string>
+    <string name="harness_extensions_desc_jobs">Scheduled and running tasks</string>
+    <string name="harness_extensions_desc_subagents">Helper agents and their runs</string>
+    <string name="harness_extensions_desc_trajectory">Step-by-step history of a chat</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="models_type_engram">Tabla Engram / PLE</string>
+    <string name="models_category_engram">Tablas Engram / PLE (%d)</string>
+    <string name="llm_engram_label">Tabla Engram</string>
+    <string name="llm_engram_own_table">Tabla propia del modelo (predeterminado)</string>
+    <string name="llm_engram_help" tools:ignore="TypographyDashes">Sustituye la tabla Engram / PLE incluida en el modelo por una tabla de tus modelos (opción --ple). Combínala con el modo lazy para leer la tabla desde el almacenamiento en lugar de la RAM.</string>
+    <string name="llm_engram_required_hint">Falta el archivo de tabla de este modelo: elige una tabla Engram para iniciarlo.</string>
+    <string name="llm_engram_table_required">%1$s necesita una tabla Engram: falta su fragmento de tabla. Elige una en Mezcla de expertos y tablas grandes, o descarga el fragmento que falta.</string>
+    <string name="llm_engram_table_missing_file">La tabla Engram seleccionada %1$s ya no existe. Elige otra tabla o vuelve a la tabla propia del modelo.</string>
+    <string name="llm_engram_model_no_table">%1$s no tiene tabla Engram / PLE, así que no se puede usar una tabla Engram con él. Vuelve a la tabla propia del modelo.</string>
+    <string name="llm_engram_table_mismatch">La tabla Engram %1$s no coincide con este modelo (forma de tabla distinta o no es un archivo de una sola tabla). Elige la tabla hecha para este modelo.</string>
+    <string name="llm_engram_missing_hint">El archivo de la tabla Engram seleccionada ya no existe.</string>
+    <string name="llm_engram_no_table_hint">Este modelo no tiene tabla Engram: vuelve a la tabla propia del modelo.</string>
+    <string name="llm_engram_mismatch_hint">Esta tabla Engram no coincide con el modelo.</string>
+</resources>

@@ -164,46 +164,7 @@ fun GenerationCachingCard(
                     )
 
                     if (cacheMode == SdCacheMode.CACHE_DIT) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        var scmExpanded by remember { mutableStateOf(false) }
-                        ExposedDropdownMenuBox(
-                            expanded = scmExpanded,
-                            onExpandedChange = { scmExpanded = !scmExpanded }
-                        ) {
-                            OutlinedTextField(
-                                value = scmPolicy?.cliName ?: stringResource(R.string.gen_cache_mode_off),
-                                onValueChange = {},
-                                readOnly = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(),
-                                label = { Text(stringResource(R.string.gen_cache_scm_policy_label)) },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = scmExpanded) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            ExposedDropdownMenu(
-                                expanded = scmExpanded,
-                                onDismissRequest = { scmExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.gen_cache_mode_off)) },
-                                    onClick = {
-                                        onScmPolicyChange(null)
-                                        scmExpanded = false
-                                    }
-                                )
-                                SdCacheScmPolicy.entries.forEach { policy ->
-                                    DropdownMenuItem(
-                                        text = { Text(policy.cliName) },
-                                        onClick = {
-                                            onScmPolicyChange(policy)
-                                            scmExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
+                        // --scm-policy was removed from sd-cli (f93d45b); the stored value is kept but not editable.
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedTextField(
                             value = scmMask,

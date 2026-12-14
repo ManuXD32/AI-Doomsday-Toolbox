@@ -128,7 +128,9 @@ data class VideoGenerationConfig(
     /** Optional pre-shaped LingBot caption JSON. */
     val lingBotPromptJson: String? = null,
     /** Frozen binary selected when a request is added to the generation queue. */
-    val sdBinaryPathOverride: String? = null
+    val sdBinaryPathOverride: String? = null,
+    /** One-run override to the CPU sd binary (user-approved "Retry on CPU"); never persisted as a setting. */
+    val forceCpuEngine: Boolean = false
 ) : Parcelable
 
 fun VideoGenerationConfig.resolvedLoras(): List<SdLoraSpec> {
@@ -192,12 +194,16 @@ fun buildLingBotNegativePromptJson(negativePrompt: String): String = JSONObject(
     )
 }.toString()
 
-fun VideoGenerationConfig.resolvedVideoPrompt(): String {
-    val format = promptFormat ?: if (videoFamily == SdVideoFamily.LINGBOT_VIDEO) {
-        SdVideoPromptFormat.LINGBOT_CAPTION_JSON
+/** The LingBot caption format applies only to the LingBot family; a stale format on any other family is plain. */
+fun VideoGenerationConfig.effectiveVideoPromptFormat(): SdVideoPromptFormat =
+    if (videoFamily == SdVideoFamily.LINGBOT_VIDEO) {
+        promptFormat ?: SdVideoPromptFormat.LINGBOT_CAPTION_JSON
     } else {
         SdVideoPromptFormat.PLAIN
     }
+
+fun VideoGenerationConfig.resolvedVideoPrompt(): String {
+    val format = effectiveVideoPromptFormat()
     return when (format) {
         SdVideoPromptFormat.PLAIN -> prompt
         SdVideoPromptFormat.LINGBOT_CAPTION_JSON ->
@@ -207,11 +213,7 @@ fun VideoGenerationConfig.resolvedVideoPrompt(): String {
 
 fun VideoGenerationConfig.resolvedVideoNegativePrompt(): String {
     if (negativePrompt.isBlank()) return ""
-    val format = promptFormat ?: if (videoFamily == SdVideoFamily.LINGBOT_VIDEO) {
-        SdVideoPromptFormat.LINGBOT_CAPTION_JSON
-    } else {
-        SdVideoPromptFormat.PLAIN
-    }
+    val format = effectiveVideoPromptFormat()
     if (format == SdVideoPromptFormat.PLAIN) return negativePrompt
     return runCatching { JSONObject(negativePrompt).toString() }.getOrElse {
         buildLingBotNegativePromptJson(negativePrompt)
@@ -238,7 +240,7 @@ sealed class VideoGenerationState {
         val metadata: GeneratedVideoMetadata,
         val warningMessage: String? = null
     ) : VideoGenerationState()
-    data class Error(val message: String) : VideoGenerationState()
+    data class Error(val message: String, val cpuRetry: SdCpuRerunOffer? = null) : VideoGenerationState()
 }
 
 data class GeneratedVideoMetadata(
@@ -277,6 +279,9 @@ data class GeneratedVideoMetadata(
     val sdParamsBackendMode: String = "auto",
     val sdParamsBackendSpec: String = "auto",
     val sdRuntimeBackendMode: String = "auto",
+    /** Native sd binary that actually ran (file name) and the runtime backend it resolved to; null on older metadata. */
+    val sdEngineBinary: String? = null,
+    val sdEffectiveRuntimeBackend: String? = null,
     val maxVramCpuGiB: String = "",
     /** User supplied native flags retained for draft/reuse round trips. */
     val customFlags: String = "",
@@ -292,6 +297,8 @@ data class GeneratedVideoMetadata(
     val conditioningDurationMs: Long? = null,
     val samplingDurationMs: Long? = null,
     val decodingDurationMs: Long? = null,
+    /** R38: set when the accelerator VAE decode failed and the CPU decode retry ran (first error tail + outcome). */
+    val decodeRetryNote: String? = null,
     val exportedAviUri: String? = null,
     val exportedMp4Uri: String? = null,
     val exportedMetadataUri: String? = null,
@@ -378,6 +385,8 @@ data class GeneratedVideoMetadata(
         put("sdParamsBackendMode", sdParamsBackendMode)
         put("sdParamsBackendSpec", sdParamsBackendSpec)
         put("sdRuntimeBackendMode", sdRuntimeBackendMode)
+        put("sdEngineBinary", sdEngineBinary)
+        put("sdEffectiveRuntimeBackend", sdEffectiveRuntimeBackend)
         put("maxVramCpuGiB", maxVramCpuGiB)
         put("customFlags", customFlags)
         put("distributedEnabled", distributedRuntime.enabled)
@@ -490,6 +499,8 @@ data class GeneratedVideoMetadata(
                 sdParamsBackendMode = json.optString("sdParamsBackendMode", "auto"),
                 sdParamsBackendSpec = json.optString("sdParamsBackendSpec", "auto"),
                 sdRuntimeBackendMode = json.optString("sdRuntimeBackendMode", "auto"),
+                sdEngineBinary = json.optString("sdEngineBinary").ifBlank { null },
+                sdEffectiveRuntimeBackend = json.optString("sdEffectiveRuntimeBackend").ifBlank { null },
                 maxVramCpuGiB = json.optString("maxVramCpuGiB"),
                 customFlags = json.optString("customFlags"),
                 distributedRuntime = SdDistributedRuntimeConfig(

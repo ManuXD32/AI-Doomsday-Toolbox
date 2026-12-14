@@ -33,9 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.SocketTimeoutException
@@ -754,64 +752,13 @@ class ModelSourceRepository(
                                 )
                             }
                         }
-                        DiscardSnapshot(current, candidates)
+                        ModelArtifactDiscardAwait.Snapshot(current, candidates)
                     }
                 }
+                ModelArtifactDiscardFailures.clear(id)
                 DownloadService.discardPendingArtifact(appContext, id)
-                awaitPendingArtifactDiscard(
-                    database = db,
-                    snapshot = snapshot,
-                    context = appContext
-                )
-                Unit
+                ModelArtifactDiscardAwait.awaitAndDelete(db, snapshot, appContext)
             }
-        }
-    }
-
-    private data class DiscardSnapshot(
-        val artifact: PendingModelArtifactEntity,
-        val candidates: List<File>
-    )
-
-    private suspend fun awaitPendingArtifactDiscard(
-        database: AppDatabase,
-        snapshot: DiscardSnapshot,
-        context: Context
-    ) {
-        try {
-            withTimeout(PENDING_ARTIFACT_DISCARD_TIMEOUT_MILLIS) {
-                while (true) {
-                    val current = database.modelLibraryDao().getPendingArtifactById(snapshot.artifact.id)
-                    if (current?.status == PendingArtifactStatus.PROMOTED.storedValue ||
-                        current?.promotedModelKey != null
-                    ) {
-                        throw ModelLibraryException(
-                            ModelLibraryErrorCode.ARTIFACT_DISCARD_PROMOTED,
-                            "The pending artifact became a promoted model before discard completed"
-                        )
-                    }
-                    val candidates = current?.let {
-                        ModelArtifactDiscardPolicy.deletionCandidates(context, it)
-                    } ?: snapshot.candidates
-                    val taskId = current?.downloadTaskId?.trim()?.takeIf { it.isNotBlank() }
-                    val task = taskId?.let { database.downloadTaskDao().getById(it) }
-                    val taskBelongsToArtifact = task?.pendingArtifactId == current?.id
-                    val taskSettled = task == null || !taskBelongsToArtifact
-                    val filesGone = candidates.none { it.exists() }
-                    if ((current == null || current.status == PendingArtifactStatus.CANCELLED.storedValue) &&
-                        taskSettled && filesGone
-                    ) {
-                        return@withTimeout
-                    }
-                    delay(PENDING_ARTIFACT_DISCARD_POLL_MILLIS)
-                }
-            }
-        } catch (timeout: TimeoutCancellationException) {
-            throw ModelLibraryException(
-                ModelLibraryErrorCode.ARTIFACT_DISCARD_FAILED,
-                "The pending artifact cleanup did not settle",
-                cause = timeout
-            )
         }
     }
 
@@ -2032,7 +1979,7 @@ class ModelSourceRepository(
                 displayName = displayName,
                 modelKey = modelKey ?: row.promotedModelKey ?: displayName
             )
-            val destination = staged.takeIf { group.members.size > 1 || it.isDirectory } ?: row.destinationPath?.trim()?.takeIf { it.isNotBlank() }?.let(::File)?.canonicalFile
+            val destination = staged.takeIf { group.members.size > 1 || it.isDirectory || com.example.llamadroid.data.model.GgufSplitFiles.isSplit(it.path) } ?: row.destinationPath?.trim()?.takeIf { it.isNotBlank() }?.let(::File)?.canonicalFile
                 ?: staged
             if (staged.absolutePath != destination.absolutePath) {
                 copyArtifactWithoutOverwrite(staged, destination, acceptIdentical = true)
@@ -2041,6 +1988,7 @@ class ModelSourceRepository(
             val repoId = source?.repositoryId ?: source?.url ?: "model-library"
             val database = libraryDaoDatabase(context)
             val installedSize = com.example.llamadroid.data.model.physicalFiles(destination.absolutePath).values.sum()
+                .coerceAtLeast(com.example.llamadroid.data.model.GgufSplitFiles.totalBytes(destination.absolutePath))
             val installedHash = artifactFileSha256(destination)
             val runtimeType = runtimeModelTypeFor(family, effectiveRole)
             val classificationSource = ModelClassificationSource.USER_OVERRIDE.storedValue
@@ -2337,12 +2285,11 @@ class ModelSourceRepository(
             }
             val size = response.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
-            val checksum = (response.header("X-Linked-Etag") ?: response.header("ETag"))?.trim('"')
-                ?.lowercase(Locale.US)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
-            val revision = response.header("X-Repo-Commit")?.takeIf { it.matches(Regex("[a-fA-F0-9]{40}")) }
-            source.copy(expectedSizeBytes = source.expectedSizeBytes ?: size,
-                expectedSha256 = source.expectedSha256 ?: checksum, mediaType = mediaType,
-                revision = revision ?: source.revision)
+            val hf = HfSourceEvidence.fromResponse(response) // whole redirect chain; Xet CDN ETag is not a SHA-256
+            // An authoritative X-Linked-Etag overwrites a stale saved hash (e.g. a Xet hash from older builds).
+            source.copy(expectedSizeBytes = source.expectedSizeBytes ?: hf.sizeBytes ?: size,
+                expectedSha256 = if (hf.sha256FromLinkedEtag) hf.sha256 else source.expectedSha256 ?: hf.sha256,
+                mediaType = mediaType, revision = hf.revision ?: source.revision)
         }
     }
 
@@ -2417,8 +2364,6 @@ class ModelSourceRepository(
 
     companion object {
         const val DEFAULT_QUEUE_TIMEOUT_MILLIS = 30L * 60L * 1000L
-        private const val PENDING_ARTIFACT_DISCARD_TIMEOUT_MILLIS = 20_000L
-        private const val PENDING_ARTIFACT_DISCARD_POLL_MILLIS = 50L
         private const val MIN_QUEUE_TIMEOUT_MILLIS = 30_000L
         private const val MAX_QUEUE_TIMEOUT_MILLIS = 24L * 60L * 60L * 1000L
 
@@ -2428,6 +2373,7 @@ class ModelSourceRepository(
                 "lora", "adapter" -> ModelType.LORA
                 "embedding", "embeddings" -> ModelType.EMBEDDING
                 "draft", "llm_draft" -> ModelType.LLM_DRAFT
+                "engram", "engram_table", "ple", "llm_engram" -> ModelType.LLM_ENGRAM
                 "llm_vision", "llmvision", "vision_projector" -> ModelType.VISION_PROJECTOR
                 "clip_vision", "clipvision", "mmproj" -> ModelType.MMPROJ
                 else -> ModelType.LLM

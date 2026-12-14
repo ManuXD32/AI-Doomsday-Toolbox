@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_dgl_gate_combination">Not available together: IP-Adapter, PhotoMaker, ADetailer, skip-layer guidance and reference-image options cannot be combined. Turn one off.</string>
+    <string name="sd_dgl_gate_photomaker_inputs">PhotoMaker needs a v2 model, an ID embedding and an ID images folder (v1 is not supported).</string>
+    <string name="sd_dgl_gate_ref_layout">Reference-image options need a standalone diffusion model and at most 10 reference images.</string>
+    <string name="sd_dgl_gate_video_blockers">Hires, ControlNet, reference inputs, VACE and the unconditional model are disabled while skip-layer, high-noise guidance, a motion module, IP-Adapter or AnimateDiff are used.</string>
+    <string name="sd_dgl_gate_video_triggers">Skip-layer, high-noise guidance, motion module and IP-Adapter options are disabled while hires, ControlNet, reference inputs, VACE or the unconditional model are used.</string>
+    <string name="sd_dgl_gate_video_conflict">These options cannot run together: turn off hires, ControlNet, reference inputs, VACE or the unconditional model, or the skip-layer, high-noise, motion module and IP-Adapter options.</string>
+    <string name="sd_dgl_gate_video_high_noise_img_cfg">Not available: the high-noise image cfg cannot run with this engine.</string>
+    <string name="sd_dgl_gate_video_named_sigmas">Named sigma presets cannot be used with these options. Enter a numeric list instead.</string>
+</resources>

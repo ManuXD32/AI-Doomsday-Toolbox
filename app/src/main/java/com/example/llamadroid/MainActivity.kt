@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import com.example.llamadroid.ui.theme.AppThemeFromSettings
 import com.example.llamadroid.ui.LlamaApp
+import com.example.llamadroid.ui.ai.GenerationJobScreenAwake
+import com.example.llamadroid.ui.ai.ScreenAwakeHolder
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.db.RestoreCoordinator
 import com.example.llamadroid.ui.settings.RestoreBootstrapScreen
@@ -125,6 +127,8 @@ class MainActivity : ComponentActivity() {
         externalLaunchId.value = savedInstanceState?.getInt("walkthrough_external_launch_id") ?: 0
 
         enableEdgeToEdge()
+        ScreenAwakeHolder.attach(this)
+        GenerationJobScreenAwake.install(this)
 
         val preferences = getSharedPreferences("llamadroid_settings", Context.MODE_PRIVATE)
         val currentVersionCode = appVersionCode()
@@ -259,6 +263,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     
+    override fun onDestroy() {
+        ScreenAwakeHolder.detach(this)
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("walkthrough_normal_launch_id", normalLaunchId.value)
         outState.putInt("walkthrough_external_launch_id", externalLaunchId.value)

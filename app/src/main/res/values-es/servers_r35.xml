@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spe_remote_title">Acceso remoto</string>
+    <string name="spe_remote_subtitle">Permite otros dispositivos de tu red (0.0.0.0). Desactivado mantiene este servidor solo en este teléfono (127.0.0.1).</string>
+    <string name="spe_remote_hint">Otros dispositivos pueden llegar a este servidor en la dirección de red de tu teléfono y su puerto. Usa la clave API del servidor (se muestra aquí mientras el servidor funciona, y en sus detalles) y actívalo solo en redes de confianza. Se aplica en el próximo arranque.</string>
+    <string name="spe_copy_from">Copiar opciones de otro servidor</string>
+    <string name="spe_copy_from_hint">Rellena este servidor nuevo con todas las opciones del servidor que elijas. Ese servidor no cambia.</string>
+    <string name="spe_preset_overwrite_users">Este preajuste lo usan: %1$s. Reemplazarlo cambia esos servidores.</string>
+    <string name="spe_preset_delete_title">¿Eliminar preajuste?</string>
+    <string name="spe_preset_delete_message">¿Eliminar el preajuste guardado \"%1$s\"? No se puede deshacer.</string>
+    <string name="srv_badge_lan">Red local</string>
+</resources>

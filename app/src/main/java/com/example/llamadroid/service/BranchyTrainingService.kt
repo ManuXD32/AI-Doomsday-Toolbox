@@ -77,7 +77,7 @@ import java.io.IOException
  * Pause sends SIGTERM (the native side writes a checkpoint and exits). Stop is a pause that also removes
  * the notification: runs are never discarded, the user resumes them from the run list.
  */
-class BranchyTrainingService : Service() {
+class BranchyTrainingService : com.example.llamadroid.util.LocalizedService() {
     private enum class StopMode { NONE, PAUSE, STOP }
 
     private sealed class Outcome {

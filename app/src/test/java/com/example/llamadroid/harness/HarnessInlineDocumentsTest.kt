@@ -64,7 +64,7 @@ class HarnessInlineDocumentsTest {
         val reader = HarnessInlineDocumentReader(Client { _, method, args ->
             assertEquals("readBytes", method)
             assertEquals("session-a", args["workspaceFileScopeId"]!!.jsonPrimitive.content)
-            val offset = args["range"]!!.jsonObject["offset"]!!.jsonPrimitive.int
+            val offset = args["options"]!!.jsonObject["range"]!!.jsonObject["offset"]!!.jsonPrimitive.int
             val count = minOf(HarnessInlineDocumentReader.BYTE_PAGE, bytes.size - offset)
             calls++
             bytePage(bytes.copyOfRange(offset, offset + count), offset, bytes.size, "v1")
@@ -77,7 +77,7 @@ class HarnessInlineDocumentsTest {
     fun changingOrOversizedFilesFailWithoutReturningAPartialDocument(): Unit = runBlocking {
         var calls = 0
         val reader = HarnessInlineDocumentReader(Client { _, _, args ->
-            val offset = args["range"]!!.jsonObject["offset"]!!.jsonPrimitive.int
+            val offset = args["options"]!!.jsonObject["range"]!!.jsonObject["offset"]!!.jsonPrimitive.int
             calls++
             bytePage(ByteArray(if (offset == 0) HarnessInlineDocumentReader.BYTE_PAGE else 1), offset,
                 HarnessInlineDocumentReader.BYTE_PAGE + 1, if (calls == 1) "v1" else "v2")

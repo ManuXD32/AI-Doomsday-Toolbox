@@ -3,11 +3,6 @@ package com.example.llamadroid.ui.ai
 import androidx.core.net.toUri
 import androidx.core.graphics.drawable.toDrawable
 import android.content.Context
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.widget.VideoView
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.heightIn
@@ -21,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +25,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -39,7 +32,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -91,11 +82,14 @@ import com.example.llamadroid.sd.SdVideoFamilyProfiles
 import com.example.llamadroid.sd.SdVideoMainModelLayout
 import com.example.llamadroid.sd.pathFor
 import com.example.llamadroid.ui.components.AppAdvancedSection
+import com.example.llamadroid.ui.components.VideoInlinePlayer
+import com.example.llamadroid.ui.components.VideoThumbnail
 import com.example.llamadroid.ui.components.videoComponentLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.llamadroid.media.addDistributedRuntimeLines
 import com.example.llamadroid.media.generatedMediaSummaryLine
+import com.example.llamadroid.media.generatedVideoFileEngineLines
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -478,6 +472,7 @@ internal fun VideoLocalSdCliMemoryControls(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+    ThermalGuardToggle()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -593,14 +588,6 @@ fun VideoGalleryCard(
     metadata: GeneratedVideoMetadata,
     onClick: () -> Unit
 ) {
-    var thumbnailLoaded by remember(metadata.preferredArtifactPath) { mutableStateOf(false) }
-    val thumbnail by produceState<ImageBitmap?>(initialValue = null, metadata.preferredArtifactPath) {
-        value = withContext(Dispatchers.IO) {
-            createVideoThumbnail(metadata.preferredArtifactPath)
-        }
-        thumbnailLoaded = true
-    }
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -609,30 +596,12 @@ fun VideoGalleryCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                modifier = Modifier
+            VideoThumbnail(
+                File(metadata.preferredArtifactPath),
+                Modifier
                     .fillMaxWidth()
                     .aspectRatio((metadata.width.toFloat() / metadata.height.coerceAtLeast(1)).coerceIn(1.2f, 2.4f))
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                if (thumbnail != null) {
-                    Image(
-                        bitmap = thumbnail!!,
-                        contentDescription = stringResource(
-                            R.string.soft_studio_generated_video_description,
-                            File(metadata.preferredArtifactPath).name
-                        ),
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else if (!thumbnailLoaded) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.video_output_open_preview))
-                }
-            }
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 VideoModeBadge(metadata.modeEnum)
@@ -712,28 +681,12 @@ internal fun VideoDetailDialog(
                 if (File(metadata.preferredArtifactPath).extension.equals("webp", true)) {
                     NativeAnimatedVideoPreview(metadata.preferredArtifactPath)
                 } else {
-                AndroidView(
-                    modifier = Modifier
+                VideoInlinePlayer(
+                    File(metadata.preferredArtifactPath),
+                    Modifier
                         .fillMaxWidth()
                         .aspectRatio((metadata.width.toFloat() / metadata.height.coerceAtLeast(1)).coerceIn(0.6f, 2.4f))
-                        .clip(RoundedCornerShape(12.dp)),
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            tag = metadata.preferredArtifactPath
-                            setVideoURI(Uri.fromFile(File(metadata.preferredArtifactPath)))
-                            setOnPreparedListener { player ->
-                                player.isLooping = true
-                                start()
-                            }
-                        }
-                    },
-                    onRelease = { view -> view.stopPlayback() },
-                    update = { view ->
-                        if (view.tag != metadata.preferredArtifactPath) {
-                            view.tag = metadata.preferredArtifactPath
-                            view.setVideoURI(Uri.fromFile(File(metadata.preferredArtifactPath)))
-                        }
-                    }
+                        .clip(RoundedCornerShape(12.dp))
                 )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -750,6 +703,8 @@ internal fun VideoDetailDialog(
                     generatedMediaSummaryLine(detailContext, metadata.generationDurationMs, metadata.distributedRuntime)
                 }
                 ParameterLine(summaryLine.first, summaryLine.second)
+                remember(metadata.metadataPath, metadata.mp4Path) { generatedVideoFileEngineLines(detailContext, metadata) }
+                    .forEach { ParameterLine(it.first, it.second) }
                 AppAdvancedSection(title = stringResource(R.string.video_detail_parameters)) {
                 ParameterLine(stringResource(R.string.video_gen_model_label), File(metadata.diffusionModelName).name)
                 ParameterLine(stringResource(R.string.video_controls_seed), metadata.seed.toString())
@@ -903,21 +858,6 @@ internal fun ParameterLine(label: String, value: String) {
     }
 }
 
-internal fun createVideoThumbnail(path: String): ImageBitmap? {
-    if (File(path).extension.equals("webp", ignoreCase = true)) {
-        return decodeBoundedVideoImage(path)?.asImageBitmap()
-    }
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(path)
-        retriever.getFrameAtTime(0)?.asImageBitmap()
-    } catch (_: Exception) {
-        null
-    } finally {
-        runCatching { retriever.release() }
-    }
-}
-
 internal fun deleteDocumentUri(context: Context, uriString: String) {
     val uri = uriString.toUri()
     val document = DocumentFile.fromSingleUri(context, uri)
@@ -959,6 +899,7 @@ internal fun buildVideoGenerationInfoText(context: Context, metadata: GeneratedV
         "${context.getString(R.string.sd_models_params_backend_label)}: ${metadata.sdParamsBackendMode}",
         "${context.getString(R.string.sd_models_runtime_backend_label)}: ${metadata.sdRuntimeBackendMode}"
     )
+    generatedVideoFileEngineLines(context, metadata).forEach { lines.add("${it.first}: ${it.second}") }
     lines.add("${context.getString(R.string.sd_dist_gallery_created_label)}: ${formatVideoGalleryDate(metadata.createdAt)}")
 
     if (metadata.negativePrompt.isNotBlank()) {

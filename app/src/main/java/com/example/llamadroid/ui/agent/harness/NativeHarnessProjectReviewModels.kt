@@ -1,5 +1,7 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.annotation.StringRes
+import com.example.llamadroid.R
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -185,6 +187,14 @@ internal sealed interface NativeHarnessScheduleRecord {
         override val id: String,
         override val prompt: String,
         val everySeconds: Long,
+        override val scheduledAt: String,
+    ) : NativeHarnessScheduleRecord
+
+    /** Calendar-style recurrence (`daily`, `weekly`, `cron`, `rrule`) introduced by DSH 0.2.2. */
+    data class Recurring(
+        override val id: String,
+        override val prompt: String,
+        val kind: String,
         override val scheduledAt: String,
     ) : NativeHarnessScheduleRecord
 }
@@ -411,26 +421,23 @@ internal fun parseNativeHarnessTodos(value: JsonElement): List<NativeHarnessTodo
     }
 }
 
+/**
+ * Parses `schedule/list` items (DSH 0.2.2 catalog entries). Catalog entries carry extra fields (`title`, `status`,
+ * `target`, ...), so only the fields the card shows are validated; ended schedules are skipped.
+ */
 internal fun parseNativeHarnessSchedules(value: JsonElement): List<NativeHarnessScheduleRecord>? {
     val array = value.jsonArrayOrNull() ?: return null
-    return array.map { item ->
+    return array.mapNotNull { item ->
         val row = item.jsonObjectOrNull() ?: return null
         val id = row.string("id")?.takeIf { it.isNotBlank() && it == it.trim() } ?: return null
-        val prompt = row.string("prompt")?.takeIf { it.isNotBlank() && it == it.trim() } ?: return null
+        val prompt = row.string("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val scheduledAt = row.string("scheduledAt")?.takeIf { isCanonicalInstant(it) } ?: return null
-        when (row.string("kind")) {
-            "after" -> {
-                if (row.keys != setOf("id", "kind", "prompt", "afterSeconds", "scheduledAt")) return null
-                NativeHarnessScheduleRecord.After(id, prompt, row.long("afterSeconds")?.takeIf { it > 0 } ?: return null, scheduledAt)
-            }
-            "at" -> {
-                if (row.keys != setOf("id", "kind", "prompt", "scheduledAt")) return null
-                NativeHarnessScheduleRecord.At(id, prompt, scheduledAt)
-            }
-            "every" -> {
-                if (row.keys != setOf("id", "kind", "prompt", "everySeconds", "scheduledAt")) return null
-                NativeHarnessScheduleRecord.Every(id, prompt, row.long("everySeconds")?.takeIf { it >= 300 } ?: return null, scheduledAt)
-            }
+        if (row.string("status") == "ended") return@mapNotNull null
+        when (val kind = row.string("kind")) {
+            "after" -> NativeHarnessScheduleRecord.After(id, prompt, row.long("afterSeconds")?.takeIf { it > 0 } ?: return null, scheduledAt)
+            "at" -> NativeHarnessScheduleRecord.At(id, prompt, scheduledAt)
+            "every" -> NativeHarnessScheduleRecord.Every(id, prompt, row.long("everySeconds")?.takeIf { it >= 300 } ?: return null, scheduledAt)
+            "daily", "weekly", "cron", "rrule" -> NativeHarnessScheduleRecord.Recurring(id, prompt, kind, scheduledAt)
             else -> return null
         }
     }
@@ -584,4 +591,14 @@ internal fun foldNativeHarnessWorkflows(
             phases = grouped.map { (key, value) -> NativeHarnessWorkflowPhase(key, value.first, value.second.toList()) },
         )
     }
+}
+
+/** Maps a DSH 0.2.2 recurring-schedule kind to its localized label; unknown kinds use the generic label. */
+@StringRes
+internal fun nativeHarnessRecurringKindLabelRes(kind: String): Int = when (kind) {
+    "daily" -> R.string.harness_schedule_kind_daily
+    "weekly" -> R.string.harness_schedule_kind_weekly
+    "cron" -> R.string.harness_schedule_kind_cron
+    "rrule" -> R.string.harness_schedule_kind_rrule
+    else -> R.string.harness_schedule_kind_recurring
 }

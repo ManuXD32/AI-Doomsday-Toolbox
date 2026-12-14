@@ -116,7 +116,9 @@ class WalkthroughAppFlowTest {
         assertRoute("ai_hub")
         next()
         assertStep("library")
-        clickRoot("library")
+        // Library is a tab of the Tools hub, not a bottom-bar root.
+        rule.onNodeWithTag("ai_hub_tab_library").assertIsDisplayed().performClick()
+        assertRoute("ai_hub")
         assertStep("library")
         next()
         assertStep("tama")
@@ -161,6 +163,7 @@ class WalkthroughAppFlowTest {
         }
 
         clickBack()
+        // The Harness route's onBack pops one entry, returning to the hub it was opened from.
         assertRoute("ai_hub")
         assertStep("agent")
         rule.onNodeWithTag("tour_coach").assertIsDisplayed()
@@ -179,7 +182,7 @@ class WalkthroughAppFlowTest {
     fun everyChapterReachesEveryLessonRouteThroughFocusedNativeTargets() {
         composeApp()
         assertEquals(10, WalkthroughCatalog.chapters.size)
-        assertEquals(40, WalkthroughCatalog.chapters.sumOf { it.lessons.size })
+        assertEquals(41, WalkthroughCatalog.chapters.sumOf { it.lessons.size })
 
         WalkthroughCatalog.chapters.forEach { chapter ->
             returnToDashboard()

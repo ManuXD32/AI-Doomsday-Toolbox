@@ -182,7 +182,7 @@ private data class SdInspectionRowState(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SDModelsScreen(navController: NavController) {
+fun SDModelsScreen(navController: NavController, initialType: String? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -276,8 +276,7 @@ fun SDModelsScreen(navController: NavController) {
     // FLUX component reminder dialog
     val showFluxReminderPending by settingsRepo.showFluxReminderPending.collectAsState()
     
-    // Selected tab: 0 = Installed, 1 = Downloading, 2 = Discover
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(if (sdModelSelectionTypeOrNull(initialType) != null) 2 else 0) }
     
     // Search function. Accept the requested text explicitly so tapping a suggestion does not
     // race Compose state propagation and accidentally submit the previous field value.
@@ -689,7 +688,7 @@ fun SDModelsScreen(navController: NavController) {
                 onSearch = doSearch,
                 isSearching = isSearching,
                 searchResults = searchResults,
-                onRepoClick = loadRepoFiles
+                onRepoClick = loadRepoFiles, initialFolderId = sdModelSelectionTypeOrNull(initialType)?.let(::sdModelsDiscoverFolderIdFor)
             )
         }
         }
@@ -3549,79 +3548,74 @@ private fun DiscoverTab(
     onSearch: () -> Unit,
     isSearching: Boolean,
     searchResults: List<HfModelDto>,
-    onRepoClick: (String) -> Unit
+    onRepoClick: (String) -> Unit,
+    initialFolderId: String? = null
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Search bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.sd_models_search_hint)) },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Clear, stringResource(R.string.action_clear))
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp)
-        )
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        Button(
-            onClick = onSearch,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = searchQuery.isNotBlank() && !isSearching
-        ) {
-            if (isSearching) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp
+        item(key = "sd_discover_search") {
+            Column {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.sd_models_search_hint)) },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, stringResource(R.string.action_clear))
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
                 )
-            } else {
-                Icon(Icons.Default.Search, null)
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onSearch,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = searchQuery.isNotBlank() && !isSearching
+                ) {
+                    if (isSearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(Icons.Default.Search, null)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (isSearching) stringResource(R.string.sd_models_searching) else stringResource(R.string.action_search))
+                }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(if (isSearching) stringResource(R.string.sd_models_searching) else stringResource(R.string.action_search))
         }
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (com.example.llamadroid.ui.components.isCuratedCatalogBrowseMode(searchQuery)) {
-                item(key = "sd_bundle_folders") {
-                    SdBundleFolders()
-                }
+        if (com.example.llamadroid.ui.components.isCuratedCatalogBrowseMode(searchQuery)) {
+            item(key = "sd_bundle_folders") {
+                SdBundleFolders(initialFolderId)
             }
+        }
 
-            // Show search results
-            if (searchResults.isNotEmpty()) {
-                item {
-                    Text(
-                        stringResource(R.string.sd_models_search_results, searchResults.size),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-                
-                items(searchResults) { result ->
-                    SearchResultCard(
-                        result = result,
-                        onClick = { onRepoClick(result.id) }
-                    )
-                }
+        // Show search results
+        if (searchResults.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.sd_models_search_results, searchResults.size),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            
+            items(searchResults) { result ->
+                SearchResultCard(
+                    result = result,
+                    onClick = { onRepoClick(result.id) }
+                )
             }
         }
     }

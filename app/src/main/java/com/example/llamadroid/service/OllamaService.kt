@@ -307,7 +307,9 @@ class OllamaService(context: Context) {
         val predictedTokens: Int? = null,
         val predictedMs: Double? = null,
         /** Prompt tokens actually processed by the call (cache hits excluded), when the server reports it. */
-        val promptProcessedTokens: Int? = null
+        val promptProcessedTokens: Int? = null,
+        /** Prompt tokens served from the KV cache (`prompt_tokens_details.cached_tokens`, else `timings.cache_n`); included in [promptTokens]. */
+        val cachedPromptTokens: Int? = null
     )
 
     private fun normalizeOllamaImagePayload(image: String): String {

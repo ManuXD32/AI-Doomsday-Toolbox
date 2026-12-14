@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -27,10 +28,13 @@ import com.example.llamadroid.data.SettingsRepository
 import com.example.llamadroid.service.*
 import androidx.compose.ui.res.stringResource
 import com.example.llamadroid.R
+import androidx.compose.ui.text.style.TextOverflow
 import android.widget.Toast
 import kotlinx.coroutines.launch
 import java.io.File
 import com.example.llamadroid.util.UpscalerAssetPackSupport
+import com.example.llamadroid.util.UpscalerReleaseModels
+import com.example.llamadroid.ui.components.UpscalerReleaseFallbackPanel
 import com.example.llamadroid.ui.components.AppTaskActionFooter
 import com.example.llamadroid.ui.components.AppScreenScaffold
 import com.example.llamadroid.ui.components.AppStatePanel
@@ -53,9 +57,12 @@ fun VideoUpscalerScreen(navController: NavController) {
     // Check for required upscaler runtime assets
     var hasRequiredAssets by remember {
         mutableStateOf(
-            UpscalerAssetPackSupport.areModelsReady(context)
+            UpscalerAssetPackSupport.areModelsReady(context) ||
+                UpscalerReleaseModels.anyFallbackInstalled(context)
         )
     }
+    // Bumped when a GitHub-release fallback model finishes installing.
+    var fallbackVersion by remember { mutableIntStateOf(0) }
     
     var showDownloadDialog by remember { mutableStateOf(false) }
     
@@ -68,7 +75,8 @@ fun VideoUpscalerScreen(navController: NavController) {
             },
             onSkip = {
                 showDownloadDialog = false
-            }
+            },
+            onFallback = { showDownloadDialog = false }
         )
     }
     
@@ -83,6 +91,11 @@ fun VideoUpscalerScreen(navController: NavController) {
                     title = stringResource(R.string.feature_upscaler_assets_missing),
                     actionLabel = stringResource(R.string.action_download),
                     onAction = { showDownloadDialog = true }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                UpscalerReleaseFallbackPanel(
+                    selectedFolder = null,
+                    onInstalled = { hasRequiredAssets = true }
                 )
             }
         }
@@ -112,7 +125,18 @@ fun VideoUpscalerScreen(navController: NavController) {
     // State. The job itself is service-owned; the screen only observes it.
     val boundUpscalerState by upscalerService?.state?.collectAsState() ?: remember { mutableStateOf(VideoUpscalerState.Idle) }
     val boundProgress by upscalerService?.progress?.collectAsState() ?: remember { mutableStateOf(0f) }
-    val eta by upscalerService?.eta?.collectAsState() ?: remember { mutableStateOf("") }
+    // R37b WB4: drop a stale finished/failed run from a previous visit so it is not re-exported
+    // ("Upscaled file not found in cache"); a result whose file still exists is kept but not re-saved.
+    val staleResultOnEntry = remember {
+        if (VideoUpscalerStateHolder.isProcessing.value) {
+            null
+        } else {
+            val previous = VideoUpscalerStateHolder.resultPath.value
+            VideoUpscalerStateHolder.setError(null)
+            if (previous != null && !File(previous).exists()) VideoUpscalerStateHolder.reset()
+            previous?.takeIf { File(it).exists() }
+        }
+    }
     val holderProcessing by VideoUpscalerStateHolder.isProcessing.collectAsState()
     val holderProgress by VideoUpscalerStateHolder.progress.collectAsState()
     val holderCurrentFrame by VideoUpscalerStateHolder.currentFrame.collectAsState()
@@ -126,6 +150,10 @@ fun VideoUpscalerScreen(navController: NavController) {
         holderResultPath != null -> VideoUpscalerState.Completed
         else -> boundUpscalerState
     }
+    val upscaleJobElapsedMs = rememberJobElapsedMs(
+        upscalerState !is VideoUpscalerState.Idle && upscalerState !is VideoUpscalerState.Completed &&
+            upscalerState !is VideoUpscalerState.Error
+    )
     val progress = if (holderProcessing || holderResultPath != null || holderError != null) holderProgress else boundProgress
     
     var selectedVideoPath by remember { mutableStateOf<String?>(null) }
@@ -135,7 +163,9 @@ fun VideoUpscalerScreen(navController: NavController) {
     var selectedScale by remember { mutableIntStateOf(2) }
     var selectedDenoise by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var exportedResultPath by remember { mutableStateOf<String?>(null) }
+    var exportedResultPath by remember { mutableStateOf(staleResultOnEntry) }
+    // Informational (not an error): shown only after a completed run saved to cache.
+    var cacheNotice by remember { mutableStateOf<String?>(null) }
     
     // Check for shared file (from share intent)
     var pendingSharedVideoPath by remember { mutableStateOf<String?>(null) }
@@ -178,8 +208,11 @@ fun VideoUpscalerScreen(navController: NavController) {
     val sharedOutputFolder by settingsRepo.outputFolderUri.collectAsState()
     // Use upscaler-specific output folder, or fall back to shared output folder
     val outputFolder = upscalerOutputFolder ?: sharedOutputFolder
-    val upscalerModelsRoot = remember(hasRequiredAssets) {
-        if (hasRequiredAssets) UpscalerAssetPackSupport.getModelsDir(context) else null
+    // Per-model root: Play-pack copy first, GitHub-release fallback install second.
+    val upscalerModelsRoot = remember(hasRequiredAssets, selectedModel, fallbackVersion) {
+        if (!hasRequiredAssets) null
+        else selectedModel?.let { UpscalerReleaseModels.resolveModelsRoot(context, it) }
+            ?: UpscalerAssetPackSupport.getModelsDir(context)
     }
     
     // Video file picker
@@ -187,17 +220,22 @@ fun VideoUpscalerScreen(navController: NavController) {
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         uri?.let {
-            // Copy to internal storage
-            val inputStream = context.contentResolver.openInputStream(it)
-            val tempFile = File(context.cacheDir, "upscaler_input.mp4")
-            tempFile.outputStream().use { out ->
-                inputStream?.copyTo(out)
-            }
-            inputStream?.close()
-            selectedVideoPath = tempFile.absolutePath
-            
-            // Get video info
             scope.launch {
+                // Copy to internal storage off the main thread; an unreadable pick must show an error (R35 V1 audit).
+                val tempFile = File(context.cacheDir, "upscaler_input.mp4")
+                val copied = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(it)?.use { input ->
+                            tempFile.outputStream().use { out -> input.copyTo(out) }
+                        } != null && tempFile.length() > 0L
+                    }.getOrDefault(false)
+                }
+                if (!copied) {
+                    selectedVideoPath = null
+                    errorMessage = resources.getString(R.string.upscaler_error_video_info)
+                    return@launch
+                }
+                selectedVideoPath = tempFile.absolutePath
                 upscalerService?.getVideoInfo(tempFile.absolutePath)?.fold(
                     onSuccess = { info -> videoInfo = info },
                     onFailure = { errorMessage = resources.getString(R.string.upscaler_error_video_info) }
@@ -216,6 +254,7 @@ fun VideoUpscalerScreen(navController: NavController) {
             return
         }
         errorMessage = null
+        cacheNotice = null
         val fileName = "upscaled_${System.currentTimeMillis()}.mp4"
         val outputPath = File(File(context.filesDir, "video_upscale_output").apply { mkdirs() }, fileName).absolutePath
         val config = VideoUpscalerConfig(
@@ -236,6 +275,20 @@ fun VideoUpscalerScreen(navController: NavController) {
         )
     }
     
+    // Elapsed-time clock for the ETA while frames are being upscaled.
+    var upscaleStartMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableLongStateOf(upscaleStartMs) }
+    val upscalingNow = upscalerState is VideoUpscalerState.Upscaling
+    LaunchedEffect(upscalingNow) {
+        if (upscalingNow) {
+            upscaleStartMs = System.currentTimeMillis()
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+    }
+
     // Update model when engine changes
     LaunchedEffect(selectedEngine) {
         selectedModel = UpscalerModels.getForEngine(selectedEngine).firstOrNull()
@@ -270,7 +323,7 @@ fun VideoUpscalerScreen(navController: NavController) {
         if (upscalerState !is VideoUpscalerState.Completed || exportedResultPath == path) return@LaunchedEffect
         val fileName = File(path).name
         if (outputFolder.isNullOrEmpty()) {
-            errorMessage = resources.getString(R.string.upscaler_error_no_folder, fileName)
+            cacheNotice = resources.getString(R.string.upscaler_error_no_folder, fileName)
             exportedResultPath = path
             return@LaunchedEffect
         }
@@ -336,6 +389,9 @@ fun VideoUpscalerScreen(navController: NavController) {
                         Text(if (selectedVideoPath != null) stringResource(R.string.action_change) else stringResource(R.string.action_select))
                     }
                     
+                    Spacer(modifier = Modifier.height(8.dp))
+                    VideoInputThumbnail(selectedVideoPath)
+
                     // Video Info
                     videoInfo?.let { info ->
                         Spacer(modifier = Modifier.height(12.dp))
@@ -412,7 +468,12 @@ fun VideoUpscalerScreen(navController: NavController) {
                         ModelOptionRow(
                             model = model,
                             selected = selectedModel == model,
-                            onClick = { selectedModel = model }
+                            selectedScale = selectedScale,
+                            onClick = { selectedModel = model },
+                            onScaleClick = { scale ->
+                                selectedModel = model
+                                selectedScale = scale
+                            }
                         )
                     }
                 }
@@ -435,6 +496,11 @@ fun VideoUpscalerScreen(navController: NavController) {
                                 stringResource(R.string.upscaler_model_variant_unavailable),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            UpscalerReleaseFallbackPanel(
+                                selectedFolder = model.name,
+                                onInstalled = { fallbackVersion++ }
                             )
                         } else {
                             Row(
@@ -491,9 +557,14 @@ fun VideoUpscalerScreen(navController: NavController) {
                             modifier = Modifier.padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                             Text(
-                                stringResource(R.string.upscaler_status_frames, state.current, state.total),
+                            Text(
+                                stringResource(R.string.video_job_progress_title),
                                 style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                stringResource(R.string.upscaler_status_frames, state.current, state.total),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             LinearProgressIndicator(
@@ -501,7 +572,24 @@ fun VideoUpscalerScreen(navController: NavController) {
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(stringResource(R.string.upscaler_eta, eta), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                stringResource(
+                                    R.string.upscaler_progress_detail,
+                                    UpscaleProgressFormat.percent(state.current, state.total),
+                                    state.current,
+                                    state.total
+                                ),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            val etaMs = UpscaleProgressFormat.etaMillis(nowMs - upscaleStartMs, state.current, state.total)
+                            Text(
+                                if (etaMs != null) {
+                                    stringResource(R.string.upscaler_eta, UpscaleProgressFormat.formatEta(etaMs))
+                                } else {
+                                    stringResource(R.string.upscaler_eta_estimating)
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
@@ -521,28 +609,16 @@ fun VideoUpscalerScreen(navController: NavController) {
                 else -> {}
             }
             
-            // Error
-            (errorMessage ?: holderError)?.let {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(it, color = MaterialTheme.colorScheme.error)
-            }
-            
             // Success
             if (upscalerState == VideoUpscalerState.Completed) {
                 Spacer(modifier = Modifier.height(16.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.upscaler_success_msg), fontWeight = FontWeight.Bold)
-                    }
+                holderResultPath?.let { java.io.File(it) }?.takeIf { it.isFile }?.let { resultFile ->
+                    VideoJobResultCard(
+                        title = stringResource(R.string.upscaler_success_msg),
+                        file = resultFile,
+                        elapsedMs = upscaleJobElapsedMs,
+                        backend = upscalerBackendLabel(selectedEngine, resultFile)
+                    )
                 }
             }
         }
@@ -553,6 +629,19 @@ fun VideoUpscalerScreen(navController: NavController) {
             val running = upscalerState !is VideoUpscalerState.Idle &&
                 upscalerState !is VideoUpscalerState.Completed &&
                 upscalerState !is VideoUpscalerState.Error
+            // Error lives in the footer: the inline copy sat below the fold of a long scroll.
+            firstVisibleError(
+                errorMessage,
+                holderError,
+                (boundUpscalerState as? VideoUpscalerState.Error)?.message
+            )?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            cacheNotice?.takeIf { upscalerState is VideoUpscalerState.Completed }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
             if (running) {
                 OutlinedButton(
                     onClick = { context.startService(VideoUpscalerService.createCancelIntent(context)) },
@@ -600,7 +689,9 @@ private fun InfoChip(text: String) {
 private fun ModelOptionRow(
     model: UpscalerModelCapability,
     selected: Boolean,
-    onClick: () -> Unit
+    selectedScale: Int,
+    onClick: () -> Unit,
+    onScaleClick: (Int) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -614,13 +705,21 @@ private fun ModelOptionRow(
         
         Column(modifier = Modifier.weight(1f)) {
             Text(model.displayName, fontWeight = FontWeight.Medium)
-            Text(model.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (model.descriptionRes != 0) stringResource(model.descriptionRes) else model.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         
         // Badges
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             model.scales.forEach { scale ->
-                Badge { Text("${scale}x") }
+                val scaleSelected = selected && scale == selectedScale
+                Badge(
+                    containerColor = if (scaleSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (scaleSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onScaleClick(scale) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                ) { Text("${scale}x") }
             }
             if (model.isAnime) {
                 Badge(containerColor = MaterialTheme.colorScheme.secondary) { Text(stringResource(R.string.upscaler_badge_anime)) }
@@ -630,4 +729,27 @@ private fun ModelOptionRow(
             }
         }
     }
+}
+
+/** Localized backend line for the result card, from the engine that really ran (sidecar written by the service). */
+@androidx.compose.runtime.Composable
+private fun upscalerBackendLabel(engine: UpscalerEngine, resultFile: java.io.File): String {
+    val meta = androidx.compose.runtime.remember(resultFile) {
+        com.example.llamadroid.media.VideoProcessingMetadata.read(resultFile)
+    }
+    val name = stringResource(
+        when (engine) {
+            UpscalerEngine.REALSR -> R.string.upscaler_backend_realsr
+            UpscalerEngine.REALCUGAN -> R.string.upscaler_backend_realcugan
+        }
+    )
+    val cpu = meta?.backend?.contains("CPU") == true
+    return stringResource(
+        when {
+            cpu && meta?.fallbackReason != null -> R.string.upscaler_backend_cpu_retry
+            cpu -> R.string.upscaler_backend_cpu
+            else -> R.string.upscaler_backend_vulkan
+        },
+        name
+    )
 }

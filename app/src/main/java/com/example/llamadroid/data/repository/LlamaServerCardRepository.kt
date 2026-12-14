@@ -107,6 +107,22 @@ class LlamaServerCardRepository(
 fun SavedCommand.launchProfileForCardPort(port: Int): LlamaServerLaunchProfile =
     launchProfile().copy(serverPort = port)
 
+private val EASY_SERVER_FLAGS = listOf("--slots", "--metrics")
+
+/** Collapse duplicate `--slots`/`--metrics` tokens (first kept in place); other tokens are untouched. */
+fun collapseEasyServerFlags(flags: String?): String? {
+    if (flags.isNullOrBlank()) return flags
+    val seen = mutableSetOf<String>()
+    return flags.trim().split(Regex("\\s+")).filter { it !in EASY_SERVER_FLAGS || seen.add(it) }.joinToString(" ")
+}
+
+/** Launch-only: append `--slots --metrics` when missing. Never persist the result back into the preset. */
+fun withEasyServerFlags(flags: String?): String {
+    val collapsed = collapseEasyServerFlags(flags).orEmpty().trim()
+    val tokens = collapsed.split(Regex("\\s+")).toSet()
+    return (listOf(collapsed) + EASY_SERVER_FLAGS.filter { it !in tokens }).filter(String::isNotEmpty).joinToString(" ")
+}
+
 /** Easy-mode lifecycle stays attached to its card when the shared preset is edited or reused. */
 fun SavedCommand.launchProfileForCard(card: LlamaServerCardEntity): LlamaServerLaunchProfile {
     val profile = launchProfileForCardPort(card.port)
@@ -114,7 +130,9 @@ fun SavedCommand.launchProfileForCard(card: LlamaServerCardEntity): LlamaServerL
     else profile.copy(
         host = "127.0.0.1",
         idleStopSeconds = 600,
-        customFlags = "${profile.customFlags.orEmpty()} --slots --metrics".trim()
+        // A stored null engine stays null ("inherit General", resolved at start) so the launch matches
+        // the Edit screen; new Easy cards get an explicit CPU_AUTO from EasyLlamaChatCoordinator (R37 #20b).
+        customFlags = withEasyServerFlags(profile.customFlags)
     )
 }
 

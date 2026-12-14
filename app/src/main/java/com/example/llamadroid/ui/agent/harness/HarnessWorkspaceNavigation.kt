@@ -1,5 +1,7 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Description
@@ -30,11 +31,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Web
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,7 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,14 +58,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.outlined.Folder
 import com.example.llamadroid.R
 import com.example.llamadroid.ui.components.AppChromeDefaults
 import com.example.llamadroid.ui.components.AppSectionCard
-import com.example.llamadroid.ui.components.AppScrollableTabRow
 import com.example.llamadroid.ui.components.AppStateKind
 import com.example.llamadroid.ui.components.AppStatePanel
 
 /** Stable project identity supplied by the workspace owner. */
+@androidx.compose.runtime.Immutable
 data class HarnessProjectUi(
     val id: String,
     val title: String,
@@ -97,14 +99,13 @@ internal object HarnessAppToolsNavigationContract {
 }
 
 /** Back follows the workspace hierarchy, regardless of how many panels were visited. */
+@Suppress("UNUSED_PARAMETER") // kept for call-site/API stability; there is no project picker parent any more
 internal fun harnessNavigationParent(
     current: HarnessNavigationLocation,
     projectNavigationEnabled: Boolean,
-): HarnessNavigationLocation? = when {
-    current.tab != HarnessSurfaceTab.CONVERSATION -> current.copy(tab = HarnessSurfaceTab.CONVERSATION)
-    projectNavigationEnabled && current.projectId != null -> HarnessNavigationLocation(null, HarnessSurfaceTab.CONVERSATION)
-    else -> null
-}
+): HarnessNavigationLocation? =
+    if (current.tab != HarnessSurfaceTab.CONVERSATION) current.copy(tab = HarnessSurfaceTab.CONVERSATION)
+    else null // The conversation is the root: there is no project picker above it.
 
 private const val HARNESS_NAVIGATION_SEPARATOR = '\u001f'
 
@@ -178,7 +179,11 @@ internal enum class HarnessSurfaceTab {
     FILES,
     COMMANDS,
     TERMINAL,
+    /** Background jobs of the selected chat (one implementation; the sheet and Extensions link here). */
+    JOBS,
     RUNTIME,
+    /** Projects list/management page reached from the drawer menu (not an entry screen). */
+    PROJECTS,
     SESSIONS,
     SETTINGS,
     EXTENSIONS,
@@ -269,127 +274,47 @@ internal fun HarnessProjectsLanding(
         modifier = modifier
             .fillMaxWidth()
             .testTag("harness_projects_landing"),
-        contentPadding = PaddingValues(vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "projects-header") {
-            Card(
-                shape = AppChromeDefaults.InnerCardShape,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                ),
+        item(key = "projects-intro") {
+            Text(
+                stringResource(R.string.harness_projects_description),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+        item(key = "projects-start-label") {
+            HarnessPagesSectionLabel(stringResource(R.string.harness_pages_start_project))
+        }
+        item(key = "projects-start-group") {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Transparent,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onCreateProject)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("harness_project_create"),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(40.dp),
-                            shape = AppChromeDefaults.CompactShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Icon(
-                                Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(10.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                stringResource(R.string.harness_projects_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                stringResource(R.string.harness_projects_description),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.harness_projects_count, projects.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onCreateProject,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("harness_project_create"),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.harness_project_create))
-                    }
-                    if (canBatchRemove) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    selectionMode = !selectionMode
-                                    selectedProjectIds = emptySet()
-                                },
-                                modifier = Modifier.weight(1f).testTag("harness_project_batch_select"),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (selectionMode) R.string.harness_project_batch_cancel_selection
-                                        else R.string.harness_project_batch_select,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (selectionMode) {
-                                TextButton(
-                                    onClick = { selectedProjectIds = projects.mapTo(mutableSetOf()) { it.id } },
-                                    modifier = Modifier.weight(1f).testTag("harness_project_batch_select_all"),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.harness_project_batch_select_all),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                        if (selectionMode) {
-                            Text(
-                                stringResource(
-                                    R.string.harness_project_batch_selected_count,
-                                    selectedProjectIds.size,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Button(
-                                onClick = {
-                                    onBatchRemove(projects.filter { it.id in selectedProjectIds })
-                                    selectionMode = false
-                                    selectedProjectIds = emptySet()
-                                },
-                                enabled = selectedProjectIds.size >= 2,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("harness_project_batch_remove"),
-                            ) {
-                                Text(stringResource(R.string.harness_project_batch_remove))
-                            }
-                        }
-                    }
+                    Text(
+                        stringResource(R.string.harness_pages_new_empty_project),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.harness_pages_new_empty_project_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -404,16 +329,80 @@ internal fun HarnessProjectsLanding(
                 )
             }
         } else {
+            item(key = "projects-count") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HarnessPagesSectionLabel(
+                        stringResource(R.string.harness_projects_count, projects.size),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canBatchRemove) {
+                        TextButton(
+                            onClick = {
+                                selectionMode = !selectionMode
+                                selectedProjectIds = emptySet()
+                            },
+                            modifier = Modifier.testTag("harness_project_batch_select"),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (selectionMode) R.string.harness_project_batch_cancel_selection
+                                    else R.string.harness_project_batch_select,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (selectionMode) {
+                            TextButton(
+                                onClick = { selectedProjectIds = projects.mapTo(mutableSetOf()) { it.id } },
+                                modifier = Modifier.testTag("harness_project_batch_select_all"),
+                            ) {
+                                Text(
+                                    stringResource(R.string.harness_project_batch_select_all),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (selectionMode) {
+                item(key = "projects-batch") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.harness_project_batch_selected_count, selectedProjectIds.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = {
+                                onBatchRemove(projects.filter { it.id in selectedProjectIds })
+                                selectionMode = false
+                                selectedProjectIds = emptySet()
+                            },
+                            enabled = selectedProjectIds.size >= 2,
+                            modifier = Modifier.testTag("harness_project_batch_remove"),
+                        ) {
+                            Text(stringResource(R.string.harness_project_batch_remove), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
             items(projects, key = { "project-${it.id}" }) { project ->
                 var actionsExpanded by remember(project.id) { mutableStateOf(false) }
                 val openDescription = stringResource(R.string.harness_project_open, project.title)
                 val actionsDescription = stringResource(R.string.harness_project_actions, project.title)
-                Card(
-                    shape = AppChromeDefaults.InnerCardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    ),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Transparent,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
@@ -429,7 +418,7 @@ internal fun HarnessProjectsLanding(
                                 contentDescription = openDescription
                             }
                             .testTag("harness_project_${project.id}")
-                            .padding(16.dp),
+                            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -441,60 +430,31 @@ internal fun HarnessProjectsLanding(
                             )
                         } else {
                             Icon(
-                                Icons.Default.Folder,
+                                Icons.Outlined.Folder,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
                                 project.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                project.projectFolder,
+                                stringResource(R.string.harness_project_threads, project.threadIds.size) +
+                                    " \u00B7 " + project.projectFolder,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    shape = AppChromeDefaults.CompactShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                ) {
-                                    Text(
-                                        project.backendLabel,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(
-                                    shape = AppChromeDefaults.CompactShape,
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                ) {
-                                    Text(
-                                        stringResource(R.string.harness_project_threads, project.threadIds.size),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
                         }
                         Box {
                             IconButton(
@@ -532,222 +492,80 @@ internal fun HarnessProjectsLanding(
     }
 }
 
-/** Work tabs: Chat, Plan, Changes, Files, Terminal and a More menu (Requests, Commands, Tools). */
+@Composable
+private fun HarnessPagesSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier = modifier.padding(start = 8.dp, top = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Deep-link / attention destination for [initialTab]; null when unknown. Requests and plans are inline in the chat now. */
+internal fun harnessInitialSurface(initialTab: String?): HarnessSurfaceTab? = when (initialTab?.trim()?.lowercase()) {
+    "requests", "plan", "conversation" -> HarnessSurfaceTab.CONVERSATION
+    "settings" -> HarnessSurfaceTab.SETTINGS
+    "runtime" -> HarnessSurfaceTab.RUNTIME // installation-wide, like settings
+    "projects" -> HarnessSurfaceTab.PROJECTS
+    else -> null
+}
+
+/** Work tabs: Chat, Files (with attachment count), Terminal and Jobs (with running count). */
 @Composable
 internal fun HarnessWorkTabs(
     selectedTab: HarnessSurfaceTab,
     onSelected: (HarnessSurfaceTab) -> Unit,
     modifier: Modifier = Modifier,
-    pendingRequests: Int = 0,
+    attachmentCount: Int = 0,
+    runningJobCount: Int = 0,
 ) {
+    val filesLabel = stringResource(R.string.harness_tab_files).let { label ->
+        if (attachmentCount > 0) stringResource(R.string.harness_shell_tab_files_count, label, attachmentCount) else label
+    }
     val tabs = listOf(
         HarnessSurfaceTab.CONVERSATION to stringResource(R.string.harness_tab_conversation),
-        HarnessSurfaceTab.PLAN to stringResource(R.string.harness_tab_plan),
-        HarnessSurfaceTab.CHANGES to stringResource(R.string.harness_tab_changes),
-        HarnessSurfaceTab.FILES to stringResource(R.string.harness_tab_files),
+        HarnessSurfaceTab.FILES to filesLabel,
         HarnessSurfaceTab.TERMINAL to stringResource(R.string.harness_tab_terminal),
+        HarnessSurfaceTab.JOBS to stringResource(R.string.harness_jobs_title).let { label ->
+            if (runningJobCount > 0) stringResource(R.string.harness_shell_tab_files_count, label, runningJobCount) else label
+        },
     )
-    val moreTabs = listOf(
-        HarnessSurfaceTab.REQUESTS to R.string.harness_tab_requests,
-        HarnessSurfaceTab.COMMANDS to R.string.harness_tab_commands,
-        HarnessSurfaceTab.TOOLS to R.string.harness_menu_tools_log,
-    )
-    val moreSelected = moreTabs.any { it.first == selectedTab }
-    var moreExpanded by rememberSaveable { mutableStateOf(false) }
-    AppScrollableTabRow(
-        selectedTabIndex = if (moreSelected) tabs.size
-        else tabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0),
-        edgePadding = 0.dp,
-        modifier = modifier.testTag("harness_work_tabs"),
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { (tab, label) ->
-            Tab(
-                selected = selectedTab == tab,
-                onClick = { onSelected(tab) },
-                text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.testTag("harness_work_tab_${tab.name.lowercase()}"),
-            )
-        }
-        val moreLabel = stringResource(R.string.harness_tab_more)
-        val moreDescription = if (pendingRequests > 0) {
-            pluralStringResource(R.plurals.harness_tab_more_badge, pendingRequests, pendingRequests)
-        } else moreLabel
-        Tab(
-            selected = moreSelected,
-            onClick = { moreExpanded = true },
-            text = {
-                Box {
-                    BadgedBox(
-                        badge = {
-                            if (pendingRequests > 0) {
-                                Badge(modifier = Modifier.testTag("harness_work_tab_more_badge")) {
-                                    Text(if (pendingRequests > 9) "9+" else pendingRequests.toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Text(moreLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                        moreTabs.forEach { (tab, label) ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                trailingIcon = if (tab == HarnessSurfaceTab.REQUESTS && pendingRequests > 0) {
-                                    { Badge { Text(if (pendingRequests > 9) "9+" else pendingRequests.toString()) } }
-                                } else null,
-                                onClick = {
-                                    moreExpanded = false
-                                    onSelected(tab)
-                                },
-                                modifier = Modifier.testTag("harness_work_tab_${tab.name.lowercase()}"),
-                            )
-                        }
-                    }
-                }
-            },
+        Row(
             modifier = Modifier
-                .testTag("harness_work_tab_more")
-                .semantics { contentDescription = moreDescription },
-        )
-    }
-}
-
-@Composable
-private fun HarnessMenuSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-    )
-}
-
-/**
- * Single header overflow. Groups: Project (Projects, Sessions, Export), Environment
- * (Environments, Runtime, Debian terminal, Debian files) and Other (Settings, Extensions,
- * App tools, Original web UI). The long menu scrolls inside the popup on small phones.
- */
-@Composable
-internal fun HarnessSecondaryDestinationMenu(
-    onSelected: (HarnessSurfaceTab) -> Unit,
-    modifier: Modifier = Modifier,
-    onProjects: (() -> Unit)? = null,
-    onRecoveryTerminal: (() -> Unit)? = null,
-    onRecoveryFileServer: (() -> Unit)? = null,
-    sessions: List<HarnessSessionUiState> = emptyList(),
-    onSelectSession: (String) -> Unit = {},
-    onNewSession: (() -> Unit)? = null,
-    onExport: (() -> Unit)? = null,
-    onEnvironments: (() -> Unit)? = null,
-    onAppTools: (() -> Unit)? = null,
-    webEnabled: Boolean = true,
-) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var sessionsExpanded by rememberSaveable { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.testTag("harness_secondary_menu"),
+                .weight(1f)
+                .horizontalScroll(rememberScrollState())
+                .testTag("harness_work_tabs"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.harness_more_destinations))
+            tabs.forEach { (tab, label) ->
+                val selected = selectedTab == tab
+                Surface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                    modifier = Modifier
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelected(tab) })
+                        .testTag("harness_work_tab_${tab.name.lowercase()}"),
+                ) {
+                    Text(
+                        label,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            HarnessMenuSectionLabel(stringResource(R.string.harness_menu_group_project))
-            if (onProjects != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_projects_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                    onClick = { expanded = false; onProjects() },
-                    modifier = Modifier.testTag("harness_back_to_projects"),
-                )
-            }
-            if (sessions.isNotEmpty() || onNewSession != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_menu_switch_session), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
-                    onClick = { expanded = false; sessionsExpanded = true },
-                    modifier = Modifier.testTag("harness_session_selector"),
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_tab_sessions), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
-                onClick = { expanded = false; onSelected(HarnessSurfaceTab.SESSIONS) },
-            )
-            if (onExport != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_menu_export), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
-                    onClick = { expanded = false; onExport() },
-                    modifier = Modifier.testTag("harness_context_runtime_transfer"),
-                )
-            }
-            HarnessMenuSectionLabel(stringResource(R.string.harness_menu_group_environment))
-            if (onEnvironments != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_menu_environments), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
-                    onClick = { expanded = false; onEnvironments() },
-                    modifier = Modifier.testTag("harness_menu_environments"),
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_tab_runtime), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Build, contentDescription = null) },
-                onClick = { expanded = false; onSelected(HarnessSurfaceTab.RUNTIME) },
-            )
-            if (onRecoveryTerminal != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_recovery_terminal_menu), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null) },
-                    onClick = { expanded = false; onRecoveryTerminal() },
-                )
-            }
-            if (onRecoveryFileServer != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_recovery_debian_files_menu), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Storage, contentDescription = null) },
-                    onClick = { expanded = false; onRecoveryFileServer() },
-                )
-            }
-            HarnessMenuSectionLabel(stringResource(R.string.harness_menu_group_other))
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_tab_settings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                onClick = { expanded = false; onSelected(HarnessSurfaceTab.SETTINGS) },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_tab_extensions), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Extension, contentDescription = null) },
-                onClick = { expanded = false; onSelected(HarnessSurfaceTab.EXTENSIONS) },
-            )
-            if (onAppTools != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_menu_app_tools), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
-                    onClick = { expanded = false; onAppTools() },
-                    modifier = Modifier.testTag(HarnessAppToolsNavigationContract.testTag),
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_tab_web), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Web, contentDescription = null) },
-                enabled = webEnabled,
-                onClick = { expanded = false; onSelected(HarnessSurfaceTab.WEB) },
-                modifier = Modifier.testTag("harness_open_web_ui"),
-            )
-        }
-        HarnessSessionPickerMenu(
-            expanded = sessionsExpanded,
-            onDismiss = { sessionsExpanded = false },
-            sessions = sessions,
-            onSelectSession = onSelectSession,
-            onNewSession = onNewSession,
-        )
     }
 }
 
@@ -847,10 +665,33 @@ internal fun HarnessRequestsTab(
 internal fun HarnessFilesTab(
     state: NativeHarnessUiState,
     workspaceId: String,
-    onOpenProjectFiles: (String) -> Unit,
     onAction: (NativeHarnessUiAction) -> Unit,
     modifier: Modifier = Modifier,
+    /** The embedded project file browser; null (previews, tests) falls back to the attachment list. */
+    filesContent: (@Composable (String) -> Unit)? = null,
 ) {
+    if (filesContent != null) {
+        Column(modifier = modifier.fillMaxWidth().testTag("harness_files_tab")) {
+            if (state.attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.attachments.forEach { attachment ->
+                        AssistChip(
+                            onClick = { onAction(NativeHarnessUiAction.OpenAttachment(attachment.id)) },
+                            enabled = !attachment.isUploading,
+                            label = { Text(attachment.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.widthIn(max = 220.dp),
+                            leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { filesContent(workspaceId) }
+        }
+        return
+    }
     LazyColumn(
         modifier = modifier
             .fillMaxWidth()
@@ -858,26 +699,6 @@ internal fun HarnessFilesTab(
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "files-project") {
-            AppSectionCard(shape = AppChromeDefaults.InnerCardShape) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.harness_files_project_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.harness_files_project_description), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { onOpenProjectFiles(workspaceId) },
-                    modifier = Modifier.fillMaxWidth().testTag("harness_open_project_files"),
-                ) {
-                    Icon(Icons.Default.Folder, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.harness_open_project_files))
-                }
-            }
-        }
         if (state.attachments.isNotEmpty()) {
             item(key = "files-thread-title") {
                 HarnessSectionHeading(stringResource(R.string.harness_files_thread_title), Icons.Default.Description)

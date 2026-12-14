@@ -132,6 +132,13 @@ class AssetHarnessPayloadProvider(
         payload
     }
 
+    /** Pinned payload described by the bundled manifest (blocking; call from an IO dispatcher). */
+    fun bundledPayload(): HarnessPayload = parseManifest(readManifest())
+
+    /** Opens the bundled archive for [payload]; used by the journalled update flow. */
+    fun openArchive(payload: HarnessPayload): InputStream = DebianAssetPack.open(context, payload.archiveAsset)
+        ?: throw HarnessRuntimeException("HARNESS_PAYLOAD_MISSING", "Pinned Harness archive is unavailable")
+
     private fun readManifest(): JSONObject {
         val input = DebianAssetPack.open(context, MANIFEST_ASSET)
             ?: throw HarnessRuntimeException("HARNESS_PAYLOAD_MISSING", "Pinned Harness manifest is unavailable")
@@ -184,13 +191,25 @@ internal fun installHarnessPayload(
     rootfs: File,
     payload: HarnessPayload,
     archiveSource: () -> InputStream,
-    cancellation: HarnessPayloadCancellation = HarnessPayloadCancellation.NONE
+    cancellation: HarnessPayloadCancellation = HarnessPayloadCancellation.NONE,
+    /** Only the journalled update flow may replace a payload that carries another version's marker. */
+    allowReplace: Boolean = false,
+    /** When set, the replaced tree is moved here and kept (the caller commits or rolls back). */
+    keepPrevious: File? = null,
 ) {
     val install = File(rootfs, payload.installGuestPath.removePrefix("/")).canonicalFile
     require(AgentProotEnvironmentPaths.isDescendantOrSame(install, rootfs.canonicalFile)) {
         "Harness install path escaped the Debian rootfs"
     }
     val marker = File(install, HARNESS_PAYLOAD_MARKER)
+    val installed = HarnessPayloadMarker.read(install)
+    if (installed != null && !allowReplace && !installed.archiveSha256.equals(payload.archiveSha256, ignoreCase = true)) {
+        // Never swap a user's payload (and migrate its sessions) silently on Start.
+        throw HarnessRuntimeException(
+            "HARNESS_UPDATE_REQUIRED",
+            "Harness ${installed.version} is installed; update to ${payload.version} is required"
+        )
+    }
     val existingEntrypoint = File(rootfs, payload.command.first().removePrefix("/")).canonicalFile
     if (!Files.isSymbolicLink(marker.toPath()) &&
         marker.isFile &&
@@ -231,7 +250,11 @@ internal fun installHarnessPayload(
         }
 
         install.parentFile?.mkdirs()
-        val previous = File(rootfs, ".adt-harness-previous-${UUID.randomUUID()}").canonicalFile
+        val previous = (keepPrevious ?: File(rootfs, ".adt-harness-previous-${UUID.randomUUID()}")).canonicalFile
+        require(AgentProotEnvironmentPaths.isDescendantOrSame(previous, rootfs.canonicalFile)) {
+            "Harness previous-payload path escaped the Debian rootfs"
+        }
+        require(!previous.exists()) { "Harness previous-payload path already exists" }
         try {
             // Both checks are before activation. The second one also covers the window after the
             // previous tree was moved; its failure restores that tree before propagating cancel.
@@ -254,7 +277,7 @@ internal fun installHarnessPayload(
                 .toString(),
             Charsets.UTF_8
         )
-        if (previous.exists()) require(previous.deleteRecursively()) {
+        if (keepPrevious == null && previous.exists()) require(previous.deleteRecursively()) {
             "Unable to remove the previous Harness payload"
         }
     } finally {
@@ -263,6 +286,31 @@ internal fun installHarnessPayload(
 }
 
 private const val HARNESS_PAYLOAD_MARKER = ".adt-harness-payload.json"
+
+/** Contents of the marker written next to an installed payload. */
+data class HarnessInstalledPayload(val version: String, val commit: String, val archiveSha256: String)
+
+object HarnessPayloadMarker {
+    /** Reads the marker below [install]; null when absent, a symlink, oversized or malformed. */
+    fun read(install: File): HarnessInstalledPayload? {
+        val marker = File(install, HARNESS_PAYLOAD_MARKER)
+        if (Files.isSymbolicLink(marker.toPath()) || !marker.isFile || marker.length() > 4096) return null
+        return runCatching {
+            val json = JSONObject(marker.readText(Charsets.UTF_8))
+            HarnessInstalledPayload(
+                json.getString("version"),
+                json.optString("commit"),
+                json.getString("archiveSha256")
+            ).takeIf { it.archiveSha256.matches(Regex("[0-9a-fA-F]{64}")) }
+        }.getOrNull()
+    }
+
+    /** True when an installed payload exists and differs from [bundled] (a fresh rootfs needs no update). */
+    fun needsUpdate(rootfs: File, bundled: HarnessPayload): Boolean {
+        val installed = read(File(rootfs, bundled.installGuestPath.removePrefix("/"))) ?: return false
+        return !installed.archiveSha256.equals(bundled.archiveSha256, ignoreCase = true)
+    }
+}
 
 private fun copyCancellable(
     input: InputStream,

@@ -16,7 +16,7 @@ import com.example.llamadroid.util.WakeLockManager
  * screen state holder keeps working; this service is the lifecycle anchor that prevents long
  * ffmpeg/Whisper/TTS work from being treated like ordinary UI-owned background work.
  */
-class MediaTranslationForegroundService : Service() {
+class MediaTranslationForegroundService : com.example.llamadroid.util.LocalizedService() {
     private var taskId: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -65,7 +65,7 @@ internal fun resolveLlamaCleanupTarget(
     }
 }
 
-class LlamaService : Service() {
+class LlamaService : com.example.llamadroid.util.LocalizedService() {
     
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val processController = ProcessController()
@@ -283,6 +283,7 @@ class LlamaService : Service() {
     private fun effectiveBinaryForPath(binaryPath: String): EffectiveLlamaBinary {
         val name = File(binaryPath).name.lowercase()
         return when {
+            "snapdragon_hexagon" in name -> EffectiveLlamaBinary.HEXAGON
             "snapdragon_opencl" in name || "opencl" in name -> EffectiveLlamaBinary.OPENCL
             "snapdragon_vulkan" in name || "vulkan" in name -> EffectiveLlamaBinary.VULKAN
             "_i8mm" in name -> EffectiveLlamaBinary.CPU_I8MM
@@ -816,7 +817,7 @@ class LlamaService : Service() {
             )
             return completedJob()
         }
-        if (speculativeMode == LlamaSpeculativeMode.DRAFT_DFLASH && !effectiveDraftModelPath.isNullOrBlank()) {
+        if (speculativeMode?.isDflash == true && !effectiveDraftModelPath.isNullOrBlank()) {
             val dflashDraftError = validateDflashDraftArchitecture(effectiveDraftModelPath, generation)
             if (dflashDraftError != null) {
                 handlePreLaunchStartFailure(dflashDraftError, previewMode = previewMode, generation = generation)
@@ -1034,8 +1035,15 @@ class LlamaService : Service() {
 
                 // Get binary from BinaryRepository
                 val binaryRepo = BinaryRepository(applicationContext)
-                val binaryFile = binaryRepo.getExecutable(localLaunchProfile?.nativeBinarySelection)
-                
+                // AUTO may pick the Hexagon (NPU) engine only when the benchmark store says it wins for this model.
+                val autoHexagonBinary = runCatching {
+                    binaryRepo.hexagonLlamaBinaryForAuto(
+                        localLaunchProfile?.nativeBinarySelection ?: settingsRepo.llmNativeBinarySelection.value,
+                        HexagonLaunchSupport.modelKey(File(modelPath))
+                    )
+                }.getOrNull()?.takeIf { it.exists() }
+                val binaryFile = autoHexagonBinary ?: binaryRepo.getExecutable(localLaunchProfile?.nativeBinarySelection)
+                binaryFile?.let { explicitEngineMissingMessage(applicationContext, localLaunchProfile?.nativeBinarySelection ?: settingsRepo.llmNativeBinarySelection.value, it) }?.let { throw IllegalStateException(it) }
                 if (binaryFile == null || !binaryFile.exists()) {
                     throw Exception("Binary not found. Please ensure binaries are extracted.")
                 }
@@ -1147,8 +1155,8 @@ class LlamaService : Service() {
                         val masterRamMB = masterRamOverride ?: DistributedService.masterRamMB.value
                         
                         // Get model info
-                        val modelFile = java.io.File(modelPath)
-                        val modelSizeMB = (modelFile.length() / (1024 * 1024)).toInt()
+                        // Split GGUF: size covers every shard.
+                        val modelSizeMB = (com.example.llamadroid.data.model.GgufSplitFiles.totalBytes(modelPath) / (1024 * 1024)).toInt()
                         val ggufMetadata = GGUFParser.parse(modelPath)
                         val totalLayers = (ggufMetadata?.layerCount ?: 40).coerceAtLeast(1)
 
@@ -1348,6 +1356,7 @@ class LlamaService : Service() {
                     ngramMapK4VSizeN = ngramMapK4VSizeN,
                     ngramMapK4VSizeM = ngramMapK4VSizeM,
                     ngramMapK4VMinHits = ngramMapK4VMinHits,
+                    moe = LlamaChildEnv.prepare(if (isMasterProfile || isOcrProfile) LlamaMoeOptions() else LlamaEngramPreflight.require(applicationContext, modelPath, localLaunchProfile?.moeOptions() ?: settingsRepo.llamaMoe.optionsFor(modelPath)), modelPath), extra = if (isMasterProfile || isOcrProfile) LlamaExtraOptions() else localLaunchProfile?.extraOptions() ?: settingsRepo.llamaExtra.options.value,
                     nativeToolsEnabled = nativeToolsEnabled,
                     parallel = parallel,
                     cacheRam = cacheRam,
@@ -1384,67 +1393,38 @@ class LlamaService : Service() {
                 
                 DebugLog.log("LlamaService: Binary found at $binary")
 
-                var launchConfig = config
-                var primaryBinaryFile = binaryFile
-                if (config.speculativeMode == LlamaSpeculativeMode.DRAFT_MTP &&
-                    !processController.binarySupportsMtpSpeculative(binaryFile)
-                ) {
-                    val cpuBinaryFile = binaryRepo.getCpuExecutable()
-                    if (cpuBinaryFile != null &&
-                        cpuBinaryFile.absolutePath != binaryFile.absolutePath &&
-                        processController.binarySupportsMtpSpeculative(cpuBinaryFile)
-                    ) {
-                        val warning = getString(
-                            R.string.llama_server_mtp_cpu_fallback,
-                            binaryFile.name,
-                            cpuBinaryFile.name
-                        )
-                        DebugLog.log("LlamaService: $warning")
-                        appendServerLogForGeneration(generation, warning)
-                        primaryBinaryFile = cpuBinaryFile
-                    } else {
-                        val warning = getString(R.string.llama_server_mtp_disabled, binaryFile.name)
-                        DebugLog.log("LlamaService: $warning")
-                        appendServerLogForGeneration(generation, warning)
-                        launchConfig = config.copy(speculativeMode = null)
-                    }
+                val hexagonModelKey = HexagonLaunchSupport.modelKey(File(modelPath))
+                val hexagonNoHostStart = HexagonNoHost.resolve(
+                    localLaunchProfile?.hexagonNoHost,
+                    HexagonNoHost.saved(applicationContext, hexagonModelKey)
+                )
+                var launchConfig = config.copy(hexagonNoHost = hexagonNoHostStart).also { LlamaBackendCapabilityGate.require(applicationContext, binaryFile, modelPath, it) }
+                fun speculativeSupported(mode: LlamaSpeculativeMode?, file: File): Boolean = when (mode) {
+                    LlamaSpeculativeMode.DRAFT_MTP -> processController.binarySupportsMtpSpeculative(file)
+                    LlamaSpeculativeMode.DRAFT_DFLASH -> processController.binarySupportsDflashSpeculative(file)
+                    LlamaSpeculativeMode.DRAFT_DFLASH2 -> processController.binarySupportsDflash2Speculative(file)
+                    LlamaSpeculativeMode.DRAFT_DSPARK -> processController.binarySupportsDsparkSpeculative(file)
+                    else -> true
                 }
-                if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DFLASH &&
-                    !processController.binarySupportsDflashSpeculative(primaryBinaryFile)
-                ) {
-                    val cpuBinaryFile = binaryRepo.getCpuExecutable()
-                    if (cpuBinaryFile != null &&
-                        cpuBinaryFile.absolutePath != primaryBinaryFile.absolutePath &&
-                        processController.binarySupportsDflashSpeculative(cpuBinaryFile)
-                    ) {
-                        val warning = getString(
-                            R.string.llama_server_dflash_cpu_fallback,
-                            primaryBinaryFile.name,
-                            cpuBinaryFile.name
-                        )
-                        DebugLog.log("LlamaService: $warning")
-                        appendServerLogForGeneration(generation, warning)
-                        primaryBinaryFile = cpuBinaryFile
-                    } else {
-                        throw IllegalStateException(
-                            getString(R.string.llama_server_dflash_unsupported, primaryBinaryFile.name)
-                        )
-                    }
-                }
-                if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DSPARK &&
-                    !processController.binarySupportsDsparkSpeculative(primaryBinaryFile)
-                ) {
-                    throw IllegalStateException(
-                        getString(R.string.llama_server_dspark_unsupported, primaryBinaryFile.name)
+                val preflight = LlamaServerStartPolicy.preflight(
+                    mode = launchConfig.speculativeMode,
+                    hasRpcWorkers = launchConfig.rpcWorkers.isNotEmpty(),
+                    binary = binaryFile,
+                    cpuBinary = { binaryRepo.getCpuExecutable() },
+                    supports = { mode, file -> speculativeSupported(mode, file) },
+                    supportsFit = { processController.binarySupportsDistributedFit(it) },
+                    keepEngine = LlamaServerStartPolicy.isExplicitAccelerator(
+                        localLaunchProfile?.nativeBinarySelection ?: settingsRepo.llmNativeBinarySelection.value,
+                        DeviceAcceleration.isAcceleratorBinary(binaryFile)
                     )
+                )
+                preflight.warnings.map { getString(it.res, *it.args.toTypedArray()) }.forEach {
+                    DebugLog.log("LlamaService: $it")
+                    appendServerLogForGeneration(generation, it)
                 }
-                if (launchConfig.rpcWorkers.isNotEmpty() &&
-                    !processController.binarySupportsDistributedFit(primaryBinaryFile)
-                ) {
-                    throw IllegalStateException(
-                        getString(R.string.llama_server_fit_unsupported, primaryBinaryFile.name)
-                    )
-                }
+                preflight.error?.let { throw IllegalStateException(getString(it.res, *it.args.toTypedArray())) }
+                val primaryBinaryFile = preflight.primary
+                launchConfig = launchConfig.copy(speculativeMode = preflight.speculativeMode)
 
                 fun buildCommandArgsFor(candidateBinary: String, candidateConfig: LlamaConfig = launchConfig): List<String> {
                     val effectiveConfig = candidateConfig.copy(
@@ -1525,30 +1505,10 @@ class LlamaService : Service() {
                     }
                 }
 
-                fun isAcceleratorBackendUnavailableLog(line: String): Boolean {
-                    val lower = line.lowercase()
-                    return lower.contains("ggml_opencl: platform ids not available") ||
-                        lower.contains("no usable gpu found") ||
-                        lower.contains("--gpu-layers option will be ignored")
-                }
-
                 fun acceleratorBackendFailureReason(line: String): String =
                     "GPU backend unavailable: ${line.take(180)}"
 
-                fun openClMtpDiagnosticLog(line: String): Int? {
-                    val lower = line.lowercase()
-                    return when {
-                        lower.contains("does not have support for op top_k") ->
-                            R.string.llama_server_opencl_mtp_top_k_warning
-                        lower.contains("failed to measure draft model memory") ||
-                            lower.contains("failed to create llama_context from model") ->
-                            R.string.llama_server_opencl_mtp_memory_probe_warning
-                        lower.contains("failed to load") &&
-                            lower.contains("is a directory") ->
-                            R.string.llama_server_opencl_backend_path_warning
-                        else -> null
-                    }
-                }
+                var hexagonIovaFailureSeen = false
 
                 suspend fun startCandidate(candidateFile: File, candidateConfig: LlamaConfig, args: List<String>): ProcessRunResult {
                     var backendUnavailable = false
@@ -1571,6 +1531,7 @@ class LlamaService : Service() {
                         },
                         onLog = { line ->
                             handleServerLog(line)
+                            if (HexagonNoHost.isIovaFailure(line)) hexagonIovaFailureSeen = true
                             val speculativeModeForMetrics = candidateConfig.speculativeMode
                             val metrics = metricsCollector?.onLogLine(line)
                             if (speculativeModeForMetrics != null && metrics != null) {
@@ -1587,7 +1548,7 @@ class LlamaService : Service() {
                                     }
                                 }
                             }
-                            if (candidateConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DFLASH &&
+                            if (candidateConfig.speculativeMode?.isDflash == true &&
                                 line.contains("unknown model architecture: 'dflash-draft'")
                             ) {
                                 DebugLog.log("LlamaService: DFlash draft GGUF architecture rejected by ${candidateFile.name}; stopping process")
@@ -1598,7 +1559,7 @@ class LlamaService : Service() {
                                 !stoppedForAcceleratorBackendIssue
                             ) {
                                 val backendFailureReason = when {
-                                    isAcceleratorBackendUnavailableLog(line) -> {
+                                    LlamaServerStartPolicy.isBackendUnavailableLog(line) -> {
                                         backendUnavailable = true
                                         acceleratorBackendFailureReason(line)
                                     }
@@ -1614,7 +1575,7 @@ class LlamaService : Service() {
                             if (DeviceAcceleration.isAcceleratorBinary(candidateFile) &&
                                 candidateConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_MTP
                             ) {
-                                openClMtpDiagnosticLog(line)?.let { warningRes ->
+                                LlamaServerStartPolicy.openClMtpDiagnosticLog(line)?.let { warningRes ->
                                     if (reportedOpenClMtpDiagnostics.add(warningRes)) {
                                         val warning = getString(warningRes)
                                         DebugLog.log("LlamaService: $warning")
@@ -1637,40 +1598,43 @@ class LlamaService : Service() {
                     )
                 }
 
-                suspend fun startCpuFallback(reason: String): ProcessRunResult? {
+                suspend fun startCpuFallback(reason: String, notice: String? = null): ProcessRunResult? {
                     val cpuBinaryFiles = binaryRepo.getCpuFallbackExecutables(
                         name = "llama_server",
                         excludingPath = primaryBinaryFile.absolutePath
                     )
                     if (cpuBinaryFiles.isEmpty()) return null
-                    val fallbackStatus = getString(R.string.llama_server_cpu_fallback_retry)
+                    val fallbackStatus = notice ?: getString(R.string.llama_server_cpu_fallback_retry)
+                    if (notice != null) appendServerLogForGeneration(generation, notice)
                     updateStateForGeneration(generation, ServerState.Loading(0f, fallbackStatus))
                     updateNotification(fallbackStatus)
                     for (cpuBinaryFile in cpuBinaryFiles) {
                         DebugLog.log("LlamaService: $reason; retrying CPU fallback at ${cpuBinaryFile.absolutePath}")
-                        val fallbackConfig = if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_MTP &&
-                            !processController.binarySupportsMtpSpeculative(cpuBinaryFile)
+                        val fallbackConfig = when (
+                            LlamaServerStartPolicy.cpuSpeculative(
+                                launchConfig.speculativeMode,
+                                processController.binarySupportsMtpSpeculative(cpuBinaryFile),
+                                if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DFLASH2) processController.binarySupportsDflash2Speculative(cpuBinaryFile) else processController.binarySupportsDflashSpeculative(cpuBinaryFile),
+                                processController.binarySupportsDsparkSpeculative(cpuBinaryFile)
+                            )
                         ) {
-                            val warning = getString(R.string.llama_server_mtp_disabled, cpuBinaryFile.name)
-                            DebugLog.log("LlamaService: $warning")
-                            appendServerLogForGeneration(generation, warning)
-                            launchConfig.copy(speculativeMode = null)
-                        } else if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DFLASH &&
-                            !processController.binarySupportsDflashSpeculative(cpuBinaryFile)
-                        ) {
-                            val warning = getString(R.string.llama_server_dflash_unsupported, cpuBinaryFile.name)
-                            DebugLog.log("LlamaService: $warning")
-                            appendServerLogForGeneration(generation, warning)
-                            continue
-                        } else if (launchConfig.speculativeMode == LlamaSpeculativeMode.DRAFT_DSPARK &&
-                            !processController.binarySupportsDsparkSpeculative(cpuBinaryFile)
-                        ) {
-                            val warning = getString(R.string.llama_server_dspark_unsupported, cpuBinaryFile.name)
-                            DebugLog.log("LlamaService: $warning")
-                            appendServerLogForGeneration(generation, warning)
-                            continue
-                        } else {
-                            launchConfig
+                            LlamaServerStartPolicy.CpuSpeculative.DROP -> {
+                                val warning = getString(R.string.llama_server_mtp_disabled, cpuBinaryFile.name)
+                                DebugLog.log("LlamaService: $warning")
+                                appendServerLogForGeneration(generation, warning)
+                                launchConfig.copy(speculativeMode = null)
+                            }
+                            LlamaServerStartPolicy.CpuSpeculative.SKIP_BINARY -> {
+                                val warning = getString(
+                                    if (launchConfig.speculativeMode?.isDflash == true) R.string.llama_server_dflash_unsupported
+                                    else R.string.llama_server_dspark_unsupported,
+                                    cpuBinaryFile.name
+                                )
+                                DebugLog.log("LlamaService: $warning")
+                                appendServerLogForGeneration(generation, warning)
+                                continue
+                            }
+                            LlamaServerStartPolicy.CpuSpeculative.KEEP -> launchConfig
                         }
                         ensureServerPortAvailableOrThrow(fallbackConfig.host, fallbackConfig.port, "before CPU fallback")
                         val fallbackArgs = buildCommandArgsFor(cpuBinaryFile.absolutePath, fallbackConfig)
@@ -1683,22 +1647,21 @@ class LlamaService : Service() {
                     return null
                 }
 
-                val candidateFiles = if (DeviceAcceleration.isAcceleratorBinary(primaryBinaryFile)) {
-                    (listOf(primaryBinaryFile) + binaryRepo.getAcceleratorBinaries("llama_server"))
-                        .distinctBy { it.absolutePath }
-                        .filter {
-                            when (launchConfig.speculativeMode) {
-                                LlamaSpeculativeMode.DRAFT_MTP -> processController.binarySupportsMtpSpeculative(it)
-                                LlamaSpeculativeMode.DRAFT_DFLASH -> processController.binarySupportsDflashSpeculative(it)
-                                LlamaSpeculativeMode.DRAFT_DSPARK -> processController.binarySupportsDsparkSpeculative(it)
-                                else -> true
-                            }
-                        }
-                } else {
-                    listOf(primaryBinaryFile)
+                val primaryIsAccelerator = DeviceAcceleration.isAcceleratorBinary(primaryBinaryFile)
+                val explicitEngine = LlamaServerStartPolicy.isExplicitAccelerator(
+                    localLaunchProfile?.nativeBinarySelection ?: settingsRepo.llmNativeBinarySelection.value,
+                    primaryIsAccelerator
+                )
+                val candidateFiles = LlamaServerStartPolicy.candidates(
+                    primaryBinaryFile, primaryIsAccelerator, explicitEngine,
+                    { binaryRepo.getAcceleratorBinaries("llama_server") }
+                ) {
+                    speculativeSupported(launchConfig.speculativeMode, it)
                 }
 
                 var attemptedAccelerator = false
+                var failedAccelerator: File? = null
+                var failedAcceleratorResult: ProcessRunResult? = null
                 var attemptedI8mm = false
                 var lastCandidateError: Throwable? = null
                 var runResult: ProcessRunResult? = null
@@ -1716,7 +1679,31 @@ class LlamaService : Service() {
                     ensureServerPortAvailableOrThrow(launchConfig.host, launchConfig.port, "before starting ${candidateFile.name}")
 
                     val candidateResult = try {
-                        startCandidate(candidateFile, launchConfig, candidateArgs)
+                        hexagonIovaFailureSeen = false
+                        startCandidate(candidateFile, launchConfig, candidateArgs).let { first ->
+                            // R36 H1: one automatic --no-host restart after an NPU IOVA mapping failure.
+                            if (HexagonNoHost.shouldRetry(
+                                    hexagon = HexagonLaunchSupport.isHexagonBinary(candidateFile.absolutePath),
+                                    completedOk = false,
+                                    stoppedIntentionally = first.stoppedIntentionally,
+                                    iovaFailureSeen = hexagonIovaFailureSeen || HexagonNoHost.resultShowsIova(first),
+                                    alreadyNoHost = launchConfig.hexagonNoHost
+                                )
+                            ) {
+                                val retryStatus = getString(R.string.hexagon_nohost_retrying)
+                                DebugLog.log("LlamaService: Hexagon IOVA failure; retrying with --no-host")
+                                appendServerLogForGeneration(generation, retryStatus)
+                                updateStateForGeneration(generation, ServerState.Loading(0f, retryStatus))
+                                updateNotification(retryStatus)
+                                HexagonNoHost.save(applicationContext, hexagonModelKey, true)
+                                launchConfig = launchConfig.copy(hexagonNoHost = true)
+                                hexagonIovaFailureSeen = false
+                                ensureServerPortAvailableOrThrow(launchConfig.host, launchConfig.port, "before --no-host retry")
+                                startCandidate(candidateFile, launchConfig, buildCommandArgsFor(candidateFile.absolutePath))
+                            } else {
+                                first
+                            }
+                        }
                     } catch (e: Exception) {
                         if (processController.stoppedIntentionally) {
                             runResult = ProcessRunResult(
@@ -1736,17 +1723,21 @@ class LlamaService : Service() {
                     }
 
                     runResult = candidateResult
-                    when {
-                        candidateResult.acceleratorBackendUnavailable && isAccelerator -> {
+                    if (isAccelerator) {
+                        failedAccelerator = candidateFile
+                        failedAcceleratorResult = candidateResult
+                    }
+                    when (LlamaServerStartPolicy.classify(candidateResult, isAccelerator)) {
+                        LlamaServerStartPolicy.CandidateOutcome.BACKEND_UNAVAILABLE -> {
                             DebugLog.log("LlamaService: Accelerator candidate ${candidateFile.name} has no usable backend; trying next fallback")
                             runResult = null
                         }
-                        candidateResult.acceleratorBackendDegraded && isAccelerator -> {
+                        LlamaServerStartPolicy.CandidateOutcome.DEGRADED -> {
                             DebugLog.log("LlamaService: Accelerator candidate ${candidateFile.name} is degraded for this model; trying next fallback")
                             runResult = null
                         }
-                        candidateResult.stoppedIntentionally -> break
-                        !candidateResult.becameReady && isAccelerator -> {
+                        LlamaServerStartPolicy.CandidateOutcome.STOPPED -> break
+                        LlamaServerStartPolicy.CandidateOutcome.EXITED_BEFORE_READY -> {
                             DebugLog.log("LlamaService: Accelerator candidate ${candidateFile.name} exited before readiness; trying next fallback")
                             DeviceAcceleration.reportRuntimeFailure(
                                 AccelerationWorkload.LLM,
@@ -1754,7 +1745,7 @@ class LlamaService : Service() {
                             )
                             runResult = null
                         }
-                        else -> break
+                        LlamaServerStartPolicy.CandidateOutcome.DONE -> break
                     }
                 }
 
@@ -1780,11 +1771,21 @@ class LlamaService : Service() {
                             !runResultAfterI8mmFallback.becameReady)) &&
                     attemptedAccelerator
                 ) {
-                    val reason = when {
-                        lastCandidateError?.message != null -> "Snapdragon accelerator failed: ${lastCandidateError?.message}"
-                        else -> "Snapdragon accelerator exited before the server became ready"
+                    val engine = LlamaServerStartPolicy.engineLabel(failedAccelerator)
+                    val nativeReason = LlamaServerStartPolicy.nativeReason(
+                        failedAcceleratorResult?.recentOutput.orEmpty(),
+                        failedAcceleratorResult?.startupFailureMessage,
+                        lastCandidateError?.message
+                    )
+                    // R36 H2: metadata-only record of the engine failure and the policy that handled it.
+                    DebugLog.log("LlamaService: $engine failed (explicit=$explicitEngine): $nativeReason")
+                    if (!LlamaServerStartPolicy.allowCpuFallback(explicitEngine)) {
+                        throw IllegalStateException(NpuSessionFailureMessage.explicitFailure(this@LlamaService, engine, nativeReason, launchConfig.extra.npuSessions, launchConfig.hexagonNoHost, HexagonNoHost.resultShowsIova(failedAcceleratorResult), NpuSessionFailureMessage.hasDraft(launchConfig)))
                     }
-                    startCpuFallback(reason)?.let {
+                    startCpuFallback(
+                        "Snapdragon accelerator failed: $nativeReason",
+                        getString(R.string.llm_engine_auto_cpu_notice, engine, nativeReason)
+                    )?.let {
                         runResult = it
                     }
                 }

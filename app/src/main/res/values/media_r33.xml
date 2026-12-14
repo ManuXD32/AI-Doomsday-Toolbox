@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_upscale_error_not_enlarged">The upscaler failed and returned the original image. The selected upscaler model may be unsupported or the engine may be outdated. Try another upscaler model.</string>
+    <string name="workflow_upscaler_none_hint">No upscaler model installed. Add one in SD Models to use Enlarge.</string>
+    <string name="workflow_upscaler_open_sd_models">Open SD Models</string>
+</resources>

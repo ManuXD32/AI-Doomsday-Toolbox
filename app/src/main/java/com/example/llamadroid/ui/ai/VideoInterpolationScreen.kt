@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import com.example.llamadroid.service.RifeArgs
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -104,6 +107,7 @@ import com.example.llamadroid.service.UpscalerModels
 import com.example.llamadroid.service.UpscalerModelCapability
 import com.example.llamadroid.service.UpscalerModelFiles
 import com.example.llamadroid.util.UpscalerAssetPackSupport
+import com.example.llamadroid.util.UpscalerReleaseModels
 import com.example.llamadroid.ui.components.AppScrollableTabRow
 import com.example.llamadroid.ui.components.AppTaskActionFooter
 import com.example.llamadroid.ui.walkthrough.LocalWalkthroughTargets
@@ -154,6 +158,14 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
     val upscalerOutputFolder by settingsRepo.upscalerOutputFolder.collectAsState()
     val sharedOutputFolder by settingsRepo.outputFolderUri.collectAsState()
     val outputFolder = upscalerOutputFolder ?: sharedOutputFolder
+    val combinedWorkflowActive = combinedState !is VideoInterpolateUpscaleState.Idle
+    val jobRunning = if (combinedWorkflowActive) {
+        combinedState !is VideoInterpolateUpscaleState.Completed && combinedState !is VideoInterpolateUpscaleState.Error
+    } else {
+        state !is VideoInterpolationState.Idle && state !is VideoInterpolationState.Completed &&
+            state !is VideoInterpolationState.Error
+    }
+    val jobElapsedMs = rememberJobElapsedMs(jobRunning)
 
     var selectedVideoPath by remember { mutableStateOf<String?>(null) }
     var pendingSharedVideoPath by remember { mutableStateOf<String?>(null) }
@@ -171,6 +183,10 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
     var sceneCutProtection by remember { mutableStateOf(true) }
     var selectedCodec by remember { mutableStateOf(VideoInterpolationCodec.H264) }
     var crf by remember { mutableIntStateOf(20) }
+    var spatialTta by remember { mutableStateOf(false) }
+    var temporalTta by remember { mutableStateOf(false) }
+    var uhdMode by remember { mutableStateOf(false) }
+    var threadSpec by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     WalkthroughScrollOwner(setOf("video.interpolation.options")) { target ->
@@ -186,8 +202,10 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
     var galleryItems by remember { mutableStateOf(VideoInterpolationGalleryStore.list(context)) }
     var pendingGalleryDelete by remember { mutableStateOf<VideoInterpolationGalleryItem?>(null) }
     var lastExportedCombinedGalleryId by remember { mutableStateOf<String?>(null) }
-    val upscalerModelsRoot = remember {
-        UpscalerAssetPackSupport.getModelsDir(context)
+    // Per model: the Play pack copy wins; GitHub-release fallback installs are used otherwise.
+    val upscalerModelsRoot = remember(combinedUpscaleModel) {
+        combinedUpscaleModel?.let { UpscalerReleaseModels.resolveModelsRoot(context, it) }
+            ?: UpscalerAssetPackSupport.getModelsDir(context)
     }
     val combinedAvailableScales = remember(combinedUpscaleModel, combinedUpscaleDenoise, upscalerModelsRoot) {
         combinedUpscaleModel?.let { model ->
@@ -325,17 +343,25 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
     val footerState = if (combinedWorkflow) combinedState.asInterpolationCardState() else state
     val footerRunning = footerState !is VideoInterpolationState.Idle &&
         footerState !is VideoInterpolationState.Completed && footerState !is VideoInterpolationState.Error
+    // Shown in the always-visible footer: the inline copy sat at the bottom of a long scroll, off screen.
+    val visibleError = firstVisibleError(
+        errorMessage,
+        (combinedState as? VideoInterpolateUpscaleState.Error)?.message?.takeIf { combinedWorkflow },
+        (state as? VideoInterpolationState.Error)?.message?.takeIf { !combinedWorkflow }
+    )
     Scaffold(
         modifier = Modifier.imePadding(),
         bottomBar = {
-            if (selectedTab == 0 || embeddedWorkflow || footerRunning) {
+            if (selectedTab == 0 || embeddedWorkflow || footerRunning || visibleError != null) {
             StartInterpolationCard(
                 state = if (combinedWorkflow) combinedState.asInterpolationCardState() else state,
                 progress = if (combinedWorkflow) combinedProgress else progress,
                 eta = if (combinedWorkflow) combinedStatus else eta,
                 modelInstalled = modelInstalled,
                 combinedWorkflow = combinedWorkflow,
+                error = visibleError,
                 onStart = {
+                    errorMessage = null
                     val path = selectedVideoPath
                     if (path == null) {
                         errorMessage = resources.getString(R.string.interpolation_error_no_video)
@@ -355,7 +381,11 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
                         preserveAudio = preserveAudio,
                         sceneCutProtection = sceneCutProtection,
                         codec = selectedCodec,
-                        crf = crf
+                        crf = crf,
+                        spatialTta = spatialTta,
+                        temporalTta = temporalTta,
+                        uhdMode = uhdMode,
+                        threadSpec = RifeArgs.sanitizedThreadSpec(threadSpec)
                     )
                     if (combinedWorkflow) {
                         val model = combinedUpscaleModel
@@ -555,6 +585,7 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
             }
             VideoInputCard(
                 selected = selectedVideoPath != null,
+                path = selectedVideoPath,
                 info = videoInfo,
                 multiplier = selectedMultiplier,
                 onPick = { videoPicker.launch("video/*") }
@@ -573,6 +604,14 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
                 onCodec = { selectedCodec = it },
                 crf = crf,
                 onCrf = { crf = it },
+                spatialTta = spatialTta,
+                onSpatialTta = { spatialTta = it },
+                temporalTta = temporalTta,
+                onTemporalTta = { temporalTta = it },
+                uhdMode = uhdMode,
+                onUhdMode = { uhdMode = it },
+                threadSpec = threadSpec,
+                onThreadSpec = { threadSpec = it },
                 videoInfo = videoInfo,
                 modifier = Modifier.walkthroughTarget("video.interpolation.options")
             )
@@ -633,31 +672,35 @@ fun VideoInterpolationScreen(navController: NavController, embeddedWorkflow: Boo
 
 
 
-            val visibleError = errorMessage
-                ?: (combinedState as? VideoInterpolateUpscaleState.Error)
-                    ?.message
-                    ?.takeIf { combinedWorkflow }
-            visibleError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
+            if (!combinedWorkflow && jobRunning) {
+                val s = state
+                val interpolating = s as? VideoInterpolationState.Interpolating
+                VideoJobProgressCard(
+                    stage = interpolationStageLabel(s),
+                    framesDone = interpolating?.current,
+                    framesTotal = interpolating?.total,
+                    progress = progress,
+                    eta = eta.takeIf { interpolating != null }
+                )
+            } else if (combinedWorkflow && jobRunning) {
+                VideoJobProgressCard(
+                    stage = combinedStatus.ifBlank { stringResource(R.string.video_job_progress_title) },
+                    framesDone = null,
+                    framesTotal = null,
+                    progress = combinedProgress,
+                    eta = null
+                )
             }
-
-            if ((!combinedWorkflow && state is VideoInterpolationState.Completed) ||
-                (combinedWorkflow && combinedState is VideoInterpolateUpscaleState.Completed)
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.interpolation_success_message), fontWeight = FontWeight.Bold)
-                    }
-                }
+            val resultPath = if (combinedWorkflow) (combinedState as? VideoInterpolateUpscaleState.Completed)?.outputPath
+                else (state as? VideoInterpolationState.Completed)?.outputPath
+            resultPath?.let { File(it) }?.takeIf { it.isFile }?.let { resultFile ->
+                VideoJobResultCard(
+                    title = stringResource(R.string.interpolation_success_message),
+                    file = resultFile,
+                    elapsedMs = jobElapsedMs,
+                    backend = (state as? VideoInterpolationState.Completed)?.backendUsed
+                        ?.let { stringResource(it.labelRes()) }
+                )
             }
             }
         }
@@ -699,6 +742,10 @@ private fun InterpolationGallery(
     items.forEach { item ->
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.example.llamadroid.ui.components.VideoOutputPreview(
+                    item.videoFile,
+                    Modifier.fillMaxWidth().height(180.dp)
+                )
                 Text(
                     if (item.workflow == "INTERPOLATE_UPSCALE") {
                         stringResource(R.string.interpolation_workflow_combined)
@@ -743,6 +790,7 @@ private fun InterpolationGallery(
 @Composable
 private fun VideoInputCard(
     selected: Boolean,
+    path: String?,
     info: VideoInterpolationInfo?,
     multiplier: Int,
     onPick: () -> Unit
@@ -755,6 +803,7 @@ private fun VideoInputCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(if (selected) stringResource(R.string.action_change) else stringResource(R.string.action_select))
             }
+            VideoInputThumbnail(path)
             info?.let {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     InterpolationInfoChip(it.resolution)
@@ -802,6 +851,14 @@ private fun InterpolationOptionsCard(
     onCodec: (VideoInterpolationCodec) -> Unit,
     crf: Int,
     onCrf: (Int) -> Unit,
+    spatialTta: Boolean,
+    onSpatialTta: (Boolean) -> Unit,
+    temporalTta: Boolean,
+    onTemporalTta: (Boolean) -> Unit,
+    uhdMode: Boolean,
+    onUhdMode: (Boolean) -> Unit,
+    threadSpec: String,
+    onThreadSpec: (String) -> Unit,
     videoInfo: VideoInterpolationInfo?,
     modifier: Modifier = Modifier
 ) {
@@ -839,6 +896,9 @@ private fun InterpolationOptionsCard(
 
             ToggleRow(stringResource(R.string.interpolation_preserve_audio), preserveAudio, onPreserveAudio)
             ToggleRow(stringResource(R.string.interpolation_scene_cut), sceneCutProtection, onSceneCutProtection)
+            RifeAdvancedOptions(
+                spatialTta, onSpatialTta, temporalTta, onTemporalTta, uhdMode, onUhdMode, threadSpec, onThreadSpec
+            )
 
             Text(stringResource(R.string.interpolation_codec_label), style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -861,6 +921,7 @@ private fun InterpolationOptionsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelSelectionCard(
     selectedModel: DownloadableMediaAsset,
@@ -902,22 +963,30 @@ private fun ModelSelectionCard(
                     }
                 }
                 if (selectedModel == model) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // FlowRow: on narrow phones a button moves to the next line instead of wrapping its label per letter.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         OutlinedButton(onClick = { onDownload(model) }) {
                             Icon(if (installed) Icons.Default.Refresh else Icons.Default.Download, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(if (installed) R.string.interpolation_model_redownload else R.string.interpolation_model_download))
+                            Text(
+                                stringResource(if (installed) R.string.interpolation_model_redownload else R.string.interpolation_model_download),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         OutlinedButton(onClick = { onVerify(model) }) {
                             Icon(Icons.Default.Info, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.interpolation_model_verify))
+                            Text(stringResource(R.string.interpolation_model_verify), maxLines = 1, softWrap = false)
                         }
                         if (installed) {
                             OutlinedButton(onClick = { onDelete(model) }) {
                                 Icon(Icons.Default.Delete, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_delete))
+                                Text(stringResource(R.string.action_delete), maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -945,6 +1014,7 @@ private fun StartInterpolationCard(
     eta: String,
     modelInstalled: Boolean,
     combinedWorkflow: Boolean,
+    error: String?,
     onStart: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -961,7 +1031,11 @@ private fun StartInterpolationCard(
                 Text(stringResource(R.string.soft_studio_cancel))
             }
         } else {
-            if (!modelInstalled) Text(stringResource(R.string.interpolation_start_model_required),
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            if (showModelRequiredHint(modelInstalled, error)) Text(stringResource(R.string.interpolation_start_model_required),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.PlayArrow, null)
@@ -1049,6 +1123,19 @@ private fun InterpolationInfoChip(text: String) {
             style = MaterialTheme.typography.bodySmall
         )
     }
+}
+
+@Composable
+private fun interpolationStageLabel(state: VideoInterpolationState): String = when (state) {
+    VideoInterpolationState.PreparingModel -> stringResource(R.string.interpolation_status_preparing)
+    VideoInterpolationState.ReadingVideo -> stringResource(R.string.interpolation_status_reading)
+    VideoInterpolationState.ExtractingFrames -> stringResource(R.string.interpolation_status_extracting)
+    VideoInterpolationState.DetectingSceneCuts -> stringResource(R.string.interpolation_status_detecting_cuts)
+    is VideoInterpolationState.Interpolating -> state.backendUsed
+        ?.let { stringResource(R.string.interpolation_progress_stage_backend, stringResource(it.labelRes())) }
+        ?: stringResource(R.string.interpolation_progress_stage)
+    VideoInterpolationState.EncodingVideo -> stringResource(R.string.interpolation_status_encoding)
+    else -> stringResource(R.string.video_job_progress_title)
 }
 
 private fun VideoInterpolationBackend.labelRes(): Int = when (this) {

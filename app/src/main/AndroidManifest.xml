@@ -721,6 +721,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
             
+        <!-- ONNX Runtime 1.31 ships a telemetry ContentProvider that dlopens libonnxruntime.so on the
+             main thread at every process start and sets up an HTTP telemetry client. The app is
+             offline-first and loads ORT lazily on first ONNX use, so the provider is removed
+             (it also crashed process start under arm64 translation on x86 emulators). -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 
 </manifest>

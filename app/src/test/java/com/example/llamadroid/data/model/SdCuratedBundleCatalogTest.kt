@@ -139,12 +139,13 @@ class SdCuratedBundleCatalogTest {
     @Test
     fun lingbotPhoneUsesPinnedDenseModelLlmAndTinyDecoder() {
         val bundle = requireNotNull(SdCuratedBundleCatalog.byId("lingbot-phone"))
-        assertEquals(5_311_891_894L, bundle.totalSizeBytes)
-        assertEquals(listOf(ModelType.SD_DIFFUSION, ModelType.LLM, ModelType.SD_TAE), bundle.files.map { it.modelType })
+        assertEquals(5_565_707_212L, bundle.totalSizeBytes)
+        assertEquals(listOf(ModelType.SD_DIFFUSION, ModelType.LLM, ModelType.SD_TAE, ModelType.SD_VAE), bundle.files.map { it.modelType })
         assertTrue(bundle.files.all { it.revision.matches(Regex("[a-f0-9]{40}")) })
         assertEquals("dense_1.3b", bundle.files.first().sdVariant)
         assertTrue(bundle.files.first().localFilename(bundle.installPrefix).contains("lingbot-video-dense-1.3b"))
-        assertTrue(bundle.files.last().transferUrl().startsWith("https://raw.githubusercontent.com/madebyollin/taehv/"))
+        assertTrue(bundle.files.first { it.modelType == ModelType.SD_TAE }.transferUrl().startsWith("https://raw.githubusercontent.com/madebyollin/taehv/"))
+        assertEquals("2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b", bundle.files.last().sha256)
     }
 
     @Test

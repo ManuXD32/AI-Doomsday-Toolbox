@@ -256,6 +256,7 @@ class SdArtifactInspector {
 
         val tensorNames = ArrayList<String>(minOf(root.length(), MAX_RECORDED_TENSOR_NAMES))
         val clipProbe = ClipShapeProbe()
+        val variantProbe = SdVariantShapeProbe()
         val representativePrefixes = linkedSetOf<String>()
         val metadata = linkedMapOf<String, String>()
         var tensorCount = 0L
@@ -292,7 +293,9 @@ class SdArtifactInspector {
             digest.update(0)
             if (tensorNames.size < MAX_RECORDED_TENSOR_NAMES) tensorNames += key
             descriptor?.optJSONArray("shape")?.let { shape ->
-                clipProbe.observe(key, List(shape.length()) { shape.optLong(it, -1L) })
+                val dims = List(shape.length()) { shape.optLong(it, -1L) }
+                clipProbe.observe(key, dims)
+                variantProbe.observe(key, dims)
             }
             recordPrefix(representativePrefixes, key)
         }
@@ -304,7 +307,8 @@ class SdArtifactInspector {
             metadata = metadata,
             filename = classifierName,
             configuredRole = configuredRole,
-            clipShape = clipProbe.verdict()
+            clipShape = clipProbe.verdict(),
+            shapeVariant = variantProbe.verdict()
         )
         if (malformedDescriptor) warnings += "Tensor metadata could not be fully validated"
         val finalConfidence = if (malformedDescriptor && evidence.confidence == SdInspectionConfidence.HIGH) {
@@ -350,11 +354,15 @@ class SdArtifactInspector {
 
             val tensorNames = ArrayList<String>(minOf(tensorCount.toInt(), MAX_RECORDED_TENSOR_NAMES))
             val clipProbe = ClipShapeProbe()
+            val variantProbe = SdVariantShapeProbe()
             val prefixes = linkedSetOf<String>()
+            val llmProbe = SdGgufLlmEvidence.TensorProbe()
             repeat(tensorCount.toInt()) {
                 val name = reader.readString()
                 val dims = reader.readTensorDescriptor()
                 clipProbe.observe(name, dims)
+                variantProbe.observe(name, dims)
+                llmProbe.observe(name)
                 if (tensorNames.size < MAX_RECORDED_TENSOR_NAMES) tensorNames += name
                 recordPrefix(prefixes, name)
                 reader.updateDigest(name)
@@ -366,8 +374,9 @@ class SdArtifactInspector {
                 metadata = metadata,
                 filename = classifierName,
                 configuredRole = configuredRole,
-                clipShape = clipProbe.verdict()
-            )
+                clipShape = clipProbe.verdict(),
+                shapeVariant = variantProbe.verdict()
+            ).withGgufLlmKind(SdGgufLlmEvidence.classify(metadata, llmProbe))
             evidence.toInspection(
                 tensorCount = tensorCount,
                 configuredRole = configuredRole,
@@ -489,9 +498,46 @@ class SdArtifactInspector {
 
     private fun formatForExtension(extension: String): SdArtifactFormat = when (extension) {
         "safetensors", "safe_tensors" -> SdArtifactFormat.SAFETENSORS
-        "gguf" -> SdArtifactFormat.GGUF
+        "gguf", "gguf_file" -> SdArtifactFormat.GGUF
         "ckpt", "checkpoint", "pt", "pth", "bin" -> SdArtifactFormat.CKPT
         else -> SdArtifactFormat.UNKNOWN
+    }
+
+    /**
+     * Applies llama.cpp structural kinds on top of the SD classification. Only
+     * artifacts with a recognized kind change; SD/video/audio evidence is left
+     * exactly as classified.
+     */
+    private fun Evidence.withGgufLlmKind(kind: String?): Evidence {
+        if (kind == null) return this
+        // Never relabel Stable Diffusion components (split diffusion shards, CLIP/T5 GGUFs).
+        val sdEvidence = containsDiffusion || containsVae || containsClipL || containsClipG ||
+            containsT5xxl || containsAudioVae || containsEmbeddingsConnectors || containsMotionModule ||
+            (role != null && role != SdArtifactRole.LLM && role != SdArtifactRole.LLM_VISION)
+        if (sdEvidence) return this
+        val tagged = metadata + (SdGgufLlmEvidence.KIND_KEY to kind)
+        val companion = copy(
+            family = null, variant = null, layout = SdMainLayout.COMPONENT,
+            containsDiffusion = false, containsVae = false, containsClipL = false,
+            containsClipG = false, containsT5xxl = false, containsAudioVae = false,
+            containsEmbeddingsConnectors = false, containsMotionModule = false,
+            confidence = SdInspectionConfidence.HIGH, metadata = tagged
+        )
+        return when (kind) {
+            SdGgufLlmEvidence.KIND_MMPROJ ->
+                companion.copy(role = SdArtifactRole.LLM_VISION, containsLlm = false)
+            SdGgufLlmEvidence.KIND_MTP_HEAD, SdGgufLlmEvidence.KIND_ENGRAM_TABLE,
+            SdGgufLlmEvidence.KIND_SPLIT_SHARD ->
+                companion.copy(role = SdArtifactRole.LLM, containsLlm = true)
+            // A full model: keep any SD-side evidence (text encoders also use these
+            // architectures) and only upgrade an LLM verdict that lacked a family.
+            else -> if ((role == SdArtifactRole.LLM || role == null) &&
+                !containsDiffusion && !containsVae && !containsClipL && !containsClipG && !containsT5xxl
+            ) {
+                copy(role = SdArtifactRole.LLM, containsLlm = true, layout = SdMainLayout.COMPONENT,
+                    confidence = SdInspectionConfidence.HIGH, metadata = tagged)
+            } else this
+        }
     }
 
     private data class Evidence(
@@ -611,7 +657,8 @@ class SdArtifactInspector {
         metadata: Map<String, String>,
         filename: String,
         configuredRole: SdArtifactRole?,
-        clipShape: SdArtifactRole? = null
+        clipShape: SdArtifactRole? = null,
+        shapeVariant: String? = null
     ): Evidence {
         val normalizedNames = tensorNames.map { it.lowercase(Locale.US) }
         val metadataText = metadata.entries.joinToString(" ") { "${it.key} ${it.value}" }.lowercase(Locale.US)
@@ -760,7 +807,8 @@ class SdArtifactInspector {
             containsClipL && !containsClipG && !containsT5 -> SdArtifactRole.CLIP_L
             containsClipG && !containsClipL && !containsT5 -> SdArtifactRole.CLIP_G
             containsT5 && !containsClipL && !containsClipG -> SdArtifactRole.T5XXL
-            containsLlm && !containsDiffusion -> SdArtifactRole.LLM
+            // A non-first split shard carries tensors only; it is never a standalone LLM.
+            containsLlm && !containsDiffusion && (metadata["split.no"]?.toIntOrNull() ?: 0) <= 0 -> SdArtifactRole.LLM
             videoRole != null -> videoRole
             else -> null
         }
@@ -780,7 +828,7 @@ class SdArtifactInspector {
         return Evidence(
             format = format,
             family = family,
-            variant = videoVariant,
+            variant = videoVariant ?: shapeVariant.takeIf { family == SdModelFamily.CHECKPOINT },
             role = role,
             layout = layout,
             containsDiffusion = containsDiffusion,
@@ -1062,7 +1110,7 @@ class SdArtifactInspector {
 
     private fun shouldCaptureMetadata(key: String): Boolean {
         val normalized = key.lowercase(Locale.US)
-        return normalized == "general.architecture" || normalized == "general.name" ||
+        return SdGgufLlmEvidence.shouldCapture(key) || normalized == "general.architecture" || normalized == "split.count" || normalized == "split.no" || normalized == "general.name" ||
             normalized.contains("model_type") || normalized.contains("architecture") ||
             normalized.contains("stable_diffusion") || normalized.contains("sd3") ||
             normalized.contains("flux") || normalized.contains("qwen") ||

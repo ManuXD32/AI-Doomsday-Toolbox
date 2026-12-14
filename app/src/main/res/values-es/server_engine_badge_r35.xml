@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="srv_engine_cpu">CPU</string>
+    <string name="srv_engine_baseline">Baseline</string>
+    <string name="srv_engine_dotprod">Dotprod</string>
+    <string name="srv_engine_armv9">Armv9</string>
+    <string name="srv_engine_i8mm">i8mm</string>
+    <string name="srv_engine_gpu">GPU (OpenCL)</string>
+    <string name="srv_engine_npu">NPU</string>
+    <string name="srv_engine_custom">Personalizado</string>
+</resources>

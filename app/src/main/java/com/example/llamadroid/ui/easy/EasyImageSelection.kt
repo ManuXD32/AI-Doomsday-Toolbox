@@ -19,6 +19,10 @@ import com.example.llamadroid.data.easy.parseEasyLocalImageModelId
 import com.example.llamadroid.data.model.installedSdCuratedModel
 import com.example.llamadroid.onnx.OnnxImageGenConfig
 import com.example.llamadroid.onnx.OnnxImageGenMode
+import com.example.llamadroid.onnx.qnn.QnnGenerationRequest
+import com.example.llamadroid.onnx.qnn.QnnSdOptions
+import com.example.llamadroid.onnx.qnn.qnnModelNameRes
+import com.example.llamadroid.onnx.qnn.isQnnSd15Bundle
 import com.example.llamadroid.sd.SdComponentRole
 import com.example.llamadroid.sd.SdMainLayout
 import com.example.llamadroid.sd.SdRamClass
@@ -26,6 +30,7 @@ import com.example.llamadroid.sd.matchesSdFamily
 import com.example.llamadroid.sd.resolveSdFamilySpec
 import com.example.llamadroid.sd.resolveSdPipeline
 import com.example.llamadroid.sd.sdArtifactInspection
+import com.example.llamadroid.sd.SdLoraSpec
 import com.example.llamadroid.service.SDConfig
 import com.example.llamadroid.service.SDMode
 import java.io.File
@@ -58,6 +63,12 @@ private fun slotOfRole(role: SdComponentRole): EasySdSlot? = when (role) {
     else -> null
 }
 
+/** Human-readable name for an imported model: the ONNX catalog title when known, else the filename. */
+fun easyLocalImageDisplayName(model: ModelEntity): String =
+    if (model.type == ModelType.ONNX_IMAGE_GEN) {
+        com.example.llamadroid.onnx.resolveOnnxCatalogEntry(model)?.title?.takeIf { it.isNotBlank() } ?: model.filename
+    } else model.filename
+
 /** Imported checkpoints / diffusion models and ONNX bundles that are not part of the curated list. */
 fun easyLocalImageModels(
     installed: List<ModelEntity>,
@@ -66,6 +77,7 @@ fun easyLocalImageModels(
 ): List<ModelEntity> =
     installed.filter { model ->
         model.isEasyUsable() && model.path !in curatedMainPaths &&
+            (!model.isQnnSd15Bundle() || com.example.llamadroid.onnx.OnnxCatalog.deviceSupportsQnnSd15) &&
             (isEasySdMainType(model.type) || model.type == ModelType.ONNX_IMAGE_GEN) &&
             pathExists(model.path)
     }
@@ -206,7 +218,10 @@ fun buildEasySdConfig(
         llmVisionPath = selection.components[EasySdSlot.LLM_VISION]?.path,
         // Fixed Easy defaults: tile the VAE for large canvases; SdRamGate vets the RAM before launch.
         vaeTiling = vaeTiling || maxOf(size.first, size.second) >= 768,
-        mmap = mmapSupported
+        mmap = mmapSupported,
+        loras = preset.loraStrength?.let { strength ->
+            selection.components[EasySdSlot.LORA]?.let { listOf(SdLoraSpec(path = it.path, strength = strength)) }
+        }.orEmpty()
     )
 }
 
@@ -214,19 +229,33 @@ fun buildEasySdConfig(
 fun easyImageRamClass(kind: EasyImageKind): SdRamClass = when (kind) {
     EasyImageKind.SDXL_TURBO -> SdRamClass.SDXL
     EasyImageKind.FLUX_SCHNELL -> SdRamClass.FLUX
-    EasyImageKind.SD15_SDCPP, EasyImageKind.ONNX_SD15 -> SdRamClass.SD15
+    EasyImageKind.SD15_SDCPP, EasyImageKind.SD15_LCM, EasyImageKind.SDXS, EasyImageKind.ONNX_SD15 -> SdRamClass.SD15
 }
 
 /** Total weight bytes of the main model plus its installed companion files. */
 fun easyImageWeightBytes(selection: EasyImageSelection): Long =
     selection.main.sizeBytes + selection.components.values.sumOf { it.sizeBytes }
 
+/**
+ * ONNX backend Easy mode runs on: the backend saved by the ONNX image screen
+ * ([com.example.llamadroid.onnx.OnnxImageGenPrefs]), kept only when the runtime supports it on this device; otherwise CPU.
+ */
+fun resolveEasyOnnxBackend(
+    saved: com.example.llamadroid.onnx.OnnxRuntimeBackend,
+    nnapiAvailable: Boolean
+): com.example.llamadroid.onnx.OnnxRuntimeBackend = when (saved) {
+    com.example.llamadroid.onnx.OnnxRuntimeBackend.NNAPI ->
+        if (nnapiAvailable) saved else com.example.llamadroid.onnx.OnnxRuntimeBackend.CPU
+    else -> saved
+}
+
 /** Builds the ONNX launch config with the Easy preset; mirrors OnnxImageGenScreen's TXT2IMG path. */
 fun buildEasyOnnxConfig(
     context: Context,
     selection: EasyImageSelection,
     prompt: String,
-    size: Pair<Int, Int>
+    size: Pair<Int, Int>,
+    backend: com.example.llamadroid.onnx.OnnxRuntimeBackend = com.example.llamadroid.onnx.OnnxRuntimeBackend.CPU
 ): OnnxImageGenConfig {
     val preset = selection.preset
     val catalogEntry = com.example.llamadroid.onnx.resolveOnnxCatalogEntry(selection.main)
@@ -248,6 +277,33 @@ fun buildEasyOnnxConfig(
         requestedWidth = size.first,
         requestedHeight = size.second,
         outputPath = outputFile.absolutePath,
+        backend = backend,
+        easyMode = true
+    )
+}
+
+/** True when the selected ONNX-slot model is the Snapdragon NPU bundle (runs through the QNN runner). */
+fun EasyImageSelection.isQnnNpu(): Boolean = main.isQnnSd15Bundle()
+
+/** Builds the NPU run request with the Easy preset (512x512 fixed, DPM++ 2M, no seed). */
+fun buildEasyQnnRequest(
+    context: Context,
+    selection: EasyImageSelection,
+    prompt: String
+): QnnGenerationRequest {
+    val preset = selection.preset
+    val outputDir = File(easyOutputRoot(context), "onnx").apply { mkdirs() }
+    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    return QnnGenerationRequest(
+        modelDir = File(selection.main.path),
+        modelName = context.getString(selection.main.qnnModelNameRes()),
+        options = QnnSdOptions(
+            prompt = prompt,
+            negativePrompt = preset.negativePrompt.orEmpty(),
+            steps = preset.steps.coerceIn(QnnSdOptions.MIN_STEPS, QnnSdOptions.MAX_STEPS),
+            cfgScale = preset.cfgScale
+        ),
+        outputFile = File(outputDir, "${OnnxImageGenMode.TXT2IMG.storageToken}_$timestamp.png"),
         easyMode = true
     )
 }

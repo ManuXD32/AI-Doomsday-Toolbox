@@ -16,4 +16,7 @@
     <string name="worlds_runtime_three_missing">three.js did not load. The page may need a library that is not bundled, or the code is incomplete.</string>
     <string name="worlds_runtime_hint">Drag anywhere to look around · Use the stick to move</string>
     <string name="worlds_runtime_help">Controls help</string>
+    <string name="worlds_runtime_failed_urls">Files the page tried to load that are not bundled (no network in worlds):</string>
+    <string name="worlds_runtime_console_errors">Console errors:</string>
+    <string name="worlds_runtime_cdn_hint">The page uses libraries that are not bundled. Ask the model to use three.js r160 with the bundled addons, or to inline everything in one file.</string>
 </resources>

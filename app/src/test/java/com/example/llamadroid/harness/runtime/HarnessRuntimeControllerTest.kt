@@ -578,8 +578,8 @@ class HarnessRuntimeControllerTest {
         }
 
         private fun payload() = HarnessPayload(
-            version = "0.1.6-alpha.2",
-            commit = "ddefc45fbc7f8e46dd73185e68295696d1297887",
+            version = "0.2.2-rc.5",
+            commit = "9c2670d3bce5275e0d1610272958121af87787bb",
             archiveAsset = "harness/payload.tar.xz",
             archiveSha256 = "a".repeat(64),
             command = listOf("/opt/adt-harness/bin/dsh", "serve"),

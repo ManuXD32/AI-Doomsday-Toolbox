@@ -33,7 +33,8 @@ internal class NativeHarnessParityController(
     private val reportFailure: suspend (String, String) -> Unit,
     private val refreshSessions: suspend () -> Unit,
     private val handleExternalAction: suspend (NativeHarnessUiAction) -> Unit,
-    private val reconcileWorkspaceGroup: suspend (HarnessWorkspaceGroupUi) -> Unit = {}
+    private val reconcileWorkspaceGroup: suspend (HarnessWorkspaceGroupUi) -> Unit = {},
+    private val stateProvider: () -> NativeHarnessUiState = { NativeHarnessUiState() },
 ) : AutoCloseable {
     private var workspaceJob: Job? = null
     private val workspaceStreamLock = Mutex()
@@ -63,11 +64,9 @@ internal class NativeHarnessParityController(
         when (action) {
             NativeHarnessUiAction.RefreshAgentPresets -> refreshAgentPresets(report = true)
             is NativeHarnessUiAction.ReadAgentPreset -> readAgentPreset(action.presetId)
-            is NativeHarnessUiAction.DuplicateAgentPreset -> duplicateAgentPreset(action)
-            is NativeHarnessUiAction.DeleteAgentPreset -> deleteAgentPreset(action.presetId)
+            is NativeHarnessUiAction.DuplicateAgentPreset -> presetAuthoringUnavailable()
+            is NativeHarnessUiAction.DeleteAgentPreset -> presetAuthoringUnavailable()
             is NativeHarnessUiAction.SetAgentPresetDefault -> setAgentPresetDefault(action.presetId)
-            is NativeHarnessUiAction.SetAgentPresetModeSelection ->
-                setAgentPresetModeSelection(action.enabled)
             is NativeHarnessUiAction.SelectAgentPreset -> selectAgentPreset(action)
             NativeHarnessUiAction.RefreshWorkspaces -> refreshWorkspaceStream()
             is NativeHarnessUiAction.RenameWorkspace -> renameWorkspace(action)
@@ -129,7 +128,6 @@ internal class NativeHarnessParityController(
                     current.copy(agentPresets = current.agentPresets.copy(
                         presets = presets,
                         authorable = roster?.boolean("authorable").orDefault(false),
-                        modeSelectionEnabled = roster?.boolean("modeSelectionEnabled").orDefault(false),
                         isLoading = false
                     ))
                 }
@@ -160,52 +158,15 @@ internal class NativeHarnessParityController(
         }
     }
 
-    private suspend fun duplicateAgentPreset(action: NativeHarnessUiAction.DuplicateAgentPreset) {
-        if (action.fromPresetId.isBlank() || action.presetId.isBlank()) return
-        val args = buildJsonObject {
-            put("from", action.fromPresetId)
-            put("id", action.presetId)
-            action.name?.trim()?.takeIf(String::isNotEmpty)?.let { put("name", it) }
-        }
-        when (val result = call("agentPresets", "copy", args)) {
-            null -> mutateState { it.copy(extensions = it.extensions.copy(
-                cordis = it.extensions.cordis.copy(isLoading = false)
-            )) }
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> refreshAgentPresets(report = false)
-        }
-    }
-
-    private suspend fun deleteAgentPreset(presetId: String) {
-        if (presetId.isBlank()) return
-        when (val result = call(
-            "agentPresets",
-            "deletePreset",
-            buildJsonObject { put("id", presetId) }
-        )) {
-            null -> Unit
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> {
-                mutateState { current ->
-                    current.copy(agentPresets = current.agentPresets.copy(
-                        selectedPresetId = current.agentPresets.selectedPresetId.takeUnless { it == presetId },
-                        documentPreview = current.agentPresets.documentPreview.takeUnless {
-                            current.agentPresets.selectedPresetId == presetId
-                        }
-                    ))
-                }
-                refreshAgentPresets(report = false)
-            }
-        }
-    }
+    /** DSH 0.2.2 removed `agentPresets/copy` and `agentPresets/deletePreset`; the UI no longer offers them. */
+    private suspend fun presetAuthoringUnavailable() = reportFailure(
+        "PRESET_ACTION_UNAVAILABLE",
+        "This Harness release no longer supports copying or deleting agent presets",
+    )
 
     private suspend fun setAgentPresetDefault(presetId: String) {
         if (presetId.isBlank()) return
-        updatePresetSettings(buildJsonObject { put("default", presetId) })
-    }
-
-    private suspend fun setAgentPresetModeSelection(enabled: Boolean) {
-        updatePresetSettings(buildJsonObject { put("modeSelectionEnabled", enabled) })
+        updatePresetSettings(buildJsonObject { put("selectedDefault", presetId) })
     }
 
     private suspend fun updatePresetSettings(patch: JsonObject) {
@@ -213,7 +174,7 @@ internal class NativeHarnessParityController(
             "settings",
             "update",
             buildJsonObject {
-                put("ns", "agent-presets")
+                put("ns", "agent-preset-registry")
                 put("patch", patch)
             }
         )) {
@@ -234,8 +195,14 @@ internal class NativeHarnessParityController(
             }
         )) {
             null -> Unit
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
+            // A started chat answers `agent-preset/locked`; the chat's own line explains it, so stay quiet.
+            is HarnessRpcResult.Failure -> if (result.error.code != "agent-preset/locked") {
+                reportFailure(result.error.code, result.error.message)
+            }
             is HarnessRpcResult.Success -> {
+                if (stateProvider().selectedSessionId == action.sessionId) {
+                    mutateState { it.copy(agentPresets = it.agentPresets.copy(sessionPresetId = action.presetId)) }
+                }
                 refreshAgentPresets(report = false)
                 refreshSessions()
             }

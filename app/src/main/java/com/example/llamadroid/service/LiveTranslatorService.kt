@@ -88,7 +88,7 @@ data class LiveTranslatorSampleState(
     val error: String? = null
 )
 
-class LiveTranslatorService : Service() {
+class LiveTranslatorService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private lateinit var database: AppDatabase
     private lateinit var runner: LiveTranslatorNativeRunner

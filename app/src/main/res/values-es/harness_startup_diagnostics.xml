@@ -5,7 +5,7 @@
     <string name="harness_start_auth_failed">Harness se inició, pero falló la autenticación. Fuerza la detención del entorno y vuelve a pulsar Iniciar.</string>
     <string name="harness_start_permission_failed">Android denegó una operación del entorno. Copia el diagnóstico para identificar la fase del inicio que falló.</string>
     <string name="harness_start_architecture_failed">Un ejecutable incluido no pudo ejecutarse en la arquitectura de este dispositivo. Copia el diagnóstico.</string>
-    <string name="harness_start_payload_failed">No está disponible un archivo o una biblioteca nativa necesarios. Vuelve a pulsar Iniciar para verificar la instalación; copia el diagnóstico si vuelve a fallar.</string>
+    <string name="harness_start_payload_failed">Falta un archivo o biblioteca que Harness necesita. Toca Iniciar para revisar la instalación; copia el diagnóstico si vuelve a fallar.</string>
     <string name="harness_start_proot_failed">PRoot no pudo iniciar el entorno. Copia el diagnóstico, incluida la fase de inicio y el código de error.</string>
     <string name="harness_start_node_failed">El proceso Node de Harness no pudo inicializarse. Copia el diagnóstico.</string>
     <string name="harness_start_port_failed">El puerto del servidor local ya está en uso. Fuerza la detención del entorno y vuelve a pulsar Iniciar.</string>
@@ -15,7 +15,7 @@
     <string name="harness_event_start_requested">Inicio solicitado</string>
     <string name="harness_event_environment_preparing">Preparando el entorno Debian</string>
     <string name="harness_event_environment_ready">Entorno Debian listo</string>
-    <string name="harness_event_payload_preparing">Verificando y preparando los archivos de Harness</string>
+    <string name="harness_event_payload_preparing">Comprobando y preparando los archivos de Harness</string>
     <string name="harness_event_payload_ready">Archivos de Harness listos</string>
     <string name="harness_event_bridge_preparing">Preparando los servicios de Android</string>
     <string name="harness_event_bridge_ready">Servicios de Android listos</string>
@@ -35,8 +35,8 @@
     <string name="harness_event_journal_write_failed">No se pudo guardar el diagnóstico</string>
     <string name="harness_event_phase">Progreso del entorno</string>
     <string name="harness_webui_boot_loading">Cargando Harness</string>
-    <string name="harness_webui_boot_loading_detail">La interfaz autenticada está cargando sus módulos y el espacio de trabajo. Puede tardar un momento.</string>
+    <string name="harness_webui_boot_loading_detail">La página con sesión iniciada aún se está cargando. Puede tardar un momento.</string>
     <string name="harness_webui_boot_unavailable">WebUI de Harness no disponible</string>
-    <string name="harness_webui_boot_unavailable_detail">La interfaz autenticada no pudo terminar de cargarse en este dispositivo. Vuelve a intentarlo para crear una sesión WebView nueva.</string>
+    <string name="harness_webui_boot_unavailable_detail">La página con sesión iniciada no pudo terminar de cargar en este dispositivo. Toca Reintentar para volver a probar.</string>
     <string name="harness_webui_boot_failure_detail">Diagnóstico de inicio: %1$s</string>
 </resources>

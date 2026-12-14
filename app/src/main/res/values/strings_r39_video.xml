@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_cpu_retry_estimate">CPU estimate: ~%1$s GiB RAM, %2$s</string>
+    <string name="video_cpu_retry_time_hours">likely hours</string>
+    <string name="video_cpu_retry_time_minutes">likely tens of minutes or more</string>
+    <string name="video_cpu_retry_no_ram">Not enough free RAM (needs ~%1$s GiB, %2$s GiB free)</string>
+    <string name="video_cpu_retry_button">Retry on CPU</string>
+</resources>

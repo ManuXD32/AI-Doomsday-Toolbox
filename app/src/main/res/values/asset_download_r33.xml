@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="asset_download_error_play_store_required">This download needs the Play Store version of the app.</string>
+    <string name="asset_download_error_network">Network error. Check your connection and try again.</string>
+    <string name="asset_download_error_storage">Not enough free storage for this download.</string>
+    <string name="asset_download_error_play_store_missing">The Google Play Store is missing or needs an update.</string>
+    <string name="asset_download_error_not_owned">Google Play does not recognise this app as installed from the store.</string>
+    <string name="asset_download_error_unavailable">Google Play cannot deliver this download right now.</string>
+    <string name="asset_download_error_timeout">The download did not start within 90 seconds. Try again.</string>
+    <string name="asset_download_error_internal">Google Play reported an internal error. Try again later.</string>
+    <string name="asset_download_error_unknown">The download failed.</string>
+</resources>

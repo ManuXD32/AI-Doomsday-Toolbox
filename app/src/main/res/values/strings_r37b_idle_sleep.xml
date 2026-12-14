@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llama_card_status_sleeping">Sleeping (idle) · wakes on the next request</string>
+    <string name="llama_card_status_waking">Waking up…</string>
+</resources>

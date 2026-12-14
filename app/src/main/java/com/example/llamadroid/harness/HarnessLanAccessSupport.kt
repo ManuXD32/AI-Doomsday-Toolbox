@@ -51,6 +51,27 @@ internal object HarnessLanAccessSupport {
     fun bootstrapUrl(ip: String, port: Int, token: String): String =
         "http://${formatHost(ip)}:$port/?$QUERY_PARAMETER=$token"
 
+    const val LOOPBACK_HOST = "127.0.0.1"
+
+    /** Loopback-only proxies bind 127.0.0.1; the LAN proxy binds every interface. */
+    fun bindHost(loopbackOnly: Boolean): String = if (loopbackOnly) LOOPBACK_HOST else "0.0.0.0"
+
+    /**
+     * Bootstrap URLs for a running proxy. A loopback-only proxy exposes just the 127.0.0.1 URL;
+     * the LAN proxy lists one URL per interface and always includes the 127.0.0.1 URL (last) so
+     * the on-device browser has an address even when other interfaces are listed or absent.
+     */
+    fun bootstrapUrls(ips: List<String>, port: Int, token: String, loopbackOnly: Boolean): List<String> {
+        val loopback = bootstrapUrl(LOOPBACK_HOST, port, token)
+        if (loopbackOnly) return listOf(loopback)
+        val lan = ips.filter { it != LOOPBACK_HOST }.distinct().map { bootstrapUrl(it, port, token) }
+        return lan + loopback
+    }
+
+    /** The URL the on-device browser should open, or null when no loopback URL is available. */
+    fun browserUrl(urls: List<String>): String? =
+        urls.firstOrNull { it.startsWith("http://$LOOPBACK_HOST:") }
+
     fun endpointHost(endpointOrigin: String): String = URI(endpointOrigin).host
 
     fun endpointPort(endpointOrigin: String): Int = URI(endpointOrigin).port

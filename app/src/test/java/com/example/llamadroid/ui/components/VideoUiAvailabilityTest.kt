@@ -96,8 +96,9 @@ class VideoUiAvailabilityTest {
 
         assertFalse(availability.highNoiseFamilySupported)
         assertTrue(availability.binaryBlockedControls.isEmpty())
-        assertTrue(availability.familyBlockedControls.all { it.requiresHighNoiseProfile })
-        assertEquals(8, availability.familyBlockedControls.size)
+        // High-noise pass controls (8), skip-layer guidance (4) and the reference-index options (3), which no DGL video program uses.
+        assertTrue(availability.familyBlockedControls.all { it.requiresHighNoiseProfile || it.requiresSlgFamily || it.dglUnsupported })
+        assertEquals(15, availability.familyBlockedControls.size)
         assertTrue(availability.familyBlockedControls.none { defaults.hasSavedValue(it) })
     }
 
@@ -114,6 +115,44 @@ class VideoUiAvailabilityTest {
     }
 
     @Test
+    fun `controls whose native flag was removed follow the dgl mode`() {
+        val withDgl = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN,
+            binaryCapabilities = SdBinaryCapabilities(
+                supportedFlags = setOf("--high-noise-steps", "--vae-tiling", "--hires"),
+                supportedModes = setOf("vid_gen", "dgl")
+            )
+        )
+        assertTrue(VideoAdditionalControl.SLG_SCALE !in withDgl.unavailableControls)
+        assertTrue(VideoAdditionalControl.HIGH_NOISE_SLG_SCALE !in withDgl.unavailableControls)
+        assertTrue(withDgl.isFlagEnabled("--motion-module"))
+        assertTrue(withDgl.isFlagEnabled("--ip-adapter"))
+        // Removed without a DGL equivalent: still follows the flag in --help.
+        assertTrue(VideoAdditionalControl.HIGH_NOISE_IMG_CFG_SCALE in withDgl.unavailableControls)
+
+        val withoutDgl = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN,
+            binaryCapabilities = SdBinaryCapabilities(setOf("--high-noise-steps"), supportedModes = setOf("vid_gen"))
+        )
+        assertTrue(VideoAdditionalControl.SLG_SCALE in withoutDgl.binaryBlockedControls)
+        assertFalse(withoutDgl.isFlagEnabled("--motion-module"))
+    }
+
+    @Test
+    fun `skip layer guidance is blocked for families without a DGL script`() {
+        val ltx = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.LTX_VIDEO,
+            binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL
+        )
+        assertTrue(VideoAdditionalControl.SLG_SCALE in ltx.familyBlockedControls)
+        val wan = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN,
+            binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL
+        )
+        assertTrue(VideoAdditionalControl.SLG_SCALE !in wan.familyBlockedControls)
+    }
+
+    @Test
     fun `binary missing a flag is reported as binary blocked not family blocked`() {
         val availability = videoUiAvailability(
             profile = SdVideoFamilyProfiles.WAN,
@@ -125,9 +164,69 @@ class VideoUiAvailabilityTest {
         val options = VideoRuntimeOptions(eta = 0.5f)
 
         assertTrue(availability.highNoiseFamilySupported)
-        assertTrue(availability.familyBlockedControls.isEmpty())
+        assertTrue(availability.familyBlockedControls.all { it.dglUnsupported })
         assertTrue(VideoAdditionalControl.ETA in availability.binaryBlockedControls)
         assertTrue(availability.binaryBlockedControls.any { options.hasSavedValue(it) })
         assertTrue(VideoAdditionalControl.GUIDANCE !in availability.binaryBlockedControls)
+    }
+
+    @Test
+    fun `dgl gate disables hires and control while a dgl option is on and the reverse`() {
+        val dgl = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN, binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL,
+            options = VideoRuntimeOptions(slgScale = 2f)
+        )
+        assertFalse(dgl.isEnabled(VideoAdditionalControl.VACE_STRENGTH))
+        assertFalse(dgl.isFlagEnabled("--control-net"))
+        assertFalse(dgl.isFlagEnabled("--ref-image"))
+        assertTrue(dgl.isEnabled(VideoAdditionalControl.SLG_SCALE))
+        assertTrue(VideoDglGateReason.BLOCKERS_DISABLED in dgl.dglGateReasons)
+
+        val hires = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN, binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL,
+            options = VideoRuntimeOptions(hires = SdVideoHiresConfig(enabled = true))
+        )
+        assertFalse(hires.isEnabled(VideoAdditionalControl.SLG_SCALE))
+        assertFalse(hires.isEnabled(VideoAdditionalControl.HIGH_NOISE_GUIDANCE))
+        assertFalse(hires.isFlagEnabled("--motion-module"))
+        assertTrue(VideoDglGateReason.TRIGGERS_DISABLED in hires.dglGateReasons)
+    }
+
+    @Test
+    fun `dgl gate switches the hires toggle on a hires capable family`() {
+        val ltx = SdVideoFamilyProfiles.LTX_VIDEO
+        val caps = SdBinaryCapabilities.ALLOW_ALL
+        assertTrue(videoUiAvailability(ltx, caps, options = VideoRuntimeOptions()).hiresEnabled)
+        val withDgl = videoUiAvailability(
+            ltx, caps, options = VideoRuntimeOptions(highNoiseGuidance = 1f)
+        )
+        assertFalse(withDgl.hiresEnabled)
+        val both = videoUiAvailability(
+            ltx, caps, options = VideoRuntimeOptions(highNoiseGuidance = 1f, hires = SdVideoHiresConfig(enabled = true))
+        )
+        assertTrue(both.hiresEnabled)
+    }
+
+    @Test
+    fun `dgl gate keeps everything editable when both sides are already set and without options`() {
+        val both = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN, binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL,
+            options = VideoRuntimeOptions(slgScale = 2f, hires = SdVideoHiresConfig(enabled = true))
+        )
+        assertTrue(both.isEnabled(VideoAdditionalControl.SLG_SCALE))
+        assertTrue(VideoDglGateReason.CONFLICT in both.dglGateReasons)
+        val legacy = videoUiAvailability(profile = SdVideoFamilyProfiles.WAN, binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL)
+        assertTrue(legacy.isEnabled(VideoAdditionalControl.HIGH_NOISE_IMG_CFG_SCALE))
+        assertTrue(legacy.dglGateReasons.isEmpty())
+    }
+
+    @Test
+    fun `high noise image cfg is disabled when the binary routes to dgl`() {
+        val dgl = videoUiAvailability(
+            profile = SdVideoFamilyProfiles.WAN, binaryCapabilities = SdBinaryCapabilities.ALLOW_ALL,
+            options = VideoRuntimeOptions()
+        )
+        assertFalse(dgl.isEnabled(VideoAdditionalControl.HIGH_NOISE_IMG_CFG_SCALE))
+        assertTrue(VideoDglGateReason.HIGH_NOISE_IMG_CFG in dgl.dglGateReasons)
     }
 }

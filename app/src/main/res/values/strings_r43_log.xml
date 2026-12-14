@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_r43_log_trace">Trace (4)</string>
+    <string name="llm_r43_diag_npu_verbose">Verbose NPU log</string>
+    <string name="llm_r43_diag_npu_verbose_hint">For diagnosing NPU session failures. Very verbose: it also raises the log level to Debug (5).</string>
+</resources>

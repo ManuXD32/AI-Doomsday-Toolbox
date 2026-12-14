@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_drawer_app_name">Harness</string>
+    <string name="harness_drawer_sessions_title">Chats</string>
+    <string name="harness_drawer_search">Buscar chats</string>
+    <string name="harness_drawer_search_hint">Buscar por título o proyecto</string>
+    <string name="harness_drawer_search_close">Cerrar búsqueda</string>
+    <string name="harness_drawer_sort">Ordenar chats</string>
+    <string name="harness_drawer_sort_recent">Más recientes</string>
+    <string name="harness_drawer_sort_title">Título A-Z</string>
+    <string name="harness_drawer_filter_all">Todos %1$d</string>
+    <string name="harness_drawer_filter_running">En curso %1$d</string>
+    <string name="harness_drawer_filter_needs_you">Te necesitan %1$d</string>
+    <string name="harness_drawer_filter_archived">Archivados %1$d</string>
+    <string name="harness_drawer_needs_you_label">TE NECESITA</string>
+    <string name="harness_drawer_review">Revisar</string>
+    <string name="harness_drawer_needs_you_fallback">Esperando tu respuesta</string>
+    <string name="harness_drawer_bucket_today">Hoy</string>
+    <string name="harness_drawer_bucket_yesterday">Ayer</string>
+    <string name="harness_drawer_bucket_earlier">Anteriores</string>
+    <string name="harness_drawer_status_working">Trabajando</string>
+    <string name="harness_drawer_status_idle">Inactivo</string>
+    <string name="harness_drawer_status_needs_you">Te necesita</string>
+    <string name="harness_drawer_status_stopping">Deteniendo</string>
+    <string name="harness_drawer_row_subtitle">%1$s · %2$s</string>
+    <string name="harness_drawer_empty">Ningún chat coincide con este filtro.</string>
+    <string name="harness_drawer_start_task_hint">Iniciar una tarea…</string>
+    <string name="harness_drawer_start_task_send">Iniciar tarea</string>
+    <string name="harness_drawer_manage_sessions">Gestionar chats</string>
+    <string name="harness_drawer_new_chat">Nuevo chat</string>
+    <string name="harness_drawer_new_project">Nuevo proyecto</string>
+    <string name="harness_drawer_new_chat_in">Nuevo chat en %1$s</string>
+    <string name="harness_drawer_new_chat_short">Chat</string>
+    <string name="harness_drawer_new_project_short">Proyecto</string>
+    <string name="harness_drawer_project_no_chats">Aún no hay chats</string>
+    <string name="harness_extensions_desc_plugins">Extensiones de Harness instaladas</string>
+    <string name="harness_extensions_desc_cordis">Servicios que siguen activos</string>
+    <string name="harness_extensions_desc_skills">Instrucciones reutilizables</string>
+    <string name="harness_extensions_desc_commands">Atajos que se escriben con barra</string>
+    <string name="harness_extensions_desc_jobs">Tareas programadas y en curso</string>
+    <string name="harness_extensions_desc_subagents">Agentes auxiliares y sus ejecuciones</string>
+    <string name="harness_extensions_desc_trajectory">Historial paso a paso de un chat</string>
+</resources>

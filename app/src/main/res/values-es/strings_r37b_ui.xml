@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gen_error_show_more">Mostrar más</string>
+    <string name="gen_error_show_less">Mostrar menos</string>
+    <string name="gen_error_dismiss">Descartar error</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_gateway_rejected">Harness rejected this change (%1$s).</string>
+    <string name="harness_notice_provider_discovery_key_needed">Enter the provider API key to look up its models. It is used once and is not stored.</string>
+</resources>

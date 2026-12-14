@@ -35,10 +35,6 @@
 
     <string name="sd_ui2_master_none_title">No helpers yet</string>
     <string name="sd_ui2_master_none_message">Add at least one helper so the work can be shared.</string>
-    <plurals name="sd_ui2_master_ready_title">
-        <item quantity="one">%d helper ready</item>
-        <item quantity="other">%d helpers ready</item>
-    </plurals>
     <string name="sd_ui2_master_ready_message">Choose a model below and start the run.</string>
     <string name="sd_ui2_master_running_title">Generating</string>
     <string name="sd_ui2_master_running_message">The work is being shared with your enabled helpers.</string>

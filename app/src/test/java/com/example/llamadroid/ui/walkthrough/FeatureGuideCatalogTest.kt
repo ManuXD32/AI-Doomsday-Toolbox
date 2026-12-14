@@ -148,7 +148,7 @@ class FeatureGuideCatalogTest {
             "termux" to routes(Screen.Termux.route, Screen.TermuxWebView.route, Screen.TermuxFileManager.route),
             "settings" to routes(
                 Screen.Settings.route, Screen.Stats.route, Screen.Logs.route,
-                "settings_general", "settings_llm", "settings_imagegen", "settings_whisper",
+                "settings_general", "settings_chat", "settings_imagegen", "settings_whisper",
                 "settings_upscaler", "settings_prompts", "settings_logs", "about"
             )
         )

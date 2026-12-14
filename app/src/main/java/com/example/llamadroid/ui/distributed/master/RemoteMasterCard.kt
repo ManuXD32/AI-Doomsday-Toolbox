@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.distributed.master
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -208,13 +211,20 @@ internal fun RemoteMasterCard(modifier: Modifier = Modifier) {
     }
     
     // Auto-poll status, downloads, logs every 5s while connected
-    LaunchedEffect(clientConnected) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(clientConnected, lifecycleOwner) {
         if (clientConnected) {
+          lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             kotlinx.coroutines.withContext(Dispatchers.IO) {
+                // One client per STARTED period instead of one per poll.
+                val httpClient = createRemoteHttpClient()
+                val fastClient = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
                 while (true) {
                     kotlinx.coroutines.delay(5000)
                     try {
-                        val httpClient = createRemoteHttpClient()
                         val authToken = RemoteMasterServer.hashPassword(clientPassword)
                         
                         // Refresh status
@@ -226,11 +236,6 @@ internal fun RemoteMasterCard(modifier: Modifier = Modifier) {
                         try {
                             val host = clientIp.substringBefore(":")
                             val llReq = okhttp3.Request.Builder().url("http://$host:8080/v1/models").build()
-                            // Use a newly built client with short timeout for this call
-                            val fastClient = okhttp3.OkHttpClient.Builder()
-                                .connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
-                                .readTimeout(2, java.util.concurrent.TimeUnit.SECONDS)
-                                .build()
                             val llRes = fastClient.newCall(llReq).execute()
                             if (llRes.isSuccessful) {
                                 isLlamaCppRunning = true
@@ -277,6 +282,7 @@ internal fun RemoteMasterCard(modifier: Modifier = Modifier) {
                     } catch (_: Exception) {}
                 }
             }
+          }
         }
     }
     

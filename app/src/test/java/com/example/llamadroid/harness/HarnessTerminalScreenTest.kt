@@ -11,9 +11,12 @@ import java.util.Collections
 
 class HarnessTerminalScreenTest {
     @Test
-    fun sharedDefaultKeyContractIncludesSameModifiersAndNavigationKeys() {
+    fun sharedDefaultKeyContractIsTheSingleKeyRow() {
         assertEquals(
-            listOf("ctrl", "alt", "shift", "tab", "escape", "up", "down", "left", "right"),
+            listOf(
+                "escape", "tab", "ctrl", "alt", "up", "down", "left", "right",
+                "home", "end", "pgup", "pgdn", "dash", "slash", "pipe",
+            ),
             HARNESS_TERMINAL_DEFAULT_KEYS,
         )
     }
@@ -38,6 +41,80 @@ class HarnessTerminalScreenTest {
         assertEquals("\u001b[1;3C", composeHarnessTerminalKeySequence(HarnessTerminalKey.RIGHT, alt = true))
         assertEquals("\u001b[1;4A", composeHarnessTerminalKeySequence(HarnessTerminalKey.UP, shift = true, alt = true))
         assertEquals("\u001b[1;6A", composeHarnessTerminalKeySequence(HarnessTerminalKey.UP, shift = true, ctrl = true))
+    }
+
+    @Test
+    fun `application cursor mode switches unmodified arrows and home end to SS3`() {
+        assertEquals("\u001bOA", composeHarnessTerminalKeySequence(HarnessTerminalKey.UP, applicationCursor = true))
+        assertEquals("\u001bOD", composeHarnessTerminalKeySequence(HarnessTerminalKey.LEFT, applicationCursor = true))
+        assertEquals("\u001bOH", composeHarnessTerminalKeySequence(HarnessTerminalKey.HOME, applicationCursor = true))
+        assertEquals("\u001bOF", composeHarnessTerminalKeySequence(HarnessTerminalKey.END, applicationCursor = true))
+        // Modified keys always use the CSI form, and normal mode stays CSI.
+        assertEquals("\u001b[1;5A", composeHarnessTerminalKeySequence(HarnessTerminalKey.UP, ctrl = true, applicationCursor = true))
+        assertEquals("\u001b[H", composeHarnessTerminalKeySequence(HarnessTerminalKey.HOME))
+        assertEquals("\u001b[F", composeHarnessTerminalKeySequence(HarnessTerminalKey.END))
+    }
+
+    @Test
+    fun `paging and punctuation keys encode like a keyboard`() {
+        assertEquals("\u001b[5~", composeHarnessTerminalKeySequence(HarnessTerminalKey.PAGE_UP))
+        assertEquals("\u001b[6~", composeHarnessTerminalKeySequence(HarnessTerminalKey.PAGE_DOWN))
+        assertEquals("\u001b[5;5~", composeHarnessTerminalKeySequence(HarnessTerminalKey.PAGE_UP, ctrl = true))
+        assertEquals("-", composeHarnessTerminalKeySequence(HarnessTerminalKey.DASH))
+        assertEquals("/", composeHarnessTerminalKeySequence(HarnessTerminalKey.SLASH))
+        assertEquals("|", composeHarnessTerminalKeySequence(HarnessTerminalKey.PIPE))
+        assertEquals("\u001b|", composeHarnessTerminalKeySequence(HarnessTerminalKey.PIPE, alt = true))
+    }
+
+    @Test
+    fun `grid size is floored never rounded`() {
+        // 1000 / 12.9 = 77.5 and 700 / 31.6 = 22.15: rounding would give 78 columns that do not fit.
+        assertEquals(77 to 22, harnessTerminalGrid(1000, 700, 12.9f, 31.6f))
+        assertEquals(77 to 22, harnessTerminalGrid(999, 699, 12.9f, 31.6f))
+        assertEquals(2 to 1, harnessTerminalGrid(1, 1, 12.9f, 31.6f))
+        assertEquals(500 to 200, harnessTerminalGrid(100_000, 100_000, 1f, 1f))
+    }
+
+    @Test
+    fun `pinch steps the font one point per ten percent and clamps`() {
+        assertEquals(14f to 1f, harnessTerminalPinchStep(1.2f, 13f))
+        assertEquals(12f to 1f, harnessTerminalPinchStep(0.8f, 13f))
+        assertEquals(13f to 1.05f, harnessTerminalPinchStep(1.05f, 13f))
+        assertEquals(24f to 1f, harnessTerminalPinchStep(1.5f, 24f))
+        assertEquals(10f to 1f, harnessTerminalPinchStep(0.5f, 10f))
+    }
+
+    @Test
+    fun `volume keys pass through to the system`() {
+        assertTrue(harnessTerminalPassThroughKey(android.view.KeyEvent.KEYCODE_VOLUME_UP))
+        assertTrue(harnessTerminalPassThroughKey(android.view.KeyEvent.KEYCODE_VOLUME_DOWN))
+        assertTrue(harnessTerminalPassThroughKey(android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+        assertEquals(false, harnessTerminalPassThroughKey(android.view.KeyEvent.KEYCODE_A))
+    }
+
+    @Test
+    fun `emulator replies are routed apart from typed input`() = runBlocking {
+        val typed = Collections.synchronizedList(mutableListOf<String>())
+        val replies = Collections.synchronizedList(mutableListOf<String>())
+        val adapter = HarnessTermuxTransportAdapter(
+            onWrite = { typed += it },
+            onTerminalReply = { replies += it },
+        )
+        try {
+            adapter.send("ls", typed = true)
+            adapter.send("\u001b[1;1R", typed = false)
+            withTimeout(2_000) { while (typed.size + replies.size < 2) delay(1) }
+            assertEquals(listOf("ls"), typed.toList())
+            assertEquals(listOf("\u001b[1;1R"), replies.toList())
+        } finally {
+            adapter.close()
+        }
+    }
+
+    @Test
+    fun `shell cd quotes single quotes`() {
+        assertEquals("cd -- '/workspace/projects/a b'", harnessShellCd("/workspace/projects/a b"))
+        assertEquals("cd -- '/w/it'\\''s'", harnessShellCd("/w/it's"))
     }
 
     @Test
@@ -95,5 +172,10 @@ class HarnessTerminalScreenTest {
         } finally {
             adapter.close()
         }
+    }
+
+    @Test fun fileBrowserFolderBecomesTheGuestFolder() {
+        assertEquals("/workspace/projects/app/src", harnessTerminalGuestPath("/local_workspace/app/src"))
+        assertEquals("/workspace/remote", harnessTerminalGuestPath("/workspace/remote"))
     }
 }

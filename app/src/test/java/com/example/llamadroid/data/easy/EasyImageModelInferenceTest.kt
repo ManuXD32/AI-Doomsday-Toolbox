@@ -54,7 +54,7 @@ class EasyImageModelInferenceTest {
         assertEquals(EasySdSlot.T5XXL, easySdSlotFor(ModelType.SD_T5XXL))
         assertEquals(EasySdSlot.VAE, easySdSlotFor(ModelType.SD_VAE))
         assertNull(easySdSlotFor(ModelType.LLM))
-        assertNull(easySdSlotFor(ModelType.SD_LORA))
+        assertEquals(EasySdSlot.LORA, easySdSlotFor(ModelType.SD_LORA))
         assertTrue(isEasySdMainType(ModelType.SD_CHECKPOINT))
         assertFalse(isEasySdMainType(ModelType.SD_VAE))
     }
@@ -66,5 +66,31 @@ class EasyImageModelInferenceTest {
         assertEquals(512 to 512, coerceEasyImageSize(flux, 512 to 768))
         assertEquals(512 to 512, coerceEasyImageSize(flux, null))
         assertEquals("512×768", easySizeLabel(512 to 768))
+    }
+
+    @Test
+    fun `sdxs and lcm names get their own kinds`() {
+        assertEquals(EasyImageKind.SDXS, inferEasyImageKind(ModelType.SD_CHECKPOINT, "sdxs-512-dreamshaper.safetensors"))
+        assertEquals(EasyImageKind.SDXS, inferEasyImageKind(ModelType.SD_CHECKPOINT, "model.gguf", sdVariant = "sdxs"))
+        assertEquals(EasyImageKind.SD15_LCM, inferEasyImageKind(ModelType.SD_CHECKPOINT, "SD15-LCM-sd15-q4.gguf"))
+        assertEquals(EasyImageKind.SD15_LCM, inferEasyImageKind(ModelType.SD_CHECKPOINT, "dreamshaper-lcm.safetensors"))
+        assertEquals(EasyImageKind.SDXL_TURBO, inferEasyImageKind(ModelType.SD_CHECKPOINT, "sdxl-turbo-lcm.gguf"))
+        assertEquals(EasyImageKind.SD15_SDCPP, inferEasyImageKind(ModelType.SD_CHECKPOINT, "sdxl-lcm-base.safetensors"))
+    }
+
+    @Test
+    fun `sdxs and lcm presets match the bundle numbers`() {
+        val sdxs = EasyImagePresets.forKind(EasyImageKind.SDXS)
+        assertEquals(1, sdxs.steps)
+        assertEquals(1.0f, sdxs.cfgScale)
+        assertEquals(com.example.llamadroid.service.SamplingMethod.EULER, sdxs.sampler)
+        assertNull(sdxs.negativePrompt)
+        val lcm = EasyImagePresets.forKind(EasyImageKind.SD15_LCM)
+        assertEquals(4, lcm.steps)
+        assertEquals(1.0f, lcm.cfgScale)
+        assertEquals(com.example.llamadroid.service.SamplingMethod.LCM, lcm.sampler)
+        assertEquals(1.0f, lcm.loraStrength)
+        assertEquals(EasySdSlot.LORA, easySdSlotFor(ModelType.SD_LORA))
+        assertEquals(EasyImageKind.SD15_LCM, EasyModelCatalog.byId("image-sd15-lcm")?.imageKind)
     }
 }

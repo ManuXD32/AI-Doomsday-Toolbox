@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_r43_moe_cache_unused">Caché de expertos (última ejecución): no usada (sin consultas)</string>
+</resources>

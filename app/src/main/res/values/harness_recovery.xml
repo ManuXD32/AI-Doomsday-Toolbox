@@ -2,7 +2,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="harness_recovery_back">Back</string>
     <string name="harness_recovery_retry">Retry</string>
-    <string name="harness_recovery_terminal_title">Debian recovery terminal</string>
+    <string name="harness_recovery_terminal_title">System shell (advanced)</string>
     <string name="harness_recovery_terminal_subtitle">Interactive PRoot shell; independent of DeepSeek Harness</string>
     <string name="harness_recovery_terminal_starting">Preparing the Debian recovery shell…</string>
     <string name="harness_recovery_terminal_empty">The PRoot recovery shell is stopped. Start it to connect.</string>
@@ -10,7 +10,6 @@
     <string name="harness_recovery_terminal_exited">The recovery terminal stopped unexpectedly. Retry to open it again.</string>
     <string name="harness_recovery_terminal_start_failed">The recovery terminal could not start. Check the Debian environment and retry.</string>
     <string name="harness_recovery_terminal_view_failed">The terminal view could not be initialized. Retry without closing the app.</string>
-    <string name="harness_recovery_terminal_copy_hint">Tap the terminal to show the keyboard. Use the native terminal view for input and scrollback.</string>
     <string name="harness_recovery_show_keyboard">Show keyboard</string>
     <string name="harness_recovery_stop_terminal">Stop terminal</string>
     <string name="harness_recovery_start_proot">Start PRoot</string>
@@ -20,7 +19,6 @@
     <string name="harness_recovery_clear">Clear</string>
     <string name="harness_recovery_interrupt">Ctrl+C</string>
     <string name="harness_recovery_keyboard">Keyboard</string>
-    <string name="harness_recovery_copy_hint">Input help</string>
     <string name="harness_recovery_copy">Copy</string>
     <string name="harness_recovery_file_server_title">SFTP file server</string>
     <string name="harness_recovery_file_server_description">Temporarily expose the managed Debian rootfs for authenticated transfers. The server is off until you enable it.</string>
@@ -52,7 +50,7 @@
     <string name="harness_recovery_sftp_command">SFTP command</string>
     <string name="harness_recovery_scp_command">SCP command</string>
     <string name="harness_recovery_file_server_legacy_scp_note">Current OpenSSH scp uses SFTP and works with the command above. Legacy scp -O is intentionally unavailable because this service has no shell or exec channel.</string>
-    <string name="harness_recovery_terminal_menu">Debian terminal</string>
+    <string name="harness_recovery_terminal_menu">System shell (advanced)</string>
     <string name="harness_recovery_debian_files_menu">Debian files</string>
     <string name="harness_recovery_advanced_sftp_close">Close Advanced SFTP</string>
     <string name="harness_rootfs_browse_files">Browse Debian files</string>
@@ -93,7 +91,4 @@
     <string name="harness_rootfs_size" tools:ignore="PluralsCandidate">%1$d bytes</string>
     <string name="harness_rootfs_empty">This directory is empty.</string>
     <string name="harness_rootfs_operation_failed">File operation failed: %1$s</string>
-    <string name="harness_runtime_reinstall_action">Reinstall managed runtime</string>
-    <string name="harness_runtime_reinstall_description">Restore the bundled Debian and Harness installation. All local projects, sessions, settings, and Harness credentials will be removed; remote files are left untouched.</string>
-    <string name="harness_runtime_reinstall_counts" tools:ignore="PluralsCandidate">Found %1$d local projects and %2$d local agent records.</string>
 </resources>

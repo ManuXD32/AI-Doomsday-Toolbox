@@ -145,10 +145,22 @@ fun ServerDetailSheet(
                 }
             }
 
+            if (server.status == UnifiedServerStatus.RUNNING && server.kind != UnifiedServerKind.REMOTE &&
+                normalizeLlamaServerEngine(server.engine) == LlamaServerEntity.ENGINE_LLAMA_SERVER
+            ) {
+                ServerBenchmarkBlock(server)
+            }
+
             if (server.kind != UnifiedServerKind.REMOTE &&
                 normalizeLlamaServerEngine(server.engine) == LlamaServerEntity.ENGINE_LLAMA_SERVER
             ) {
                 LockedScreenSpeedBlock(port = server.port)
+                if (server.status == UnifiedServerStatus.RUNNING) LlamaTelemetryLine(port = server.port)
+                if (server.kind == UnifiedServerKind.LOCAL_MANAGED) { ExpertCacheLine(server, viewModel); GraphSplitLine(server, viewModel); RamStopLine(server, viewModel) }
+            }
+
+            if (server.kind != UnifiedServerKind.REMOTE) {
+                ServerApiKeyBlock(port = server.port, running = server.status == UnifiedServerStatus.RUNNING)
             }
 
             if (server.kind == UnifiedServerKind.LOCAL_MANAGED && server.cardId != null) {
@@ -200,7 +212,7 @@ fun ServerDetailSheet(
                     Text(stringResource(R.string.srv_upgrade), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            TextButton(onClick = { showDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { showDelete = true }, modifier = Modifier.cancelClickOnDrag().fillMaxWidth()) {
                 Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.size(6.dp))
                 Text(

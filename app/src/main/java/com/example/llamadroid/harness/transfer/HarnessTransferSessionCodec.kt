@@ -18,8 +18,13 @@ import java.time.format.DateTimeFormatter
 internal object HarnessTransferSessionCodec {
     // The wire bytes are 28 b5 2f fd; readFrame compares their little-endian integer value.
     private const val ZSTD_MAGIC = 0xFD2FB528L
-    private const val SESSION_VERSION = 3
-    private const val SESSION_LOG_NAME = "session.v3.jsonl.zstd"
+    /** Released generations accepted on import; dsh migrates v3 to v4 on first open. */
+    private val SESSION_VERSIONS = setOf(3, 4)
+    private val SESSION_LOG_FILE = Regex("""^session\.v(\d+)\.jsonl\.zstd$""")
+    private val V4_HEADER_KEYS = setOf(
+        "type", "version", "id", "createdAt", "isSeeded", "delegationDepth",
+        "cwd", "parentSession", "origin", "agentPreset",
+    )
     private const val MAX_HEADER_FRAME_BYTES = 16L * 1024L * 1024L
     private const val MAX_FRAME_BYTES = 128L * 1024L * 1024L
     private const val MAX_PLAINTEXT_FRAME_BYTES = 256L * 1024L * 1024L
@@ -48,10 +53,34 @@ internal object HarnessTransferSessionCodec {
         val id: String,
         val cwd: String?,
         val json: JSONObject,
-    )
+    ) {
+        val version: Int get() = json.optInt("version", -1)
+    }
 
-    fun isSessionPath(path: String): Boolean = path.endsWith("/sessions/") ||
-        Regex("^dsh_home/sessions/[^/]+/[^/]+/$SESSION_LOG_NAME$").matches(path)
+    /** `session.v<N>.jsonl.zstd` file name for a supported generation. */
+    fun sessionLogName(version: Int): String = "session.v$version.jsonl.zstd"
+
+    /** The generation number encoded in a supported session log file name, or null. */
+    fun generationOfFileName(name: String): Int? =
+        SESSION_LOG_FILE.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in SESSION_VERSIONS }
+
+    /**
+     * True when a higher supported generation sits next to this log. dsh keeps the migrated v3
+     * log beside the v4 successor and always opens the highest one, so only the highest is
+     * exported; the superseded file would duplicate the session id.
+     */
+    fun isSupersededGeneration(file: java.nio.file.Path): Boolean {
+        val own = generationOfFileName(file.fileName?.toString() ?: return false) ?: return false
+        return SESSION_VERSIONS.any { it > own && java.nio.file.Files.exists(file.resolveSibling(sessionLogName(it))) }
+    }
+
+    fun isSessionPath(path: String): Boolean = path.endsWith("/sessions/") || isSessionLogArchivePath(path)
+
+    fun isSessionLogArchivePath(path: String): Boolean {
+        val parts = path.split('/')
+        return parts.size == 5 && parts[0] == "dsh_home" && parts[1] == "sessions" &&
+            parts[2].isNotEmpty() && parts[3].isNotEmpty() && generationOfFileName(parts[4]) != null
+    }
 
     fun readHeader(input: InputStream, cancellation: TransferCancellation = TransferCancellation.NONE): Header {
         val frame = readFrame(input, MAX_HEADER_FRAME_BYTES, cancellation)
@@ -224,7 +253,7 @@ internal object HarnessTransferSessionCodec {
         val header = validate(input, cancellation)
         val parts = archivePath.split('/')
         require(parts.size == 5 && parts[0] == "dsh_home" && parts[1] == "sessions" &&
-            parts[2] == projectKey && parts[4] == SESSION_LOG_NAME) {
+            parts[2] == projectKey && parts[4] == sessionLogName(header.version)) {
             "TRANSFER_SESSION_PATH_INVALID"
         }
         require(parts[3] == encodeSegment(header.id)) { "TRANSFER_SESSION_ID_PATH_MISMATCH" }
@@ -241,7 +270,7 @@ internal object HarnessTransferSessionCodec {
             throw IllegalArgumentException("TRANSFER_SESSION_HEADER_INVALID", error)
         }
         require(json.optString("type") == "session") { "TRANSFER_SESSION_HEADER_INVALID" }
-        require(json.optInt("version", -1) == SESSION_VERSION) { "TRANSFER_SESSION_VERSION_UNSUPPORTED" }
+        require(json.optInt("version", -1) in SESSION_VERSIONS) { "TRANSFER_SESSION_VERSION_UNSUPPORTED" }
         val id = json.optString("id")
         require(id.isNotEmpty() && id.length <= MAX_SESSION_ID_CHARS && '\u0000' !in id) {
             "TRANSFER_SESSION_ID_INVALID"
@@ -257,6 +286,10 @@ internal object HarnessTransferSessionCodec {
         }
         require(!json.has("sandboxMode") && !json.has("approvalPolicy")) {
             "TRANSFER_SESSION_RETIRED_POLICY_FIELDS"
+        }
+        if (json.optInt("version", -1) == 4) {
+            // Native v4 admission accepts no header keys outside this exact set.
+            require(json.keys().asSequence().all { it in V4_HEADER_KEYS }) { "TRANSFER_SESSION_HEADER_INVALID" }
         }
         val cwd = json.optString("cwd", "").takeIf { it.isNotEmpty() }
         if (cwd != null) require(cwd.startsWith('/')) { "TRANSFER_SESSION_CWD_INVALID" }
@@ -395,6 +428,13 @@ internal object HarnessTransferSessionCodec {
         val type = output.optString("type")
         val data = output.optJSONObject("data") ?: return output
         when (type) {
+            // DSH stores the user message directly as `data`; keep the legacy `data.message` shape too.
+            "user/message" -> rewriteMessage(data.optJSONObject("message") ?: data, sessionIds, referenceMapper)
+            "developer/message" -> data.optJSONObject("message")?.let {
+                rewriteMessage(it, sessionIds, referenceMapper)
+            }
+            "working-directory/change" -> rewriteCwd(data, "cwd", workspacePathMapper)
+            "job/registered", "job/settled" -> rewriteSessionId(data, "owner", sessionIds)
             "request/header" -> data.optJSONObject("header")?.optJSONObject("config")?.let {
                 rewriteReference(it, "provider", referenceMapper)
                 rewriteReference(it, "model", referenceMapper)
@@ -403,7 +443,7 @@ internal object HarnessTransferSessionCodec {
                 rewriteReference(data, "provider", referenceMapper)
                 rewriteReference(data, "model", referenceMapper)
             }
-            "assistant/message", "system/message", "user/message", "tool/result" ->
+            "assistant/message", "system/message", "tool/result" ->
                 data.optJSONObject("message")?.let {
                     rewriteMessage(it, sessionIds, referenceMapper)
                 }
@@ -509,7 +549,8 @@ internal object HarnessTransferSessionCodec {
                 collectReference(data, "provider", collector)
                 collectReference(data, "model", collector)
             }
-            "assistant/message", "system/message", "user/message", "tool/result" ->
+            "user/message" -> collectMessageReferences(data.optJSONObject("message") ?: data, collector)
+            "assistant/message", "system/message", "developer/message", "tool/result" ->
                 data.optJSONObject("message")?.let { collectMessageReferences(it, collector) }
             "agent/inbox/spliced" -> data.optJSONArray("inserted")?.let { messages ->
                 for (index in 0 until messages.length()) messages.optJSONObject(index)?.let {
@@ -567,7 +608,8 @@ internal object HarnessTransferSessionCodec {
     private fun collectEventAttachmentDigests(event: JSONObject, digests: MutableSet<String>) {
         val data = event.optJSONObject("data") ?: return
         when (event.optString("type")) {
-            "assistant/message", "system/message", "user/message", "tool/result" ->
+            "user/message" -> collectMessageAttachmentDigests(data.optJSONObject("message") ?: data, digests)
+            "assistant/message", "system/message", "developer/message", "tool/result" ->
                 data.optJSONObject("message")?.let { collectMessageAttachmentDigests(it, digests) }
             "agent/inbox/spliced" -> data.optJSONArray("inserted")?.let { messages ->
                 for (index in 0 until messages.length()) {

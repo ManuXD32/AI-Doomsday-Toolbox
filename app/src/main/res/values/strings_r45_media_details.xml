@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_details_engine_cpu_fallback">%1$s - CPU fallback (%2$s)</string>
+    <string name="media_details_engine_cpu_fallback_plain">%1$s - CPU fallback</string>
+    <string name="media_details_source_label">Source image</string>
+    <string name="media_details_operation_label">Operation</string>
+    <string name="media_details_op_upscale">Video upscale</string>
+    <string name="media_details_op_interpolation">Frame interpolation</string>
+    <string name="media_details_op_generation">Video generation</string>
+    <string name="media_details_duration_label">Duration</string>
+    <string name="media_details_model_label">Model</string>
+    <string name="media_details_backend_label">Backend</string>
+    <string name="media_details_processing_time_label">Processing time</string>
+    <string name="media_details_source_video_label">Source video</string>
+    <string name="media_details_fps_value">%1$s fps</string>
+</resources>

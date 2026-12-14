@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
  * a Wi-Fi lock would drain the battery for the whole visit. A sleeping radio still answers inbound
  * TCP at the next beacon; deep Doze can delay the answer, and the sender simply retries.
  */
-class PetLinkService : Service() {
+class PetLinkService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var watcher: Job? = null
     private var announcer: Job? = null

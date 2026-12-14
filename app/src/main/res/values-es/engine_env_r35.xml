@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_env_title">Compatibilidad de motores (avanzado)</string>
+    <string name="engine_env_intro">Desactiva funciones de GPU/NPU para encontrar qué falla en este teléfono. Las opciones de Vulkan solo afectan a motores Vulkan y la de Hexagon solo a motores Hexagon. Se aplica la próxima vez que se inicie un motor.</string>
+    <string name="engine_env_vk_int_dot">Vulkan: desactivar producto punto entero</string>
+    <string name="engine_env_vk_mmvq">Vulkan: desactivar matriz-vector cuantizado (MMVQ)</string>
+    <string name="engine_env_vk_f16">Vulkan: desactivar FP16</string>
+    <string name="engine_env_vk_fusion">Vulkan: desactivar fusión de operaciones</string>
+    <string name="engine_env_vk_multi_add">Vulkan: desactivar multi-add</string>
+    <string name="engine_env_vk_graph_optimize">Vulkan: desactivar optimización del grafo</string>
+    <string name="engine_env_vk_coopmat">Vulkan: desactivar matrices cooperativas</string>
+    <string name="engine_env_hexagon_repack">Hexagon: desactivar reempaquetado de pesos</string>
+</resources>

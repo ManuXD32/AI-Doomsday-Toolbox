@@ -11,6 +11,7 @@ import com.example.llamadroid.util.DebugLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.example.llamadroid.service.LlamaServerAuth
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -33,6 +34,7 @@ internal class ChatAdmissionPlanner(
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(3, TimeUnit.SECONDS)
             .callTimeout(4, TimeUnit.SECONDS)
+            .addInterceptor(LlamaServerAuth.interceptor)
             .build()
     }
 

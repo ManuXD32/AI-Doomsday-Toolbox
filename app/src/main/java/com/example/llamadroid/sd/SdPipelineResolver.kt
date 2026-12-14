@@ -145,6 +145,7 @@ object SdPipelineResolver {
             else -> filenameHint.first
         }
         val variant = config.modelVariant?.trim()?.ifBlank { null }?.lowercase()
+            ?: inspection?.detectedVariant?.takeIf { family == SdModelFamily.CHECKPOINT }
             ?: filenameHint.second
 
         if (configuredFamily != null && detectedFamily != null && configuredFamily != detectedFamily) {

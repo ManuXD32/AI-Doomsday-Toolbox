@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_env_title">Engine compatibility (advanced)</string>
+    <string name="engine_env_intro">Switch off GPU/NPU features to find what crashes on this phone. Vulkan options apply only to Vulkan engines and the Hexagon option only to Hexagon engines. Takes effect the next time an engine starts.</string>
+    <string name="engine_env_vk_int_dot">Vulkan: disable integer dot product</string>
+    <string name="engine_env_vk_mmvq">Vulkan: disable quantized matrix-vector (MMVQ)</string>
+    <string name="engine_env_vk_f16">Vulkan: disable FP16</string>
+    <string name="engine_env_vk_fusion">Vulkan: disable operation fusion</string>
+    <string name="engine_env_vk_multi_add">Vulkan: disable multi-add</string>
+    <string name="engine_env_vk_graph_optimize">Vulkan: disable graph optimization</string>
+    <string name="engine_env_vk_coopmat">Vulkan: disable cooperative matrices</string>
+    <string name="engine_env_hexagon_repack">Hexagon: disable weight repack</string>
+</resources>

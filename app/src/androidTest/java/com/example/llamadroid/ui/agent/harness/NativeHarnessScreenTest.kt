@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -59,7 +60,8 @@ class NativeHarnessScreenTest {
                     NativeHarnessScreen(
                         state = state,
                         onAction = { action ->
-                            actions += action
+                            // The session drawer refreshes the list on open; not part of the lifecycle contract.
+                            if (action != NativeHarnessUiAction.RefreshSessions) actions += action
                             state = state.copy(runtime = when (action) {
                                 NativeHarnessUiAction.StartRuntime -> HarnessRuntimeUiState(
                                     status = HarnessRuntimeStatus.RUNNING,
@@ -87,8 +89,11 @@ class NativeHarnessScreenTest {
             }
         }
 
-        openSecondaryDestination(R.string.harness_tab_runtime)
+        openSecondaryDestination(R.string.harness_menu_runtime_environments)
         composeRule.onNodeWithTag("harness_runtime_tab").assertIsDisplayed()
+        // The shared environment card shows only the actions that fit the current state.
+        composeRule.onNodeWithTag("harness_stop").assertDoesNotExist()
+        composeRule.onNodeWithTag("harness_force_stop").assertDoesNotExist()
         composeRule.onNodeWithTag("harness_start").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("harness_stop").assertIsEnabled().performClick()
         composeRule.onNodeWithTag("harness_force_stop").assertIsEnabled().performClick()
@@ -181,12 +186,15 @@ class NativeHarnessScreenTest {
         composeRule.setContent {
             MaterialTheme {
                 Box(Modifier.size(width = 360.dp, height = 640.dp)) {
-                    NativeHarnessScreen(state = state, onAction = { actions += it })
+                    NativeHarnessScreen(
+                        state = state,
+                        onAction = { if (it != NativeHarnessUiAction.RefreshSessions) actions += it }
+                    )
                 }
             }
         }
 
-        openSecondaryDestination(R.string.harness_tab_runtime)
+        openSecondaryDestination(R.string.harness_menu_runtime_environments)
         composeRule.onNodeWithTag("harness_runtime_diagnostics")
             .performScrollTo()
             .assertIsDisplayed()
@@ -211,7 +219,7 @@ class NativeHarnessScreenTest {
     }
 
     @Test
-    fun settingsMenuDrillsIntoProviderEditor() {
+    fun settingsMenuDrillsIntoModelsAndProviderPage() {
         val state = NativeHarnessUiState(
             managementLoads = mapOf(
                 HarnessManagementArea.SETTINGS to HarnessManagementLoadUi(loaded = true)
@@ -244,16 +252,16 @@ class NativeHarnessScreenTest {
         }
 
         openSecondaryDestination(R.string.harness_tab_settings)
-        composeRule.onNodeWithTag("harness_settings_section_providers")
+        composeRule.onNodeWithTag("harness_settings_section_models")
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
-        composeRule.onNodeWithTag("harness_provider_directory").assertIsDisplayed()
-        composeRule.onNodeWithTag("harness_provider_entry_deepseek-official")
+        composeRule.onNodeWithTag("harness_models_page").assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_models_row_deepseek-official")
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
-        composeRule.onNodeWithTag("harness_provider_editor_deepseek-official").assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_models_provider_deepseek-official").assertIsDisplayed()
         composeRule.onNodeWithTag("harness_provider_credential_deepseek-official")
             .performScrollTo()
             .assertIsDisplayed()
@@ -290,12 +298,15 @@ class NativeHarnessScreenTest {
                         projects = listOf(project),
                         projectNavigationEnabled = true,
                         initialProjectId = null,
+                        initialTab = "PROJECTS",
                         onCreateProject = { createCount++ },
                     )
                 }
             }
         }
 
+        // A null project defaults to the chat surface; open the installation-wide Projects landing directly
+        // (the drawer/overflow path is covered elsewhere and its popup click failed to inject on 360x640).
         composeRule.onNodeWithTag("harness_projects_landing").assertIsDisplayed()
         composeRule.onNodeWithTag("harness_project_create").performClick()
         composeRule.onNodeWithTag("harness_project_project-new").performClick()
@@ -372,10 +383,13 @@ class NativeHarnessScreenTest {
         }
 
         openSecondaryDestination(R.string.harness_tab_settings)
-        composeRule.onNodeWithTag("harness_settings_section_model")
+        composeRule.onNodeWithTag("harness_settings_section_models")
             .performScrollTo()
             .performClick()
-        composeRule.onNodeWithTag("harness_model_editor").assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_models_page").assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_models_row_local")
+            .performScrollTo()
+            .performClick()
         composeRule.onNodeWithText("Model 18")
             .performScrollTo()
             .assertIsDisplayed()
@@ -460,16 +474,9 @@ class NativeHarnessScreenTest {
             }
         }
 
-        openSecondaryDestination(localizedContext.getString(R.string.harness_tab_runtime))
+        openSecondaryDestination(localizedContext.getString(R.string.harness_menu_runtime_environments))
         composeRule.onNodeWithTag("harness_runtime_tab").assertIsDisplayed()
-        composeRule.onNodeWithText(localizedContext.getString(R.string.harness_start))
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(localizedContext.getString(R.string.harness_stop))
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(localizedContext.getString(R.string.harness_force_stop))
-            .performScrollTo()
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_start").assertIsDisplayed()
         // Runtime is a secondary destination and intentionally has no work-tab row. Use the
         // production Back affordance to return to the conversation before checking its timeline.
         composeRule.onNodeWithContentDescription(localizedContext.getString(R.string.action_back))
@@ -477,11 +484,10 @@ class NativeHarnessScreenTest {
         composeRule.onNodeWithText(localizedContext.getString(R.string.harness_tab_conversation))
             .performScrollTo()
             .performClick()
-        // The fixed rows are goal, usage, and the transcript title before message-0.
-        val transcriptHeaderCount = 3
+        // The timeline holds only the message rows (no goal/usage/title rows).
         composeRule.onNodeWithTag("harness_chat_timeline")
             .assertIsDisplayed()
-            .performScrollToIndex(transcriptHeaderCount + transcript.lastIndex)
+            .performScrollToIndex(transcript.lastIndex)
         composeRule.onNodeWithText("message-40").assertIsDisplayed()
     }
 
@@ -499,7 +505,15 @@ class NativeHarnessScreenTest {
     }
 
     private fun openSecondaryDestination(label: String) {
+        // On the chat surface the app-level menu lives in the session drawer.
+        if (composeRule.onAllNodesWithTag("harness_drawer_button").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("harness_drawer_button").performClick()
+        }
         composeRule.onNodeWithTag("harness_secondary_menu").performClick()
+        // Projects, Models and Settings sit at the top; everything else is under Advanced.
+        if (composeRule.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithTag("harness_menu_advanced").performClick()
+        }
         composeRule.onNodeWithText(label).performClick()
     }
 }

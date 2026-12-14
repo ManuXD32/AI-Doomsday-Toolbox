@@ -104,7 +104,7 @@ class HarnessUiModelTest {
             localizedHarnessNoticeMessage("PROVIDER_DISCOVERY_HTTP_FAILED")
         )
         assertEquals(
-            R.string.harness_gateway_operation_failed,
+            R.string.harness_gateway_rejected,
             localizedHarnessNoticeMessage("gateway/bad-request")
         )
         assertEquals(

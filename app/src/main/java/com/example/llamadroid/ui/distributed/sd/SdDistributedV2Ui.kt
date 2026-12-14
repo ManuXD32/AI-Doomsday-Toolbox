@@ -102,7 +102,8 @@ internal fun SdMasterStatusPanel(
     running: Boolean,
     error: String?,
     onAddHelper: () -> Unit,
-    logLines: List<String> = emptyList()
+    logLines: List<String> = emptyList(),
+    enabledCount: Int = helperCount
 ) {
     var showLog by remember { mutableStateOf(false) }
     if (showLog) {
@@ -125,6 +126,13 @@ internal fun SdMasterStatusPanel(
             title = stringResource(R.string.sd_ui2_master_running_title),
             message = stringResource(R.string.sd_ui2_master_running_message)
         )
+        helperCount == 0 && enabledCount > 0 -> DistributedStatusPanel(
+            kind = AppStateKind.Blocked,
+            title = stringResource(R.string.sd_r4_master_unreachable_title),
+            message = stringResource(R.string.sd_r4_master_unreachable_message),
+            actionLabel = stringResource(R.string.dist_ui_common_add_manually),
+            onAction = onAddHelper
+        )
         helperCount == 0 -> DistributedStatusPanel(
             kind = AppStateKind.Blocked,
             title = stringResource(R.string.sd_ui2_master_none_title),
@@ -134,7 +142,7 @@ internal fun SdMasterStatusPanel(
         )
         else -> DistributedStatusPanel(
             kind = AppStateKind.Success,
-            title = pluralStringResource(R.plurals.sd_ui2_master_ready_title, helperCount, helperCount),
+            title = pluralStringResource(R.plurals.sd_r4_master_ready_ratio, enabledCount, helperCount, enabledCount),
             message = stringResource(R.string.sd_ui2_master_ready_message)
         )
     }

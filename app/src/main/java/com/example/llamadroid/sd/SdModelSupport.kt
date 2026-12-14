@@ -536,13 +536,18 @@ fun inferSdFamily(
         ModelType.SD_CHECKPOINT -> when {
             haystack.contains("sd3.5") || haystack.contains("sd3_medium") || haystack.contains("stable-diffusion-3") || haystack.contains("stable diffusion 3") ->
                 SdModelFamily.SD3 to inferSdVariant(type, haystack)
-            haystack.contains("sdxl") ->
+            haystack.contains("sdxl") || normalizedHaystack.contains("diffusion xl") ->
                 SdModelFamily.CHECKPOINT to "sdxl"
-            haystack.contains("sd2") || haystack.contains("2.1") ->
+            haystack.contains("sd2") || haystack.contains("2.1") ||
+                normalizedHaystack.contains("diffusion v2") ->
                 SdModelFamily.CHECKPOINT to "sd2"
             haystack.contains("sd1") || haystack.contains("sd-1") ||
                 haystack.contains("sd15") || haystack.contains("sd-1-5") ||
-                haystack.contains("sd-v1") || haystack.contains("sd_v1") ->
+                haystack.contains("sd-v1") || haystack.contains("sd_v1") ||
+                haystack.contains("sdxs") ||
+                // Repo ids such as "stable-diffusion-v1-5-GGUF" carry no "sd" token, so the
+                // classic SD 1.x checkpoint used to stay variant-less and fail the IP-Adapter gates.
+                normalizedHaystack.contains("diffusion v1") ->
                 SdModelFamily.CHECKPOINT to "sd1"
             else -> null to null
         }

@@ -44,6 +44,18 @@ class LocalModelStartPolicyTest {
         assertEquals(listOf("a"), plan.stop.map { it.sessionId })
     }
 
+    @Test fun bestEffortStopsNothingWhenNoStopCanMakeItFit() {
+        val stops = bestEffortStops(
+            900 * mb, 100 * mb, false,
+            listOf(c("new", 100, true, 50), c("busy", 500, false, 1), c("old", 100, true, 10))
+        )
+        assertTrue(stops.isEmpty())
+    }
+
+    @Test fun bestEffortStopsNothingWhenFits() {
+        assertTrue(bestEffortStops(100 * mb, 200 * mb, false, listOf(c("a", 50, true, 1))).isEmpty())
+    }
+
     @Test fun lastActivityUsesNewestSignal() {
         // updatedAt 5 s ago on a clock whose elapsed time is 100_000.
         assertEquals(95_000L, estimateLastActivityElapsedMs(null, 0L, 995_000L, 1_000_000L, 100_000L))

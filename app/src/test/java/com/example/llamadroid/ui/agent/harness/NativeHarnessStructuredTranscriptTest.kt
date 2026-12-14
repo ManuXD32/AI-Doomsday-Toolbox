@@ -16,6 +16,42 @@ import org.junit.Test
 
 class NativeHarnessStructuredTranscriptTest {
     @Test
+    fun toolRowDurationComesFromEventTimesOrExplicitDuration() {
+        fun timed(seq: Long, type: String, time: Long, data: JsonObjectBuilder.() -> Unit) =
+            buildJsonObject {
+                putJsonObject("event") {
+                    put("seq", seq)
+                    put("type", type)
+                    put("time", time)
+                    put("data", buildJsonObject(data))
+                }
+            }
+        val call = timed(30, "tool/call", 1_700_000_000_000L) {
+            put("callId", "call-t"); put("name", "bash"); put("arguments", "{}")
+        }
+        fun result(durationMs: Long?): JsonObjectBuilder.() -> Unit = {
+            durationMs?.let { put("durationMs", it) }
+            putJsonObject("message") {
+                putJsonObject("source") { put("callId", "call-t") }
+                putJsonArray("content") {
+                    add(buildJsonObject { put("type", "tool-result"); put("toolCallId", "call-t") })
+                }
+            }
+        }
+        val resultEvent = timed(31, "tool/result", 1_700_000_001_900L, result(null))
+        val parsed = parseNativeHarnessStructuredTranscript(listOf(call, resultEvent))
+        assertEquals(1_900L, parsed.single().timeMs)
+        val running = mergeNativeHarnessStructuredTranscript(emptyList(), call)
+        assertNull(running.single().timeMs)
+        assertEquals(1_900L, mergeNativeHarnessStructuredTranscript(running, resultEvent).single().timeMs)
+        val explicit = timed(31, "tool/result", 1_700_000_001_900L, result(250L))
+        assertEquals(250L, parseNativeHarnessStructuredTranscript(listOf(call, explicit)).single().timeMs)
+        assertNull(parseNativeHarnessStructuredTranscript(listOf(
+            event(40, "tool/call") { put("callId", "call-t"); put("name", "bash") },
+        )).single().timeMs)
+    }
+
+    @Test
     fun toolCallAndResultExposeStructuredStatusArgumentsAndAttachmentMetadata() {
         val rows = parseNativeHarnessStructuredTranscript(listOf(
             event(1, "tool/call") {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_model_picker_title">Model and reasoning</string>
+    <string name="harness_model_picker_disabled">Start the Harness runtime to change the model or reasoning level.</string>
+    <string name="harness_model_picker_effort_default">Default</string>
+    <string name="harness_model_picker_recent">Recent</string>
+    <string name="harness_model_picker_search">Search models</string>
+    <string name="harness_model_picker_search_clear">Clear search</string>
+    <string name="harness_model_picker_ready">Ready</string>
+    <string name="harness_model_picker_needs_key">Needs an API key</string>
+    <string name="harness_model_picker_open_providers">Providers</string>
+    <string name="harness_model_picker_no_models">No models listed yet</string>
+    <string name="harness_model_picker_no_match">No model matches your search</string>
+    <string name="harness_model_picker_context">%1$s context</string>
+    <string name="harness_model_picker_context_needed">Context window needed</string>
+    <string name="harness_model_picker_badge_reasoning">Reasoning</string>
+    <string name="harness_model_picker_badge_managed">On device</string>
+    <string name="harness_model_picker_context_label">Context window (tokens)</string>
+    <string name="harness_model_picker_context_hint">Enter the maximum number of tokens this model accepts.</string>
+    <string name="harness_model_picker_context_save">Save and use</string>
+    <string name="harness_model_picker_applying">Applying…</string>
+    <string name="harness_model_picker_selected">Selected</string>
+    <string name="harness_model_picker_manage">Manage models</string>
+    <string name="harness_model_picker_open">Choose model and reasoning level</string>
+    <string name="harness_notice_model_selection_stale">The chat changed while you were picking a model. Pick the model again.</string>
+    <string name="harness_notice_model_unknown">That model is no longer in the catalog. Refresh the model list and pick another one.</string>
+    <string name="harness_notice_provider_missing">Choose a provider that is configured before selecting a model.</string>
+    <string name="harness_notice_model_context_save_unavailable">This provider\'s model list cannot store a context window here. Set it in Manage models.</string>
+</resources>

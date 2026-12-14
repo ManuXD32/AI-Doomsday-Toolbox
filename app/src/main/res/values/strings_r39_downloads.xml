@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_library_error_artifact_discard_leftovers">The download was discarded, but some leftover files or empty folders could not be removed. Try discarding again.</string>
+</resources>

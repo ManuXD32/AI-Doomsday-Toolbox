@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -65,33 +64,24 @@ class AiJobStartupGuard(private val context: Context) {
         val activity = context.findActivity()
         GenerationDiagnosticsStore.init(appContext)
         AiJobStartupDiagnostics.record(appContext, label, "pre_launch_state")
-        val releaseKeepScreenOn = activity?.let { setKeepScreenOnForStartup(it) } ?: false
+        val keepAwakeToken = activity?.let { ScreenAwakeHolder.acquire(it, "startup_guard:$label") }
         val receiver = registerStartupReceiver(appContext, label)
-        return StartupSetup(appContext, activity, receiver, releaseKeepScreenOn, label)
+        return StartupSetup(appContext, receiver, keepAwakeToken, label)
     }
 
     private data class StartupSetup(
         val appContext: Context,
-        val activity: Activity?,
         val receiver: BroadcastReceiver,
-        val releaseKeepScreenOn: Boolean,
+        val keepAwakeToken: ScreenAwakeToken?,
         val label: String
     ) {
         fun releaseLater() {
             Handler(Looper.getMainLooper()).postDelayed({
                 runCatching { appContext.unregisterReceiver(receiver) }
-                if (releaseKeepScreenOn) {
-                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
+                keepAwakeToken?.let { ScreenAwakeHolder.release(it) }
                 AiJobStartupDiagnostics.record(appContext, label, "startup_guard_released")
             }, STARTUP_GUARD_RELEASE_MS)
         }
-    }
-
-    private fun setKeepScreenOnForStartup(activity: Activity): Boolean {
-        val alreadySet = (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        return !alreadySet
     }
 
     private fun registerStartupReceiver(appContext: Context, label: String): BroadcastReceiver {

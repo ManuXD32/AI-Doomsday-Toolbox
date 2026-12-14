@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_name_hexagon">Hexagon NPU</string>
+    <string name="sd_engine_name_opencl">OpenCL</string>
+    <string name="sd_engine_name_vulkan">Vulkan</string>
+    <string name="sd_engine_error_crash">The %1$s engine stopped unexpectedly (crash). Switch the Stable Diffusion engine to Automatic or CPU in Settings → General and try again.</string>
+    <string name="sd_engine_error_no_image">The %1$s engine produced no image. Switch the Stable Diffusion engine to Automatic or CPU in Settings → General and try again.</string>
+</resources>

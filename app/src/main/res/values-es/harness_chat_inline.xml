@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="harness_activity_tools_header">
+        <item quantity="one">Llamada a herramienta: %1$d</item>
+        <item quantity="many">Llamadas a herramientas: %1$d</item>
+        <item quantity="other">Llamadas a herramientas: %1$d</item>
+    </plurals>
+    <string name="harness_activity_thinking_header">Razonamiento · %1$d</string>
+    <string name="harness_activity_context_header">Contexto · %1$d</string>
+    <string name="harness_request_allow_once">Permitir una vez</string>
+    <string name="harness_request_deny">No permitir</string>
+    <string name="harness_request_type_answer">Escribe tu respuesta</string>
+    <string name="harness_request_skip">Omitir</string>
+    <string name="harness_request_submit">Enviar</string>
+</resources>

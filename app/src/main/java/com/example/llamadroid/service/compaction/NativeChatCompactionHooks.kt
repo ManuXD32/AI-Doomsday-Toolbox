@@ -1,6 +1,7 @@
 package com.example.llamadroid.service.compaction
 
 import android.content.Context
+import com.example.llamadroid.R
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.model.LlamaChatEntity
 import com.example.llamadroid.data.model.LlamaMessageEntity
@@ -179,9 +180,23 @@ object NativeChatCompactionHooks {
         private var pendingTokensBefore = 0
         private var pendingEstimate = 0
 
-        /** Compacts [messages] in place when needed and records the pre-send estimate. True if compacted. */
+        /** What the last [prepare]/[onOverflow] did to the messages (plain turns map it to entities). */
+        enum class Action { NONE, COMPACTED, TRIMMED }
+
+        var lastAction: Action = Action.NONE
+            private set
+
+        private val policy = NativeChatCompactionParams.overflowPolicy(params)
+
+        /**
+         * Compacts or trims [messages] in place when needed and records the pre-send estimate. True if
+         * changed. With the Trim/Ask policy it acts only when the estimate nearly fills the window;
+         * a cancelled Ask throws [IllegalStateException] with a localized message.
+         */
         suspend fun prepare(messages: MutableList<OllamaService.ChatMessage>, historyEntityIds: List<Long?>): Boolean {
             ids = historyEntityIds
+            lastAction = Action.NONE
+            if (policy != OverflowPolicy.COMPACT) return prepareByPolicy(messages)
             val outcome = compactCore(
                 context, chat, params, baseUrl, modelLabel, contextTokens, maxOutputTokens,
                 messages, tools, lease, ids, false
@@ -190,15 +205,89 @@ object NativeChatCompactionHooks {
             return outcome != null
         }
 
+        private suspend fun prepareByPolicy(messages: MutableList<OllamaService.ChatMessage>): Boolean {
+            val estimator = TokenEstimator.calibrated(baseUrl)
+            val estimate = estimator.estimateMessages(messages) + estimator.estimateTools(tools)
+            val reserve = ConversationCompactor.outputReserve(contextTokens, maxOutputTokens)
+            if (!ConversationTrimmer.shouldAct(estimate, contextTokens, reserve)) {
+                recordEstimate(messages)
+                return false
+            }
+            val choice = if (policy == OverflowPolicy.ASK) {
+                NativeChatOverflowChoices.ask(chat.id, estimate, contextTokens)
+            } else OverflowChoice.TRIM
+            if (choice == OverflowChoice.CANCEL) error(context.getString(R.string.native_chat_overflow_cancelled))
+            val changed = applyChoice(messages, choice, forceDrop = false)
+            if (!changed) recordEstimate(messages)
+            return changed
+        }
+
         /** Forced single retry after a context-overflow error. True when [messages] was replaced. */
         suspend fun onOverflow(messages: MutableList<OllamaService.ChatMessage>, error: Throwable): Boolean {
             if (overflowRetried || !NativeChatTurnDecoratorLogic.isContextOverflowMessage(error.message)) return false
             overflowRetried = true
-            val outcome = compactCore(
-                context, chat, params, baseUrl, modelLabel, contextTokens, maxOutputTokens,
-                messages, tools, lease, ids, true
-            ) ?: return false
-            adopt(messages, outcome)
+            lastAction = Action.NONE
+            // The server reports the exact prompt size: calibrate the estimator before choosing a cut.
+            ConversationTrimmer.promptTokensFromError(error.message)?.let { exact ->
+                val estimator = TokenEstimator.calibrated(baseUrl)
+                TokenEstimator.recordExact(baseUrl, estimator.estimateMessages(messages) + estimator.estimateTools(tools), exact)
+            }
+            val choice = when (policy) {
+                OverflowPolicy.COMPACT -> OverflowChoice.COMPACT
+                OverflowPolicy.TRIM -> OverflowChoice.TRIM
+                OverflowPolicy.ASK -> {
+                    val estimator = TokenEstimator.calibrated(baseUrl)
+                    val exact = ConversationTrimmer.promptTokensFromError(error.message)
+                        ?: (estimator.estimateMessages(messages) + estimator.estimateTools(tools))
+                    NativeChatOverflowChoices.ask(chat.id, exact, contextTokens)
+                }
+            }
+            if (choice == OverflowChoice.CANCEL) return false
+            return applyChoice(messages, choice, forceDrop = true, compactFallsBackToTrim = policy == OverflowPolicy.ASK)
+        }
+
+        private suspend fun applyChoice(
+            messages: MutableList<OllamaService.ChatMessage>,
+            choice: OverflowChoice,
+            forceDrop: Boolean,
+            compactFallsBackToTrim: Boolean = true
+        ): Boolean {
+            if (choice == OverflowChoice.COMPACT) {
+                val outcome = compactCore(
+                    context, chat, params, baseUrl, modelLabel, contextTokens, maxOutputTokens,
+                    messages, tools, lease, ids, true
+                )
+                if (outcome != null) {
+                    adopt(messages, outcome)
+                    lastAction = Action.COMPACTED
+                    return true
+                }
+                if (!compactFallsBackToTrim) return false
+            }
+            return trim(messages, forceDrop)
+        }
+
+        private fun trim(messages: MutableList<OllamaService.ChatMessage>, forceDrop: Boolean): Boolean {
+            val estimator = TokenEstimator.calibrated(baseUrl)
+            val toolTokens = estimator.estimateTools(tools)
+            val reserve = ConversationCompactor.outputReserve(contextTokens, maxOutputTokens)
+            val start = ConversationTrimmer.keptStart(messages, contextTokens, reserve, toolTokens, estimator, forceDrop)
+                ?: return false
+            val lead = messages.indexOfFirst { it.role != "system" }.let { if (it < 0) messages.size else it }
+            val before = estimator.estimateMessages(messages) + toolTokens
+            val kept = messages.subList(0, lead) + messages.subList(start, messages.size)
+            val keptIds = if (ids.size >= messages.size) {
+                ids.subList(0, lead) + ids.subList(start, messages.size)
+            } else emptyList()
+            messages.clear()
+            messages.addAll(kept)
+            ids = keptIds
+            val after = estimator.estimateMessages(messages) + toolTokens
+            pendingEstimate = after
+            NativeChatContextUsageStore.recordCompaction(context, chat.id, (before - after).coerceAtLeast(0), false)
+            NativeChatContextUsageStore.record(context, chat.id, after, contextTokens, false)
+            DebugLog.log("NativeChatCompaction: trimmed chat=${chat.id} before=$before after=$after")
+            lastAction = Action.TRIMMED
             return true
         }
 
@@ -264,15 +353,23 @@ object NativeChatCompactionHooks {
         )
         var current = history
         val messages = toChatMessages(chat, current).toMutableList()
-        if (turn.prepare(messages, entityIds(chat, current))) current = reapplyCompaction(context, chat, current)
+        val startSize = messages.size
+        if (turn.prepare(messages, entityIds(chat, current))) {
+            current = if (turn.lastAction == Turn.Action.TRIMMED) current.drop(startSize - messages.size)
+            else reapplyCompaction(context, chat, current)
+        }
         val usage = try {
             block(current)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             val retryMessages = toChatMessages(chat, current).toMutableList()
+            val retrySize = retryMessages.size
             if (!turn.onOverflow(retryMessages, error)) throw error
-            block(reapplyCompaction(context, chat, current))
+            block(
+                if (turn.lastAction == Turn.Action.TRIMMED) current.drop(retrySize - retryMessages.size)
+                else reapplyCompaction(context, chat, current)
+            )
         }
         turn.onCallUsage(usage.first, usage.second)
     }
@@ -338,9 +435,16 @@ object NativeChatCompactionHooks {
                 val ready = ManagedLlamaServerCoordinator(context, db).prepare(cardId)
                 val launch = requireNotNull(ready.profile)
                 server = server.copy(host = managedLlamaConnectHost(launch.host), port = launch.serverPort)
-                ready.contextTokens?.let { contextTokens = minOf(contextTokens, it) }
+                ready.contextTokens?.let { contextTokens = if (contextTokens > 0) minOf(contextTokens, it) else it }
             } else {
                 NativeChatLocalServerStarter(context).ensureReady(server)
+            }
+            // chat.contextSize 0 means "the server's own": never record a window of 0.
+            if (contextTokens <= 0) {
+                contextTokens = SubagentContextWindow.forCompactNow(
+                    NativeChatContextWindow.resolve(server, chat, null),
+                    inferNativeHarnessContextWindow(server.modelName)?.toInt()
+                )
             }
             @Suppress("UNCHECKED_CAST")
             val params = runCatching {

@@ -127,7 +127,8 @@ fun SdMasterScreen(navController: NavController, mode: SdMasterMode = SdMasterMo
     val hooks = SdMasterRunHooks(
         status = status,
         navController = navController,
-        onPickInputImage = { inputPicker.launch(arrayOf("image/*")) }
+        onPickInputImage = { inputPicker.launch(arrayOf("image/*")) },
+        installedModels = installedModels
     )
 
     val onStart: () -> Unit = {

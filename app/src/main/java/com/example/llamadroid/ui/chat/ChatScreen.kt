@@ -44,6 +44,7 @@ import com.example.llamadroid.ui.walkthrough.LocalWalkthroughTargets
 import com.example.llamadroid.ui.walkthrough.walkthroughTarget
 import androidx.lifecycle.LifecycleEventObserver
 import java.net.URI
+import com.example.llamadroid.service.LlamaServerAuth
 
 // This process-wide cache intentionally uses a WebView created from the application context,
 // so retaining it across navigation cannot retain an Activity.
@@ -58,6 +59,16 @@ object ChatWebViewHolder {
 
 internal fun llamaChatWebViewUrl(port: Int): String =
     "http://127.0.0.1:${port.coerceIn(1, 65535)}/"
+
+/**
+ * Stores the auto-generated llama-server key in the llama WebUI's own settings (localStorage
+ * `LlamaUi.config.apiKey`) and reloads once when it changed, so the page sends the Bearer header.
+ */
+internal fun llamaWebUiApiKeyScript(apiKey: String): String {
+    val key = apiKey.filter { it.isLetterOrDigit() }
+    return "(function(){try{var k='LlamaUi.config';var c=JSON.parse(localStorage.getItem(k)||'{}');" +
+        "if(c.apiKey!=='$key'){c.apiKey='$key';localStorage.setItem(k,JSON.stringify(c));location.reload();}}catch(e){}})();"
+}
 
 internal fun isAllowedChatWebViewUrl(candidate: String?, allowedOrigin: String): Boolean = runCatching {
     val candidateUri = URI(candidate ?: return false)
@@ -198,6 +209,9 @@ fun ChatScreen(
                     !isAllowedChatWebViewUrl(url, currentChatUrl)
                 ) return
                 view?.injectKeyboardViewportFix()
+                runCatching { URI(currentChatUrl).port }.getOrNull()
+                    ?.let { LlamaServerAuth.keyForPort(it) }
+                    ?.let { view?.evaluateJavascript(llamaWebUiApiKeyScript(it), null) }
                 isLoading = false
                 ChatWebViewHolder.isLoaded = true
                 ChatWebViewHolder.loadedUrl = url

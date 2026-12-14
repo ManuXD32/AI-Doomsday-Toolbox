@@ -51,6 +51,27 @@ class LlamaServerRegistryTest {
         assertEquals(UnifiedServerKind.REMOTE, r.kind); assertEquals(UnifiedServerStatus.UNKNOWN, r.status)
     }
 
+    @Test fun `lanVisible follows the saved profile host`() {
+        val card = LlamaServerCardEntity(id = 1, name = "A", savedCommandId = 10, port = 50000)
+        val lan = mergeUnifiedServers(listOf(card), emptyList(), mapOf(10L to profile.copy(host = "0.0.0.0")), emptyMap(),
+            ServerState.Stopped, emptyMap()).single()
+        val local = mergeUnifiedServers(listOf(card), emptyList(), mapOf(10L to profile.copy(host = "127.0.0.1")), emptyMap(),
+            ServerState.Stopped, emptyMap()).single()
+        assertEquals(true, lan.lanVisible); assertEquals("127.0.0.1", lan.host)
+        assertEquals(false, local.lanVisible)
+    }
+
+    @Test fun `engineSelection follows the saved profile engine`() {
+        val card = LlamaServerCardEntity(id = 1, name = "A", savedCommandId = 10, port = 50000)
+        val npu = mergeUnifiedServers(listOf(card), emptyList(),
+            mapOf(10L to profile.copy(nativeBinarySelection = "llm_snapdragon_hexagon")), emptyMap(),
+            ServerState.Stopped, emptyMap()).single()
+        val unset = mergeUnifiedServers(listOf(card), emptyList(), mapOf(10L to profile), emptyMap(),
+            ServerState.Stopped, emptyMap()).single()
+        assertEquals("llm_snapdragon_hexagon", npu.engineSelection)
+        assertNull(unset.engineSelection)
+    }
+
     @Test fun `missing preset or model surfaces as error unless running`() {
         val card = LlamaServerCardEntity(id = 1, name = "A", savedCommandId = 10, port = 50000)
         val missingPreset = mergeUnifiedServers(listOf(card), emptyList(), mapOf(10L to null), emptyMap(),

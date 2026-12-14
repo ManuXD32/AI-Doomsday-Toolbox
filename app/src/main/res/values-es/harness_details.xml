@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_details_title">Detalles</string>
+    <string name="harness_details_model_permission">Modelo y permisos</string>
+    <string name="harness_details_activity">Actividad</string>
+    <string name="harness_details_session_tools">Herramientas del chat</string>
+    <string name="harness_details_model">Modelo</string>
+    <string name="harness_details_not_selected">Sin seleccionar</string>
+    <string name="harness_details_preset">Preajuste</string>
+    <string name="harness_details_preset_locked">El preajuste no se puede cambiar cuando el chat ya empezó. Empieza un chat nuevo para cambiarlo.</string>
+    <string name="harness_details_plan_mode">Modo plan</string>
+    <string name="harness_details_plan_mode_description">Investiga y propone un plan antes de editar nada.</string>
+    <string name="harness_details_start_plan">Iniciar plan</string>
+    <plurals name="harness_details_pending_plans">
+        <item quantity="one">%1$d plan pendiente de revisión</item>
+        <item quantity="many">%1$d planes pendientes de revisión</item>
+        <item quantity="other">%1$d planes pendientes de revisión</item>
+    </plurals>
+    <string name="harness_details_tool_plan">Plan</string>
+    <string name="harness_details_tool_changes">Cambios</string>
+    <string name="harness_details_tool_requests">Solicitudes</string>
+    <string name="harness_details_tool_commands">Comandos</string>
+    <string name="harness_details_tool_log">Registro de herramientas</string>
+    <string name="harness_details_tool_export">Exportar registro del chat</string>
+</resources>

@@ -63,7 +63,8 @@ object TamaTransferHolder {
             dao = database.tamaDao(),
             farmEngine = FarmEngine(farmRepository),
             farmRepository = farmRepository,
-            settingsRepo = SettingsRepository(appContext)
+            settingsRepo = SettingsRepository(appContext),
+            runTicks = false // recovery/export do not need the decay tick; the UI engine ticks
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.example.llamadroid.util.startupExceptionHandler("TAMA_TRANSFER"))
         val coordinator = PetTransferCoordinator(

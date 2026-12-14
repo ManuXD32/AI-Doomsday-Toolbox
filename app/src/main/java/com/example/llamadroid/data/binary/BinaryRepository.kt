@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.example.llamadroid.BuildConfig
 import com.example.llamadroid.data.SettingsRepository
+import com.example.llamadroid.service.HexagonBenchmarkStore
 import com.example.llamadroid.util.CpuFeatures
 import com.example.llamadroid.util.CustomBinaryFamily
 import com.example.llamadroid.util.CustomBinaryPackageManager
@@ -25,7 +26,8 @@ enum class RequestedLlamaBinary(val preferenceValue: String) {
     CPU_ARMV9(SettingsRepository.NATIVE_BINARY_CPU_ARMV9),
     CPU_I8MM(SettingsRepository.NATIVE_BINARY_CPU_I8MM),
     OPENCL(SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL),
-    VULKAN(SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_VULKAN);
+    VULKAN(SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_VULKAN),
+    HEXAGON(SettingsRepository.NATIVE_BINARY_LLM_HEXAGON);
 
     companion object {
         fun fromPreference(value: String?): RequestedLlamaBinary =
@@ -35,6 +37,7 @@ enum class RequestedLlamaBinary(val preferenceValue: String) {
                 SettingsRepository.NATIVE_BINARY_CPU_ARMV9 -> CPU_ARMV9
                 SettingsRepository.NATIVE_BINARY_CPU_I8MM -> CPU_I8MM
                 SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL -> OPENCL
+                SettingsRepository.NATIVE_BINARY_LLM_HEXAGON -> HEXAGON
                 else -> AUTO
             }
     }
@@ -46,7 +49,8 @@ enum class EffectiveLlamaBinary(val tier: String?) {
     CPU_ARMV9("armv9"),
     CPU_I8MM("i8mm"),
     OPENCL(null),
-    VULKAN(null)
+    VULKAN(null),
+    HEXAGON(null)
 }
 
 data class NativeCpuCapabilities(
@@ -75,7 +79,14 @@ data class InstalledNativeModules(
     val armv9: BinaryAvailability,
     val i8mm: BinaryAvailability,
     val opencl: BinaryAvailability,
-    val vulkan: BinaryAvailability
+    val vulkan: BinaryAvailability,
+    val hexagon: BinaryAvailability = BinaryAvailability(
+        installed = false,
+        hardwareCompatible = false,
+        complete = false,
+        abiCompatible = false,
+        unavailableReason = "Hexagon binary is unavailable"
+    )
 )
 
 data class BinaryResolution(
@@ -94,7 +105,8 @@ enum class RequestedKvBackend {
 enum class EffectiveKvBackend {
     CPU,
     OPENCL,
-    VULKAN
+    VULKAN,
+    HEXAGON
 }
 
 /**
@@ -191,9 +203,14 @@ class BinaryRepository(private val context: Context) {
             return EffectiveLlamaBinary.CPU_BASELINE
         }
 
+        /**
+         * [preferHexagonInAuto] must come from the accelerator benchmark store
+         * (`HexagonBenchmarkStore.autoPrefersHexagon`); AUTO never selects Hexagon otherwise.
+         */
         fun resolveLlamaBinary(
             requested: RequestedLlamaBinary,
-            installed: InstalledNativeModules
+            installed: InstalledNativeModules,
+            preferHexagonInAuto: Boolean = false
         ): BinaryResolution {
             val automatic = resolveAutomaticCpuBinary(installed)
             fun fallback(reason: String?) = BinaryResolution(
@@ -204,7 +221,9 @@ class BinaryRepository(private val context: Context) {
             )
 
             return when (requested) {
-                RequestedLlamaBinary.AUTO -> BinaryResolution(
+                RequestedLlamaBinary.AUTO -> if (preferHexagonInAuto && installed.hexagon.usable) {
+                    BinaryResolution(requested, EffectiveLlamaBinary.HEXAGON, false, null)
+                } else BinaryResolution(
                     requested = requested,
                     effective = automatic,
                     fallbackUsed = automatic != EffectiveLlamaBinary.CPU_I8MM &&
@@ -232,6 +251,9 @@ class BinaryRepository(private val context: Context) {
                 RequestedLlamaBinary.VULKAN ->
                     if (installed.vulkan.usable) BinaryResolution(requested, EffectiveLlamaBinary.VULKAN, false, null)
                     else fallback(installed.vulkan.unavailableReason ?: "Vulkan binary is unavailable")
+                RequestedLlamaBinary.HEXAGON ->
+                    if (installed.hexagon.usable) BinaryResolution(requested, EffectiveLlamaBinary.HEXAGON, false, null)
+                    else fallback(installed.hexagon.unavailableReason ?: "Hexagon binary is unavailable")
             }
         }
 
@@ -242,6 +264,7 @@ class BinaryRepository(private val context: Context) {
             val accelerator = when (binary) {
                 EffectiveLlamaBinary.VULKAN -> EffectiveKvBackend.VULKAN
                 EffectiveLlamaBinary.OPENCL -> EffectiveKvBackend.OPENCL
+                EffectiveLlamaBinary.HEXAGON -> EffectiveKvBackend.HEXAGON
                 else -> null
             }
             return when (requested) {
@@ -262,7 +285,8 @@ class BinaryRepository(private val context: Context) {
             when (backend) {
                 EffectiveKvBackend.CPU -> SettingsRepository.LLAMA_KV_OFFLOAD_CPU
                 EffectiveKvBackend.OPENCL,
-                EffectiveKvBackend.VULKAN -> SettingsRepository.LLAMA_KV_OFFLOAD_ACCELERATOR
+                EffectiveKvBackend.VULKAN,
+                EffectiveKvBackend.HEXAGON -> SettingsRepository.LLAMA_KV_OFFLOAD_ACCELERATOR
             }
 
         internal fun acceleratorLibNames(
@@ -272,15 +296,18 @@ class BinaryRepository(private val context: Context) {
             return when (name) {
                 "llama_server" -> when (SettingsRepository.normalizeLlmNativeBinarySelection(nativeBinarySelection)) {
                     SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL -> listOf("libllama_server_snapdragon_opencl.so")
+                    SettingsRepository.NATIVE_BINARY_LLM_HEXAGON -> listOf("libllama_server_snapdragon_hexagon.so")
                     else -> emptyList()
                 }
                 "llama-bench" -> when (SettingsRepository.normalizeLlmNativeBinarySelection(nativeBinarySelection)) {
                     SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL -> listOf("libllama-bench_snapdragon_opencl.so")
+                    SettingsRepository.NATIVE_BINARY_LLM_HEXAGON -> listOf("libllama-bench_snapdragon_hexagon.so")
                     else -> emptyList()
                 }
                 "sd" -> when (SettingsRepository.normalizeStableDiffusionNativeBinarySelection(nativeBinarySelection)) {
                     SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_VULKAN -> listOf("libsd_snapdragon_vulkan.so")
                     SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_OPENCL -> listOf("libsd_snapdragon_opencl.so")
+                    SettingsRepository.NATIVE_BINARY_SD_HEXAGON -> listOf("libsd_snapdragon_hexagon.so")
                     else -> emptyList()
                 }
                 else -> emptyList()
@@ -376,7 +403,9 @@ class BinaryRepository(private val context: Context) {
         listOf(
             "com.example.llamadroid.feature.llm.snapdragon.opencl",
             "com.example.llamadroid.feature.media.snapdragon.vulkan",
-            "com.example.llamadroid.feature.media.snapdragon.opencl"
+            "com.example.llamadroid.feature.media.snapdragon.opencl",
+            "com.example.llamadroid.feature.llm.snapdragon.hexagon",
+            "com.example.llamadroid.feature.media.snapdragon.hexagon"
         ).forEach { pkgName ->
             runCatching {
                 val featureContext = context.createPackageContext(pkgName, 0)
@@ -387,7 +416,9 @@ class BinaryRepository(private val context: Context) {
         listOf(
             "feature_llm_snapdragon_opencl",
             "feature_media_snapdragon_vulkan",
-            "feature_media_snapdragon_opencl"
+            "feature_media_snapdragon_opencl",
+            "feature_llm_snapdragon_hexagon",
+            "feature_media_snapdragon_hexagon"
         ).forEach { splitName ->
             val splitDir = File(context.filesDir.parent, "split_$splitName")
             if (splitDir.exists()) {
@@ -570,8 +601,33 @@ class BinaryRepository(private val context: Context) {
                 complete = false,
                 abiCompatible = CpuFeatures.getArch().lowercase(Locale.US).contains("arm64"),
                 unavailableReason = "Vulkan is not an LLM binary"
-            )
+            ),
+            hexagon = hexagonLlamaAvailability()
         )
+
+    private fun hexagonLlamaAvailability(): BinaryAvailability {
+        val found = findAcceleratorBinaries(listOf("libllama_server_snapdragon_hexagon.so")).isNotEmpty()
+        val arch = DeviceAcceleration.hexagonHtpArch()
+        return BinaryAvailability(
+            installed = found || DynamicFeatureManager.isModuleInstalled(context, DynamicFeatureManager.MODULE_LLM_SNAPDRAGON_HEXAGON),
+            hardwareCompatible = DeviceAcceleration.isSnapdragonCompatible() && arch != null,
+            complete = found,
+            abiCompatible = CpuFeatures.getArch().lowercase(Locale.US).contains("arm64"),
+            unavailableReason = if (arch == null) "Hexagon NPU architecture is not supported on this SoC" else null
+        )
+    }
+
+    /**
+     * Hexagon llama-server for a model when the user left the binary on AUTO and the
+     * benchmark store recorded Hexagon as clearly faster; null otherwise.
+     */
+    fun hexagonLlamaBinaryForAuto(selection: String?, modelKey: String?): File? {
+        if (modelKey.isNullOrBlank()) return null
+        if (RequestedLlamaBinary.fromPreference(selection) != RequestedLlamaBinary.AUTO) return null
+        if (!HexagonBenchmarkStore.autoPrefersHexagon(modelKey)) return null
+        if (!hexagonLlamaAvailability().usable) return null
+        return findAcceleratorBinaries(listOf("libllama_server_snapdragon_hexagon.so")).firstOrNull()
+    }
 
     fun llamaCpuTierAvailability(tier: String): BinaryAvailability =
         binaryAvailabilityForTier("llama_server", tier)
@@ -644,18 +700,6 @@ class BinaryRepository(private val context: Context) {
     private fun canUseDeployedBinExecutables(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
-    /**
-     * Get path to a tiered binary, with fallback to lower tiers.
-     * 
-     * @param name Binary name without "lib" prefix (e.g., "ffmpeg", "llama-bench")
-     * @return File path to the binary, or null if not found
-     */
-    /**
-     * Get path to a tiered binary, with fallback to lower tiers.
-     * 
-     * @param name Binary name without "lib" prefix (e.g., "ffmpeg", "llama-bench")
-     * @return File path to the binary, or null if not found
-     */
     /**
      * Get path to a tiered binary, with fallback to lower tiers.
      * 
@@ -852,6 +896,8 @@ class BinaryRepository(private val context: Context) {
                 add("com.example.llamadroid.feature.llm.snapdragon.opencl")
                 add("com.example.llamadroid.feature.media.snapdragon.vulkan")
                 add("com.example.llamadroid.feature.media.snapdragon.opencl")
+                add("com.example.llamadroid.feature.llm.snapdragon.hexagon")
+                add("com.example.llamadroid.feature.media.snapdragon.hexagon")
             }
             featureSearchTiers.forEach { tier ->
                 add("com.example.llamadroid.feature.llm.$tier")
@@ -904,6 +950,8 @@ class BinaryRepository(private val context: Context) {
                     add("feature_llm_snapdragon_opencl")
                     add("feature_media_snapdragon_vulkan")
                     add("feature_media_snapdragon_opencl")
+                    add("feature_llm_snapdragon_hexagon")
+                    add("feature_media_snapdragon_hexagon")
                 }
                 featureSearchTiers.forEach { tier ->
                     add("feature_llm_$tier")
@@ -1088,6 +1136,14 @@ class BinaryRepository(private val context: Context) {
     fun getSdBinary(): File? = getTieredBinary("sd")
 
     fun getCpuSdBinary(): File? = getCpuTieredBinary("sd")
+
+    /** M3: non-null when an sd accelerator is selected but [resolved] is a CPU tier (see SdEngineFallback.kt). */
+    fun sdCpuFallbackReason(resolved: File?): com.example.llamadroid.service.SdCpuFallbackReason? =
+        com.example.llamadroid.service.sdCpuFallbackReason(
+            selection = settingsRepository.stableDiffusionNativeBinarySelection.value,
+            snapdragonCompatible = DeviceAcceleration.isSnapdragonCompatible(),
+            resolvedIsAccelerator = resolved != null && DeviceAcceleration.isAcceleratorBinary(resolved)
+        )
     
     /**
      * Get llama-bench binary (tiered) for benchmarking.

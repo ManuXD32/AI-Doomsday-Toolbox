@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_controls_decoder_tae_warning">Más rápido, pero los primeros fotogramas pueden verse con ruido en Wan/LingBot.</string>
+</resources>

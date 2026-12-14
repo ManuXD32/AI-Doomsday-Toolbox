@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_agent_diagnostics_hint">Speculative-decoding run metrics are read-only diagnostics.</string>
+    <string name="chat_agent_diagnostics_open">Server diagnostics</string>
+    <string name="chat_agent_diagnostics_title">Server diagnostics</string>
+    <string name="chat_agent_diagnostics_bounded">Most recent runs shown: %1$d.</string>
+</resources>

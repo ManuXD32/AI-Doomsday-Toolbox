@@ -24,7 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
-class TamaDeepDreamService : Service() {
+class TamaDeepDreamService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var processingJob: Job? = null
     private var notificationTaskId: Int? = null

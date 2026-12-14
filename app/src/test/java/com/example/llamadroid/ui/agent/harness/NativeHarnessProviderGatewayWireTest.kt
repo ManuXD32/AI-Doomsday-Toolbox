@@ -5,118 +5,89 @@ import com.example.llamadroid.harness.client.OkHttpHarnessClient
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
-import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Exercises the real OkHttp client against the authenticated ADT route wire. */
+/**
+ * Drives the real OkHttp client with frames captured from a real dsh 0.2.2 host
+ * (`harness/dsh022/provider-settings-frames.json`, schemas stripped): describe, settings/mutate
+ * success and `settings/conflict`, and credentials set/unset.
+ */
 class NativeHarnessProviderGatewayWireTest {
+    private val frames: JsonObject by lazy {
+        val stream = checkNotNull(javaClass.classLoader?.getResourceAsStream("harness/dsh022/provider-settings-frames.json"))
+        Json.parseToJsonElement(stream.bufferedReader().readText()).jsonObject
+    }
+
+    private val request = NativeHarnessCustomProviderRequest(
+        route = "w1route",
+        api = "openai-completions",
+        baseUrl = "http://127.0.0.1:8080/v1",
+        apiKey = "private-key",
+        models = emptyList(),
+    )
+
     @Test
-    fun customProviderRoutesUseTheOfficialRpcEnvelope() = runBlocking {
-        val requests = mutableListOf<JsonObject>()
-        val server = routeServer(requests)
+    fun createUsesOnlyOfficialServicesAndParsesRealSuccessFrames() = runBlocking {
+        val server = FrameServer(mapOf(
+            "settings/describe" to frames.getValue("describe"),
+            "settings/mutate" to frames.getValue("mutateOk"),
+            "credentials/set" to frames.getValue("credSet"),
+        ))
         server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
         val client = OkHttpHarnessClient()
         try {
-            client.adoptAuthenticatedEndpoint(
-                "http://127.0.0.1:${server.listeningPort}",
-                "session=fixture",
-            )
-            val request = NativeHarnessCustomProviderRequest(
-                route = "qa-route",
-                api = "openai-completions",
-                baseUrl = "http://127.0.0.1:8080/v1",
-                apiKey = "private-key",
-                models = emptyList(),
-            )
-            assertTrue(NativeHarnessProviderGateway.create(client, request, 7) is HarnessRpcResult.Success)
+            client.adoptAuthenticatedEndpoint("http://127.0.0.1:${server.listeningPort}", "session=fixture")
+            val result = NativeHarnessProviderGateway.create(client, request)
 
-            val binding = NativeHarnessProviderBinding(
-                providerId = "qa-route",
-                displayName = "QA route",
-                settingsNamespace = NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
-                settingsPath = listOf("providers", "qa-route"),
-                revision = 7,
-                value = buildJsonObject {},
-                apiKeyReference = "QA_ROUTE_API_KEY",
-                writable = true,
+            assertTrue(result.toString(), result is HarnessRpcResult.Success)
+            assertEquals(
+                listOf("/api/settings/describe", "/api/settings/mutate", "/api/credentials/set"),
+                server.paths,
             )
-            assertTrue(
-                NativeHarnessProviderGateway.updateCredential(
-                    client,
-                    binding,
-                    "QA_ROUTE_API_KEY",
-                    "private-key",
-                ) is HarnessRpcResult.Success
-            )
-            assertTrue(NativeHarnessProviderGateway.delete(client, binding) is HarnessRpcResult.Success)
+            assertEquals(List(3) { "session=fixture" }, server.cookies)
+            val mutate = server.bodies[1]["payload"]!!.jsonObject["args"]!!.jsonObject
+            assertEquals("llm-pi-ai", mutate["ns"]?.jsonPrimitive?.content)
+            assertEquals(0, mutate["expectedRevision"]?.jsonPrimitive?.int)
+            assertFalse(mutate.toString().contains("private-key"))
+            val credential = server.bodies[2]["payload"]!!.jsonObject["args"]!!.jsonObject
+            assertEquals("W1ROUTE_API_KEY", credential["ref"]?.jsonPrimitive?.content)
+        } finally {
+            client.close()
+            server.stop()
+        }
+    }
 
-            assertTrue(
-                NativeHarnessCapabilities.discoverModels(
-                    client,
-                    NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
-                    buildJsonObject {
-                        put("provider", "qa-route")
-                        put("api", "openai-completions")
-                    },
-                ) is HarnessRpcResult.Success
-            )
+    @Test
+    fun realConflictFrameIsRetriedOnceAndKeepsItsCode() = runBlocking {
+        val server = FrameServer(mapOf(
+            "settings/describe" to frames.getValue("describe"),
+            "settings/mutate" to frames.getValue("mutateConflict"),
+        ))
+        server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+        val client = OkHttpHarnessClient()
+        try {
+            client.adoptAuthenticatedEndpoint("http://127.0.0.1:${server.listeningPort}", "session=fixture")
+            val result = NativeHarnessProviderGateway.create(client, request.copy(apiKey = "")) as HarnessRpcResult.Failure
 
+            assertEquals("settings/conflict", result.error.code)
+            assertEquals("Provider settings operation failed", result.error.message)
             assertEquals(
                 listOf(
-                    "/api/adt/providerCreate",
-                    "/api/adt/providerUpdate",
-                    "/api/adt/providerDelete",
-                    "/api/adt/providerDiscovery",
+                    "/api/settings/describe", "/api/settings/mutate",
+                    "/api/settings/describe", "/api/settings/mutate",
                 ),
                 server.paths,
             )
-            assertEquals(List(4) { "session=fixture" }, server.cookies)
-            requests.forEachIndexed { index, requestBody ->
-                assertEquals("client-request", requestBody["type"]?.jsonPrimitive?.content)
-                assertFalse(requestBody["rpcId"]?.jsonPrimitive?.content.isNullOrBlank())
-                assertEquals(
-                    server.paths[index].removePrefix("/api/"),
-                    requestBody["method"]?.jsonPrimitive?.content,
-                )
-                assertEquals(
-                    "session=fixture",
-                    server.cookies[index],
-                )
-                assertTrue(requestBody["payload"]?.jsonObject?.containsKey("args") == true)
-            }
-            val createArgs = requests[0]["payload"]!!.jsonObject["args"]!!.jsonObject
-            assertEquals("qa-route", createArgs["route"]?.jsonPrimitive?.content)
-            assertEquals(7, createArgs["expectedRevision"]?.jsonPrimitive?.int)
-            assertEquals("private-key", createArgs["apiKey"]?.jsonPrimitive?.content)
-            assertFalse(createArgs["profile"].toString().contains("private-key"))
-
-            val updateArgs = requests[1]["payload"]!!.jsonObject["args"]!!.jsonObject
-            assertEquals("llm-pi-ai", updateArgs["ns"]?.jsonPrimitive?.content)
-            assertEquals(7, updateArgs["expectedRevision"]?.jsonPrimitive?.int)
-            assertEquals(
-                "QA_ROUTE_API_KEY",
-                updateArgs["credential"]?.jsonObject?.get("ref")?.jsonPrimitive?.content,
-            )
-            assertEquals("set", updateArgs["ops"]?.jsonArray?.single()?.jsonObject?.get("op")?.jsonPrimitive?.content)
-
-            val deleteArgs = requests[2]["payload"]!!.jsonObject["args"]!!.jsonObject
-            assertEquals("llm-pi-ai", deleteArgs["target"]?.jsonObject?.get("settingsNs")?.jsonPrimitive?.content)
-            assertEquals(7, deleteArgs["expectedRevision"]?.jsonPrimitive?.int)
-
-            val discoveryArgs = requests[3]["payload"]!!.jsonObject["args"]!!.jsonObject
-            assertEquals("llm-pi-ai", discoveryArgs["settingsNs"]?.jsonPrimitive?.content)
-            assertEquals("qa-route", discoveryArgs["request"]?.jsonObject?.get("provider")?.jsonPrimitive?.content)
         } finally {
             client.close()
             server.stop()
@@ -124,55 +95,42 @@ class NativeHarnessProviderGatewayWireTest {
     }
 
     @Test
-    fun routeFailureKeepsCodeButRedactsBackendMessage() = runBlocking {
-        val server = routeServer(
-            requests = mutableListOf(),
-            failure = true,
-        )
+    fun takenRouteIsDetectedFromTheRealDescribeShape() = runBlocking {
+        val server = FrameServer(mapOf("settings/describe" to frames.getValue("mutateOk")
+            .let { ok -> describeFrom(ok) }))
         server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
         val client = OkHttpHarnessClient()
         try {
-            client.adoptAuthenticatedEndpoint(
-                "http://127.0.0.1:${server.listeningPort}",
-                "session=fixture",
-            )
-            val binding = NativeHarnessProviderBinding(
-                providerId = "qa-route",
-                displayName = "QA route",
-                settingsNamespace = NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
-                settingsPath = listOf("providers", "qa-route"),
-                revision = 7,
-                value = buildJsonObject {},
-                apiKeyReference = null,
-                writable = true,
-            )
-            val result = NativeHarnessProviderGateway.updateCredential(
-                client,
-                binding,
-                "QA_ROUTE_API_KEY",
-                "private-key",
-            ) as HarnessRpcResult.Failure
-            assertEquals("settings/conflict", result.error.code)
-            assertEquals("Provider settings operation failed", result.error.message)
-            assertFalse(result.error.message.contains("private-backend"))
-            assertFalse(result.error.details.toString().contains("private-backend"))
+            client.adoptAuthenticatedEndpoint("http://127.0.0.1:${server.listeningPort}", "session=fixture")
+            val result = NativeHarnessProviderGateway.create(client, request) as HarnessRpcResult.Failure
+            assertEquals("CUSTOM_PROVIDER_ROUTE_TAKEN", result.error.code)
+            assertEquals(listOf("/api/settings/describe"), server.paths)
         } finally {
             client.close()
             server.stop()
         }
     }
 
-    private fun routeServer(
-        requests: MutableList<JsonObject>,
-        failure: Boolean = false,
-    ): RecordingServer = RecordingServer(requests, failure)
+    /** Wraps a captured mutate view (which contains `providers.w1route`) as a describe reply. */
+    private fun describeFrom(mutateFrame: JsonElement): JsonElement {
+        val view = mutateFrame.jsonObject["result"]!!.jsonObject["value"]!!.jsonObject
+        return buildJsonObject {
+            put("type", "server-response")
+            put("rpcId", "x")
+            put("result", buildJsonObject {
+                put("ok", true)
+                put("value", buildJsonObject {
+                    put("writable", true)
+                    put("namespaces", kotlinx.serialization.json.JsonArray(listOf(view)))
+                })
+            })
+        }
+    }
 
-    private class RecordingServer(
-        private val requests: MutableList<JsonObject>,
-        private val failure: Boolean,
-    ) : NanoHTTPD("127.0.0.1", 0) {
+    private class FrameServer(private val replies: Map<String, JsonElement>) : NanoHTTPD("127.0.0.1", 0) {
         val paths = mutableListOf<String>()
         val cookies = mutableListOf<String?>()
+        val bodies = mutableListOf<JsonObject>()
 
         override fun serve(session: IHTTPSession): Response {
             require(session.method == Method.POST)
@@ -182,37 +140,12 @@ class NativeHarnessProviderGatewayWireTest {
             session.parseBody(body)
             val request = Json.parseToJsonElement(requireNotNull(body["postData"])).jsonObject
             require(request["type"]?.jsonPrimitive?.content == "client-request")
-            require(!request["rpcId"]?.jsonPrimitive?.content.isNullOrBlank())
-            require(request["method"]?.jsonPrimitive?.content?.startsWith("adt/") == true)
-            require(request["payload"]?.jsonObject?.get("args")?.jsonObject != null)
-            requests += request
-            val response = buildJsonObject {
-                put("type", "server-response")
-                put("rpcId", request["rpcId"] ?: error("missing rpcId"))
-                putJsonObject("result") {
-                    if (failure) {
-                        put("ok", false)
-                        putJsonObject("error") {
-                            put("code", "settings/conflict")
-                            put("message", "private-backend-token=secret")
-                            putJsonObject("details") {}
-                        }
-                    } else {
-                        put("ok", true)
-                        putJsonObject("value") {
-                            when (request["method"]?.jsonPrimitive?.content) {
-                                "adt/providerDelete" -> put("deleted", true)
-                                "adt/providerDiscovery" -> {
-                                    put("status", "empty")
-                                    putJsonArray("models") {}
-                                }
-                                else -> put("saved", true)
-                            }
-                        }
-                    }
-                }
+            bodies += request
+            val frame = replies.getValue(session.uri.removePrefix("/api/")).jsonObject
+            val echoed = buildJsonObject {
+                frame.forEach { (key, value) -> if (key == "rpcId") put(key, request["rpcId"]!!) else put(key, value) }
             }
-            return newFixedLengthResponse(Response.Status.OK, "application/json", response.toString())
+            return newFixedLengthResponse(Response.Status.OK, "application/json", echoed.toString())
         }
     }
 }

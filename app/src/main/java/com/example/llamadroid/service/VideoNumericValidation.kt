@@ -1,6 +1,7 @@
 package com.example.llamadroid.service
 
 import com.example.llamadroid.sd.SdVideoInputException
+import com.example.llamadroid.sd.dgl.parseSdSkipLayers
 
 /** Shared local/distributed boundary: never pass non-finite numbers to the native runtime. */
 internal fun validateVideoNumericInputs(config: VideoGenerationConfig) {
@@ -33,6 +34,11 @@ internal fun validateVideoNumericInputs(config: VideoGenerationConfig) {
         "--high-noise-eta" to config.highNoiseEta, "--moe-boundary" to config.moeBoundary,
         "--vace-strength" to config.vaceStrength, "--ip-adapter-strength" to config.ipAdapterStrength
     ).forEach { (flag, value) -> finite(flag, value) }
+    // Skip-layer lists become DGL integer lists; reject malformed text before building a script.
+    listOf("--skip-layers" to config.skipLayers, "--high-noise-skip-layers" to config.highNoiseSkipLayers)
+        .forEach { (flag, value) ->
+            if (value.isNotBlank() && runCatching { parseSdSkipLayers(value) }.isFailure) invalid(flag)
+        }
     if (config.vaeTiling) finite("--vae-tile-overlap", config.vaeTileOverlap)
     if (config.hires.enabled) {
         // The pinned CLI accepts zero for automatic hires dimensions/steps.

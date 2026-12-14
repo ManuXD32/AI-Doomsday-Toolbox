@@ -103,7 +103,6 @@ object ExternalRouteResolver {
         Screen.LlamaScheduler.route,
         "model_share",
         "settings_general",
-        "settings_llm",
         "settings_imagegen",
         "settings_whisper",
         "settings_upscaler",

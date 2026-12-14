@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_advisor_title">Modelo grande de mezcla de expertos</string>
+    <string name="llm_advisor_verdict">Los expertos de este modelo no caben en la RAM libre; cada token los lee del almacenamiento. Espera una generación muy lenta.</string>
+    <string name="llm_advisor_numbers">Expertos: %1$s GB. RAM libre: %2$s GB.</string>
+    <string name="llm_advisor_per_token">Lectura estimada por token: %1$s GB (expertos x usados / total).</string>
+    <string name="llm_advisor_recommend">Recomendado: expertos en la CPU (cpu-moe), reempaquetado de pesos desactivado, caché KV q8_0 o f16 en la NPU, paralelo 1 y contexto pequeño. Deja el acceso al archivo del modelo en Normal.</string>
+    <string name="llm_advisor_apply">Aplicar lo recomendado</string>
+</resources>

@@ -134,7 +134,59 @@ class NativeHarnessControllerWireTest {
     }
 
     @Test
-    fun customProviderCreationUsesAuthenticatedAtomicProviderRoute() = runBlocking {
+    fun pauseAndResumeKeepTheTranscriptAndReopenTheFollowStream(): Unit = runBlocking {
+        val client = RecordingHarnessClient()
+        val controller = controller(client)
+        try {
+            client.followReady.await()
+            client.followFrames.emit(buildJsonObject {
+                put("type", "snapshot")
+                put("cursor", 5)
+                putJsonArray("records") {
+                    add(controllerEvent(5, "user/message") {
+                        putJsonArray("content") { add(buildJsonObject { put("type", "text"); put("text", "kept-line") }) }
+                    })
+                }
+            })
+            waitUntil { controller.state.value.transcript.isNotEmpty() }
+            val before = controller.state.value.transcript
+            val followsBefore = client.followCalls
+
+            controller.pauseStreams()
+            assertEquals(before, controller.state.value.transcript)
+            assertEquals(followsBefore, client.followCalls)
+
+            controller.resumeStreams()
+            waitUntil { client.followCalls > followsBefore }
+            // The transcript stays visible while the new follow snapshot is on its way.
+            assertEquals(before, controller.state.value.transcript)
+            assertEquals("session-1", controller.state.value.selectedSessionId)
+            // Idempotent: a second resume without a pause opens nothing.
+            val followsAfter = client.followCalls
+            controller.resumeStreams()
+            assertEquals(followsAfter, client.followCalls)
+        } finally {
+            controller.close()
+        }
+    }
+
+    private fun pathOf(call: RecordingHarnessClient.Call) =
+        call.args["ops"]?.jsonArray?.single()?.jsonObject?.get("path")?.jsonArray?.map { it.toString().trim('"') }
+
+    private fun customBinding(apiKeyReference: String?) = NativeHarnessProviderBinding(
+        providerId = "qa-route",
+        displayName = "QA route",
+        settingsNamespace = NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
+        settingsPath = listOf("providers", "qa-route"),
+        revision = 7,
+        value = null,
+        apiKeyReference = apiKeyReference,
+        credentialReferenceDerived = apiKeyReference == null,
+        writable = true,
+    )
+
+    @Test
+    fun customProviderCreationWritesProfileThenStoresKeyThroughOfficialServices() = runBlocking {
         val client = RecordingHarnessClient().also { it.customProviderSettings = true }
         val controller = controller(client)
         try {
@@ -152,22 +204,23 @@ class NativeHarnessControllerWireTest {
                     )
                 )
             )
-            waitUntil { client.routeCalls.any { it.path == "/api/adt/providerCreate" } }
-            val request = client.routeCalls.single { it.path == "/api/adt/providerCreate" }
-                .body?.get("args")?.jsonObject ?: error("provider create args missing")
-            assertEquals("qa-route", request["route"]?.toString()?.trim('"'))
-            assertEquals("3", request["expectedRevision"]?.toString())
-            assertEquals("qa-secret", request["apiKey"]?.toString()?.trim('"'))
-            val profile = request["profile"]?.jsonObject ?: error("profile missing")
+            waitUntil { client.calls.any { it.namespace == "credentials" && it.method == "set" } }
+            assertTrue(client.calls.none { it.namespace == "adt" })
+            val mutate = client.calls.single { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" }
+            assertEquals("llm-pi-ai", mutate.args["ns"]?.toString()?.trim('"'))
+            assertEquals("3", mutate.args["expectedRevision"]?.toString())
+            assertEquals(listOf("providers", "qa-route"), pathOf(mutate))
+            val profile = mutate.args["ops"]?.jsonArray?.single()?.jsonObject?.get("value")?.jsonObject
+                ?: error("profile missing")
             assertEquals("openai-completions", profile["api"]?.toString()?.trim('"'))
+            assertEquals("QA_ROUTE_API_KEY", profile["apiKeyEnv"]?.toString()?.trim('"'))
             assertFalse(profile.toString().contains("qa-secret"))
             assertEquals("qa-model", profile["models"]?.jsonArray?.single()?.jsonObject
                 ?.get("id")?.toString()?.trim('"'))
-            val operation = request["profile"]?.jsonObject
-            assertEquals(
-                "openai-completions",
-                operation?.get("api")?.toString()?.trim('"')
-            )
+            val credential = client.calls.single { it.namespace == "credentials" && it.method == "set" }
+            assertEquals("QA_ROUTE_API_KEY", credential.args["ref"]?.toString()?.trim('"'))
+            assertEquals("qa-secret", credential.args["value"]?.toString()?.trim('"'))
+            assertTrue(client.calls.indexOf(mutate) < client.calls.indexOf(credential))
         } finally {
             controller.close()
         }
@@ -191,32 +244,22 @@ class NativeHarnessControllerWireTest {
                     )
                 )
             )
-            waitUntil { client.routeCalls.any { it.path == "/api/adt/providerCreate" } }
-            val request = client.routeCalls.single { it.path == "/api/adt/providerCreate" }
-                .body?.get("args")?.jsonObject ?: error("provider create args missing")
-            val profile = request["profile"]?.jsonObject
+            waitUntil { client.calls.any { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" } }
+            val mutate = client.calls.single { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" }
+            val profile = mutate.args["ops"]?.jsonArray?.single()?.jsonObject?.get("value")?.jsonObject
             assertEquals("[]", profile?.get("models")?.toString())
-            assertTrue(request["apiKey"] == null)
+            assertTrue(profile?.containsKey("apiKeyEnv") == false)
+            assertTrue(client.calls.none { it.namespace == "credentials" })
         } finally {
             controller.close()
         }
     }
 
     @Test
-    fun derivedCredentialBindsApiKeyEnvBeforeStoringSecret() = runBlocking {
-        val client = RecordingHarnessClient()
-        val binding = NativeHarnessProviderBinding(
-            providerId = "qa-route",
-            displayName = "QA route",
-            settingsNamespace = "llm-pi-ai",
-            settingsPath = listOf("providers", "qa-route"),
-            revision = 7,
-            value = null,
-            apiKeyReference = "QA_ROUTE_API_KEY",
-            credentialReferenceDerived = true,
-            writable = true
-        )
+    fun derivedCredentialStoresSecretThenBindsApiKeyEnv() = runBlocking {
+        val client = RecordingHarnessClient().also { it.existingCustomRoute = "qa-route" }
         val failures = mutableListOf<String>()
+        val binding = customBinding(apiKeyReference = null)
         val actions = NativeHarnessProviderCredentialActions(
             clientProvider = { client },
             bindingProvider = { if (it == binding.providerId) binding else null },
@@ -227,35 +270,27 @@ class NativeHarnessControllerWireTest {
         actions.set("qa-route", "qa-secret")
 
         assertTrue(failures.isEmpty())
-        val route = client.routeCalls.single { it.path == "/api/adt/providerUpdate" }
-        val args = route.body?.get("args")?.jsonObject ?: error("provider update args missing")
-        assertEquals("llm-pi-ai", args["ns"]?.toString()?.trim('"'))
-        assertEquals("7", args["expectedRevision"]?.toString())
+        assertTrue(client.calls.none { it.namespace == "adt" })
+        val credential = client.calls.single { it.namespace == "credentials" && it.method == "set" }
+        assertEquals("QA_ROUTE_API_KEY", credential.args["ref"]?.toString()?.trim('"'))
+        assertEquals("qa-secret", credential.args["value"]?.toString()?.trim('"'))
+        val mutate = client.calls.single { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" }
+        assertEquals("3", mutate.args["expectedRevision"]?.toString())
+        assertEquals(listOf("providers", "qa-route", "apiKeyEnv"), pathOf(mutate))
         assertEquals(
-            listOf("providers", "qa-route", "apiKeyEnv"),
-            args["ops"]?.jsonArray?.single()?.jsonObject?.get("path")?.jsonArray
-                ?.map { it.toString().trim('"') }
+            "QA_ROUTE_API_KEY",
+            mutate.args["ops"]?.jsonArray?.single()?.jsonObject?.get("value")?.toString()?.trim('"'),
         )
-        assertEquals("QA_ROUTE_API_KEY", args["credential"]?.jsonObject?.get("ref")?.toString()?.trim('"'))
-        assertEquals("qa-secret", args["credential"]?.jsonObject?.get("value")?.toString()?.trim('"'))
+        assertTrue(client.calls.indexOf(credential) < client.calls.indexOf(mutate))
     }
 
     @Test
-    fun failedDerivedCredentialWriteRollsBackProfileReferenceWithCommittedRevision() = runBlocking {
+    fun failedApiKeyEnvWriteRemovesTheSecretStoredMomentsEarlier() = runBlocking {
         val client = RecordingHarnessClient().apply {
-            providerRouteResult = providerRouteFailure("settings/conflict")
+            existingCustomRoute = "qa-route"
+            settingsMutateResult = providerRouteFailure("settings/conflict")
         }
-        val binding = NativeHarnessProviderBinding(
-            providerId = "qa-route",
-            displayName = "QA route",
-            settingsNamespace = NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
-            settingsPath = listOf("providers", "qa-route"),
-            revision = 7,
-            value = null,
-            apiKeyReference = null,
-            credentialReferenceDerived = true,
-            writable = true,
-        )
+        val binding = customBinding(apiKeyReference = null)
         val failures = mutableListOf<String>()
         val actions = NativeHarnessProviderCredentialActions(
             clientProvider = { client },
@@ -266,25 +301,19 @@ class NativeHarnessControllerWireTest {
 
         actions.set("qa-route", "qa-secret")
 
-        assertEquals(1, client.routeCalls.count { it.path == "/api/adt/providerUpdate" })
+        // One conflict retry, then the secret is removed because no key was configured before.
+        assertEquals(2, client.calls.count { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" })
         assertTrue(failures.contains("settings/conflict"))
-        assertTrue(client.calls.none { it.namespace == "credentials" })
+        assertEquals(1, client.calls.count { it.namespace == "credentials" && it.method == "unset" })
     }
 
     @Test
-    fun unsettingCustomCredentialAlsoClearsPersistedApiKeyReference() = runBlocking {
-        val client = RecordingHarnessClient()
-        val binding = NativeHarnessProviderBinding(
-            providerId = "qa-route",
-            displayName = "QA route",
-            settingsNamespace = NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE,
-            settingsPath = listOf("providers", "qa-route"),
-            revision = 7,
-            value = null,
-            apiKeyReference = "QA_ROUTE_API_KEY",
-            credentialReferenceDerived = false,
-            writable = true,
-        )
+    fun unsettingCustomCredentialClearsApiKeyEnvThenRemovesTheSecret() = runBlocking {
+        val client = RecordingHarnessClient().apply {
+            existingCustomRoute = "qa-route"
+            existingCustomRouteKey = "QA_ROUTE_API_KEY"
+        }
+        val binding = customBinding(apiKeyReference = "QA_ROUTE_API_KEY")
         val failures = mutableListOf<String>()
         val actions = NativeHarnessProviderCredentialActions(
             clientProvider = { client },
@@ -296,16 +325,12 @@ class NativeHarnessControllerWireTest {
         actions.unset("qa-route")
 
         assertTrue(failures.isEmpty())
-        val cleanup = client.routeCalls.single { it.path == "/api/adt/providerUpdate" }
-            .body?.get("args")?.jsonObject ?: error("provider update args missing")
-        assertEquals("7", cleanup["expectedRevision"]?.toString())
-        assertEquals(
-            listOf("providers", "qa-route", "apiKeyEnv"),
-            cleanup["ops"]?.jsonArray?.single()?.jsonObject?.get("path")?.jsonArray
-                ?.map { it.toString().trim('"') },
-        )
-        assertEquals("QA_ROUTE_API_KEY", cleanup["credential"]?.jsonObject?.get("ref")?.toString()?.trim('"'))
-        assertTrue(cleanup["credential"]?.jsonObject?.get("value") == null)
+        val mutate = client.calls.single { it.namespace == "settings" && it.method == "mutate" && it.args["ns"]?.toString()?.trim('"') != "subagent" }
+        assertEquals("unset", mutate.args["ops"]?.jsonArray?.single()?.jsonObject?.get("op")?.toString()?.trim('"'))
+        assertEquals(listOf("providers", "qa-route", "apiKeyEnv"), pathOf(mutate))
+        val credential = client.calls.single { it.namespace == "credentials" && it.method == "unset" }
+        assertEquals("QA_ROUTE_API_KEY", credential.args["ref"]?.toString()?.trim('"'))
+        assertTrue(client.calls.indexOf(mutate) < client.calls.indexOf(credential))
     }
 
     @Test
@@ -550,10 +575,10 @@ class NativeHarnessControllerWireTest {
                 client.calls.any { it.namespace == "settings" && it.method == "update" }
             }
             val update = client.calls.first { it.namespace == "settings" && it.method == "update" }
-            assertEquals("agent-presets", update.args["ns"]?.toString()?.trim('"'))
+            assertEquals("agent-preset-registry", update.args["ns"]?.toString()?.trim('"'))
             assertEquals(
                 "standard",
-                update.args["patch"]?.jsonObject?.get("default")?.toString()?.trim('"')
+                update.args["patch"]?.jsonObject?.get("selectedDefault")?.toString()?.trim('"')
             )
         } finally {
             controller.close()
@@ -1185,6 +1210,9 @@ class NativeHarnessControllerWireTest {
         @Volatile var followCalls = 0
         @Volatile var controlCalls = 0
         var customProviderSettings = false
+        /** When set, `settings/describe` also reports this user-owned route (with [existingCustomRouteKey] as its apiKeyEnv). */
+        var existingCustomRoute: String? = null
+        var existingCustomRouteKey: String? = null
         var modelCatalogResult: HarnessRpcResult = HarnessRpcResult.Success(JsonNull)
         var settingsMutateResult: HarnessRpcResult = HarnessRpcResult.Success(JsonNull)
         var credentialsSetResult: HarnessRpcResult = HarnessRpcResult.Success(JsonNull)
@@ -1245,13 +1273,23 @@ class NativeHarnessControllerWireTest {
                     put("writable", true)
                     put("hasDocument", true)
                     putJsonArray("namespaces") {
-                        if (customProviderSettings) {
+                        if (customProviderSettings || existingCustomRoute != null) {
+                            val routeProfile = buildJsonObject {
+                                put("api", "openai-completions")
+                                put("baseURL", "http://127.0.0.1:9/v1")
+                                existingCustomRouteKey?.let { put("apiKeyEnv", it) }
+                            }
+                            fun providers() = buildJsonObject {
+                                existingCustomRoute?.let {
+                                    putJsonObject("providers") { put(it, routeProfile) }
+                                }
+                            }
                             add(buildJsonObject {
                                 put("ns", "llm-pi-ai")
                                 put("revision", 3)
                                 putJsonObject("schema") {}
-                                putJsonObject("value") {}
-                                putJsonObject("user") {}
+                                put("value", providers())
+                                put("user", providers())
                             })
                         }
                     }

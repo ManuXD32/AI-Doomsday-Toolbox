@@ -36,7 +36,7 @@ private data class DeepResearchScoredSource(
     val score: DeepResearchScore
 )
 
-class DeepResearchService : Service() {
+class DeepResearchService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val powerLockGuard = Any()
     private var powerLocksHeld = false

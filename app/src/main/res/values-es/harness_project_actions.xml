@@ -11,7 +11,7 @@
     <string name="harness_project_action_name_disclosure">Esto solo cambia el nombre visible. La carpeta del proyecto no cambia.</string>
     <string name="harness_project_action_remove_description">Elimina este proyecto y sus conversaciones antiguas de la aplicación. El historial de conversaciones de Harness se conserva.</string>
     <string name="harness_project_action_folder_label">Carpeta del proyecto</string>
-    <string name="harness_project_action_thread_count">Hilos: %1$d</string>
+    <string name="harness_project_action_thread_count">Chats: %1$d</string>
     <string name="harness_project_action_delete_files">Eliminar también los archivos del proyecto</string>
     <string name="harness_project_action_delete_files_warning">Esta acción no se puede deshacer.</string>
     <string name="harness_project_action_remote_files_unavailable">Los archivos de proyectos remotos no se pueden eliminar desde esta acción.</string>
@@ -35,8 +35,8 @@
     <string name="harness_project_batch_selected_count" tools:ignore="PluralsCandidate">Seleccionados: %1$d</string>
     <string name="harness_project_batch_remove">Eliminar seleccionados</string>
     <string name="harness_project_action_batch_remove_title" tools:ignore="PluralsCandidate">Eliminar %1$d proyectos</string>
-    <string name="harness_project_action_batch_remove_description">Elimina los proyectos seleccionados de la aplicación con una sola confirmación. El historial de sesiones de Harness seguirá disponible.</string>
-    <string name="harness_project_action_batch_data_summary">Registros de proyecto para eliminar: %1$d; conversaciones antiguas para eliminar: %2$d; sesiones de Harness conservadas: %3$d.</string>
+    <string name="harness_project_action_batch_remove_description">Quita los proyectos elegidos de la app con una sola confirmación. Los chats de Harness se conservan.</string>
+    <string name="harness_project_action_batch_data_summary">Proyectos a quitar: %1$d; chats antiguos a quitar: %2$d; chats de Harness conservados: %3$d.</string>
     <string name="harness_project_action_batch_delete_files">Eliminar también los archivos de todos los proyectos locales seleccionados</string>
     <string name="harness_project_action_batch_delete_files_warning">Se aplica a todos los proyectos seleccionados y no se puede deshacer.</string>
     <string name="harness_project_action_batch_type_remove_prompt">Escribe REMOVE una vez para confirmar la eliminación de los archivos seleccionados.</string>

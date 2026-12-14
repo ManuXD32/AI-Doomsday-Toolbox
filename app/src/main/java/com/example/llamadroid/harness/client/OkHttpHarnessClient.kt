@@ -49,7 +49,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okio.buffer
 
-/** OkHttp implementation of the published alpha2 HTTP and Remote mux contracts. */
+/** OkHttp implementation of the DSH 0.2.2 HTTP (JSON and multipart results) and Remote mux contracts. */
 class OkHttpHarnessClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -413,6 +413,22 @@ class OkHttpHarnessClient(
         }
     }
 
+    override fun duplexStream(
+        namespace: String,
+        method: String,
+        args: JsonObject,
+        uplink: HarnessStreamUplink,
+    ): Flow<kotlinx.serialization.json.JsonElement> {
+        val endpoint = try {
+            HarnessEndpoint(namespace, method)
+        } catch (error: IllegalArgumentException) {
+            return flow { throw error }
+        }
+        // No transparent reconnect: uplink sequence numbers restart with every attachment, so the
+        // owner must re-open the stream and rebuild its baseline from the new snapshot.
+        return mux.open(endpoint, args, uplink)
+    }
+
     override fun close() {
         if (mutableState.value == HarnessConnectionState.CLOSED) return
         mutableState.value = HarnessConnectionState.CLOSED
@@ -468,6 +484,13 @@ class OkHttpHarnessClient(
                         connectionFailure = true,
                     )
                 try {
+                    val contentType = responseBody.contentType()
+                    if (contentType != null && contentType.type == "multipart" && contentType.subtype == "form-data") {
+                        return AttemptResult.Success(
+                            parseBinaryRpcResponse(responseBody, requestId, MAX_RESPONSE_BYTES),
+                            httpStatus = response.code,
+                        )
+                    }
                     val source = responseBody.source()
                     require(!source.request(MAX_RESPONSE_BYTES + 1)) { "HARNESS_RESPONSE_TOO_LARGE" }
                     val body = source.readUtf8()
@@ -635,7 +658,11 @@ internal class HarnessMux(
     private var generation = 0L
     private var disposed = false
 
-    fun open(endpoint: HarnessEndpoint, args: JsonObject): Flow<kotlinx.serialization.json.JsonElement> = callbackFlow {
+    fun open(
+        endpoint: HarnessEndpoint,
+        args: JsonObject,
+        uplink: HarnessStreamUplink? = null,
+    ): Flow<kotlinx.serialization.json.JsonElement> = callbackFlow {
         val physical = ensureSocket()
         val streamId = UUID.randomUUID().toString()
         val frames = kotlinx.coroutines.channels.Channel<QueuedFrame>(64, onUndeliveredElement = { pendingBytes.addAndGet(-it.size) })
@@ -648,6 +675,8 @@ internal class HarnessMux(
                 frames.close(HarnessTransportException("Harness stream open was rejected"))
             }
         }
+        // Bound outside the mux lock: uplink.send holds the uplink lock and then takes the mux lock.
+        uplink?.bind(streamId) { text -> synchronized(lock) { socket === physical && physical.send(text) } }
         val collector = launch {
             try {
                 for (queued in frames) {
@@ -663,12 +692,14 @@ internal class HarnessMux(
             } catch (error: Exception) {
                 close(error)
             } finally {
+                uplink?.unbind()
                 streams.remove(streamId)
                 frames.cancel()
                 sendCancel(physical, streamId)
             }
         }
         awaitClose {
+            uplink?.unbind()
             collector.cancel()
             frames.cancel()
             streams.remove(streamId)

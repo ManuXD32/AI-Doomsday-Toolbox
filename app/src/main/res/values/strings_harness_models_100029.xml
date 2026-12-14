@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_models_back">Back to models</string>
+    <string name="harness_models_title">Models</string>
+    <string name="harness_models_description">Add a server or an account, then pick a model in the chat.</string>
+    <string name="harness_models_add_provider">Add provider</string>
+    <string name="harness_models_local_title">On this phone</string>
+    <string name="harness_models_local_empty">No local models yet. Start a local server to use models stored on this phone.</string>
+    <string name="harness_models_manage_local">Manage local servers</string>
+    <string name="harness_models_yours_title">Your providers</string>
+    <string name="harness_models_yours_empty">No providers yet. Tap Add provider to connect a llama-swap or llama.cpp server, or a cloud account.</string>
+    <plurals name="harness_models_count">
+        <item quantity="one">%d model</item>
+        <item quantity="other">%d models</item>
+    </plurals>
+    <plurals name="harness_models_need_context">
+        <item quantity="one">%d model needs a context size</item>
+        <item quantity="other">%d models need a context size</item>
+    </plurals>
+    <string name="harness_models_row_summary">%1$s · %2$s</string>
+    <string name="harness_models_status_needs_key">Needs an API key</string>
+    <string name="harness_models_status_needs_signin">Needs sign-in</string>
+    <string name="harness_models_status_unreachable">Cannot reach it</string>
+
+    <string name="harness_models_add_title">Add provider</string>
+    <string name="harness_models_add_type">What do you want to connect?</string>
+    <string name="harness_models_type_llama_swap">llama-swap server</string>
+    <string name="harness_models_type_llama_swap_hint">Many models, loaded on demand.</string>
+    <string name="harness_models_type_llama_cpp">llama.cpp server</string>
+    <string name="harness_models_type_llama_cpp_hint">One model served by llama-server.</string>
+    <string name="harness_models_type_openai">Other OpenAI-compatible</string>
+    <string name="harness_models_type_openai_hint">Ollama, LM Studio, vLLM, OpenRouter and similar.</string>
+    <string name="harness_models_type_anthropic">Anthropic-compatible</string>
+    <string name="harness_models_type_anthropic_hint">Servers that speak the Anthropic Messages API.</string>
+    <string name="harness_models_type_cloud">Cloud provider</string>
+    <string name="harness_models_type_cloud_hint">OpenAI, Gemini, DeepSeek and more.</string>
+    <string name="harness_models_add_url">Server address</string>
+    <string name="harness_models_add_url_hint">192.168.1.20:8080</string>
+    <string name="harness_models_add_key">API key (optional)</string>
+    <string name="harness_models_add_key_hint">Leave it empty if the server has no key. It stays on this phone.</string>
+    <string name="harness_models_add_connect">Connect</string>
+    <string name="harness_models_add_connecting">Looking for models…</string>
+    <string name="harness_models_add_saving">Saving…</string>
+    <string name="harness_models_add_save_anyway">Save without models</string>
+    <string name="harness_models_add_save_anyway_hint">Saves the provider now. You can look for its models later.</string>
+    <string name="harness_models_add_cloud_search">Search cloud providers</string>
+    <string name="harness_models_add_cloud_empty">No cloud providers match.</string>
+    <string name="harness_models_add_cloud_hint">You enter your key or sign in on the next screen.</string>
+
+    <string name="harness_models_provider_missing">This provider is no longer available.</string>
+    <string name="harness_models_connection">Connection</string>
+    <string name="harness_models_key_title">API key</string>
+    <string name="harness_models_key_saved">A key is saved on this phone.</string>
+    <string name="harness_models_key_none">No key saved.</string>
+    <string name="harness_models_key_needed">Add your API key or sign in to use this provider.</string>
+    <string name="harness_models_models_title">Models</string>
+    <string name="harness_models_none">No models yet. Tap Refresh models to look for them.</string>
+    <string name="harness_models_refresh">Refresh models</string>
+    <string name="harness_models_refreshing">Looking for models…</string>
+    <string name="harness_models_lookup_key_prompt">Enter the API key to look up models. It is used once and not saved.</string>
+    <string name="harness_models_lookup">Look up models</string>
+    <string name="harness_models_context_known">%1$s context</string>
+    <string name="harness_models_context_unknown">Context size unknown. Set it to use this model.</string>
+    <string name="harness_models_use">Use</string>
+    <string name="harness_models_in_use">In use</string>
+    <string name="harness_models_edit_model">Edit %1$s</string>
+    <string name="harness_models_delete_title">Delete this provider?</string>
+    <string name="harness_models_delete_message">%1$s and its saved key are removed from this phone. Past chats keep their history.</string>
+    <string name="harness_models_delete_confirm">Delete</string>
+    <string name="harness_models_local_provider_hint">These models run on this phone. Context and output limits can be adjusted per model.</string>
+    <string name="harness_models_kind_llama_swap">llama-swap</string>
+    <string name="harness_models_kind_llama_cpp">llama.cpp</string>
+    <string name="harness_models_kind_openai">OpenAI-compatible</string>
+    <string name="harness_models_kind_anthropic">Anthropic-compatible</string>
+    <string name="harness_models_add_context">Context size (tokens)</string>
+    <string name="harness_models_add_context_hint">Used for models that don\'t report one</string>
+    <string name="harness_models_context_field">Context size (tokens)</string>
+    <plurals name="harness_models_set_context">
+        <item quantity="one">Set context size for %d model</item>
+        <item quantity="other">Set context size for %d models</item>
+    </plurals>
+    <string name="harness_models_set_context_apply">Apply</string>
+    <string name="harness_models_ids_title">Model IDs</string>
+    <string name="harness_tools_mode_title">Agent tools</string>
+    <string name="harness_tools_mode_description">Chooses the tool set the agent gets in new chats. Small context windows work better with the compact set. A chat keeps its tool set once it has started.</string>
+    <string name="harness_tools_mode_auto">Auto</string>
+    <string name="harness_tools_mode_auto_detail">Compact for models with up to 32k context, standard for larger ones.</string>
+    <string name="harness_tools_mode_compact">Compact</string>
+    <string name="harness_tools_mode_compact_detail">A smaller tool set with shorter instructions, for every model.</string>
+    <string name="harness_tools_mode_full">Full</string>
+    <string name="harness_tools_mode_full_detail">The standard tool set for every model.</string>
+    <string name="harness_compact_chat_hint">This model has a small context.</string>
+    <string name="harness_compact_chat_action">Start compact chat</string>
+</resources>

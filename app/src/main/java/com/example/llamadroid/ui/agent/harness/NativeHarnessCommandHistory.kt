@@ -134,6 +134,7 @@ internal fun mergeNativeHarnessCommandRuns(
                 val exitCode = findCommandExitCode(data) ?: commandOutputExitCode(rawOutput)
                 val error = data.objectValue("error") != null ||
                     data.boolean("isError") == true || resultBlock?.boolean("isError") == true ||
+                    message?.boolean("isError") == true ||
                     exitCode?.let { it != 0 } == true
                 val jobId = findCommandJobId(data) ?: commandOutputBackgroundJobId(rawOutput)
                 val backgroundStarted = jobId != null && commandOutputStartedBackgroundJob(rawOutput)

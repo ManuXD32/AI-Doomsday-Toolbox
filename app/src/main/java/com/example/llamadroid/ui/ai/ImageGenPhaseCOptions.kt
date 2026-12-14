@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.ai
 
+import com.example.llamadroid.prompt.rewrite.PromptRewriteContext
+import com.example.llamadroid.prompt.rewrite.PromptRewriteTarget
+import com.example.llamadroid.ui.ai.promptrewrite.PromptRewriteRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -169,13 +172,59 @@ internal fun ImageGenInpaintOptionsCard(
     }
 }
 
+/** Step 1 of Enhance details: where the image comes from. Shown before the image-input card (step 2). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ImageGenADetailerWorkflowCard(
+    inputMode: ADetailerInputMode,
+    onInputModeChange: (ADetailerInputMode) -> Unit,
+    supportsExistingImage: Boolean,
+    supportsGeneratedImage: Boolean
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.imagegen_adetailer_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.imagegen_adetailer_description), style = MaterialTheme.typography.bodySmall)
+
+            Text(stringResource(R.string.imagegen_adetailer_step_input), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = inputMode == ADetailerInputMode.EXISTING_IMAGE,
+                    onClick = { onInputModeChange(ADetailerInputMode.EXISTING_IMAGE) },
+                    enabled = supportsExistingImage,
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                ) { Text(stringResource(R.string.imagegen_adetailer_existing)) }
+                SegmentedButton(
+                    selected = inputMode == ADetailerInputMode.GENERATED_IMAGE,
+                    onClick = { onInputModeChange(ADetailerInputMode.GENERATED_IMAGE) },
+                    enabled = supportsGeneratedImage,
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                ) { Text(stringResource(R.string.imagegen_adetailer_generated)) }
+            }
+            Text(stringResource(R.string.imagegen_adetailer_input_description), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Readiness message resource; Enhance details points the prompt issue at step 4 instead of "above". */
+internal fun imageGenReadinessMessageRes(issue: ImageGenReadinessIssue, adetailer: Boolean): Int = when (issue) {
+    ImageGenReadinessIssue.MODEL -> R.string.imagegen_readiness_model
+    ImageGenReadinessIssue.PROMPT ->
+        if (adetailer) R.string.imagegen_readiness_prompt_adetailer else R.string.imagegen_readiness_prompt
+    ImageGenReadinessIssue.SOURCE_IMAGE -> R.string.imagegen_readiness_source
+    ImageGenReadinessIssue.MASK -> R.string.imagegen_readiness_mask
+    ImageGenReadinessIssue.DETECTOR -> R.string.imagegen_readiness_detector
+    ImageGenReadinessIssue.FAMILY_SUPPORT -> R.string.imagegen_readiness_family
+    ImageGenReadinessIssue.REQUIRED_COMPONENTS -> R.string.imagegen_readiness_components
+    ImageGenReadinessIssue.FEATURE_COMBINATION -> R.string.sd_dgl_gate_combination
+    ImageGenReadinessIssue.PHOTOMAKER_INPUTS -> R.string.sd_dgl_gate_photomaker_inputs
+    ImageGenReadinessIssue.REF_IMAGE_LAYOUT -> R.string.sd_dgl_gate_ref_layout
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ImageGenADetailerOptionsCard(
     inputMode: ADetailerInputMode,
-    onInputModeChange: (ADetailerInputMode) -> Unit,
-    supportsExistingImage: Boolean,
-    supportsGeneratedImage: Boolean,
     detectors: List<ModelEntity>,
     detectorPath: String?,
     onDetectorPathChange: (String?) -> Unit,
@@ -184,6 +233,8 @@ internal fun ImageGenADetailerOptionsCard(
     onDetailPromptChange: (String) -> Unit,
     detailNegativePrompt: String,
     onDetailNegativePromptChange: (String) -> Unit,
+    rewriteContext: PromptRewriteContext? = null,
+    rewriteEnabled: Boolean = true,
     confidence: Float,
     onConfidenceChange: (Float) -> Unit,
     denoising: Float,
@@ -209,27 +260,7 @@ internal fun ImageGenADetailerOptionsCard(
     var loraExpandedIndex by rememberSaveable { mutableIntStateOf(-1) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.imagegen_adetailer_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.imagegen_adetailer_description), style = MaterialTheme.typography.bodySmall)
-
-            Text(stringResource(R.string.imagegen_adetailer_step_input), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = inputMode == ADetailerInputMode.EXISTING_IMAGE,
-                    onClick = { onInputModeChange(ADetailerInputMode.EXISTING_IMAGE) },
-                    enabled = supportsExistingImage,
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) { Text(stringResource(R.string.imagegen_adetailer_existing)) }
-                SegmentedButton(
-                    selected = inputMode == ADetailerInputMode.GENERATED_IMAGE,
-                    onClick = { onInputModeChange(ADetailerInputMode.GENERATED_IMAGE) },
-                    enabled = supportsGeneratedImage,
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) { Text(stringResource(R.string.imagegen_adetailer_generated)) }
-            }
-            Text(stringResource(R.string.imagegen_adetailer_input_description), style = MaterialTheme.typography.bodySmall)
-
-            Text(stringResource(R.string.imagegen_adetailer_step_detector), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(renumberStepLabel(stringResource(R.string.imagegen_adetailer_step_detector), adetailerStepNumber(ADetailerStep.DETECTOR, inputMode) ?: 3), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             ExposedDropdownMenuBox(expanded = detectorExpanded, onExpandedChange = { detectorExpanded = !detectorExpanded }) {
                 OutlinedTextField(
                     value = detectors.firstOrNull { it.path == detectorPath }?.filename
@@ -253,7 +284,7 @@ internal fun ImageGenADetailerOptionsCard(
                     Text(stringResource(R.string.imagegen_adetailer_install_detector))
                 }
             }
-            Text(stringResource(R.string.imagegen_adetailer_step_prompt), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(renumberStepLabel(stringResource(R.string.imagegen_adetailer_step_prompt), adetailerStepNumber(ADetailerStep.PROMPT, inputMode) ?: 4), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(
                 value = detailPrompt,
                 onValueChange = onDetailPromptChange,
@@ -272,6 +303,9 @@ internal fun ImageGenADetailerOptionsCard(
                     }
                 }
             )
+            rewriteContext?.let {
+                PromptRewriteRow(PromptRewriteTarget.POSITIVE, detailPrompt, it, onDetailPromptChange, enabled = rewriteEnabled)
+            }
             OutlinedTextField(
                 value = detailNegativePrompt,
                 onValueChange = onDetailNegativePromptChange,
@@ -285,6 +319,12 @@ internal fun ImageGenADetailerOptionsCard(
                     )
                 }
             )
+            rewriteContext?.let {
+                PromptRewriteRow(
+                    PromptRewriteTarget.NEGATIVE, detailNegativePrompt, it, onDetailNegativePromptChange,
+                    positiveForReference = detailPrompt, enabled = rewriteEnabled
+                )
+            }
             if (loraModels.isNotEmpty()) {
                 Text(stringResource(R.string.imagegen_adetailer_lora_stack), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.imagegen_adetailer_lora_stack_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -355,12 +395,12 @@ internal fun ImageGenADetailerOptionsCard(
                     Text(stringResource(R.string.imagegen_lora_add))
                 }
             }
+            SliderWithInput(value = denoising, onValueChange = onDenoisingChange, valueRange = 0f..1f, label = stringResource(R.string.imagegen_adetailer_denoising), decimalPlaces = 2)
             TextButton(onClick = { expertExpanded = !expertExpanded }) {
                 Text(stringResource(if (expertExpanded) R.string.imagegen_hide_expert else R.string.imagegen_show_expert))
             }
             if (expertExpanded) {
                 SliderWithInput(value = confidence, onValueChange = onConfidenceChange, valueRange = 0f..1f, label = stringResource(R.string.imagegen_adetailer_confidence), decimalPlaces = 2)
-                SliderWithInput(value = denoising, onValueChange = onDenoisingChange, valueRange = 0f..1f, label = stringResource(R.string.imagegen_adetailer_denoising), decimalPlaces = 2)
                 if (inputMode == ADetailerInputMode.EXISTING_IMAGE) {
                     Text(
                         stringResource(R.string.imagegen_adetailer_crop_resolution, detailWidth, detailHeight),

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_moe_title">Mezcla de expertos y tablas grandes</string>
+    <string name="llm_moe_desc">Solo afecta a modelos con capas de expertos (MoE) o tablas de embeddings grandes. En un teléfono, la colocación de expertos elige qué procesador calcula los expertos; no reduce el uso total de RAM.</string>
+    <string name="llm_moe_placement">Colocación de expertos</string>
+    <string name="llm_moe_placement_off">Desactivada (valor del motor)</string>
+    <string name="llm_moe_placement_all">Todos los expertos en la CPU</string>
+    <string name="llm_moe_placement_layers">Primeras N capas en la CPU</string>
+    <string name="llm_moe_layers">Capas con expertos en la CPU</string>
+    <string name="llm_moe_cache_mib">Caché de expertos en GPU/NPU (MiB, 0 = no)</string>
+    <string name="llm_moe_cache_share">Parte de fallos de caché en CPU (0 a 1)</string>
+    <string name="llm_moe_cache_share_default">Vacío = valor del motor</string>
+    <string name="llm_moe_cache_hint">La caché mantiene en el acelerador los expertos usados recientemente mientras el resto queda en la CPU. Solo ayuda si los expertos se colocan en la CPU. Se ignora con el motor de CPU.</string>
+    <string name="llm_lazy_label">Tabla Engram / PLE</string>
+    <string name="llm_lazy_default">Predet. (auto, &gt;4 GiB)</string>
+    <string name="llm_lazy_on">Leer desde almacenamiento (on)</string>
+    <string name="llm_lazy_off">Mantener en RAM (off)</string>
+    <string name="llm_lazy_auto">Auto</string>
+    <string name="llm_lazy_help">Tablas de embeddings (Engram / PLE; Gemma 4, Qwen4, DeepSeek 4.1, Hunyuan v4 Flash): se mantienen en almacenamiento y se leen bajo demanda para ahorrar RAM; requiere el modo de carga mmap; solo afecta a modelos con esas tablas; los primeros tokens son más lentos con almacenamiento lento.</string>
+    <string name="llm_lazy_needs_mmap">El modo de carga seleccionado no es mmap, así que la opción de tabla diferida no se pasará al servidor. Elige Auto o el modo de carga mmap para usarla.</string>
+    <string name="llm_moe_flags_summary">Opciones de arranque: %1$s</string>
+    <string name="llm_moe_flags_none">No se pasarán opciones adicionales.</string>
+    <string name="llm_speculative_mode_dflash2">DFlash 2 (modelo borrador)</string>
+    <string name="llm_moe_cache_cpu_off">La caché de expertos necesita un motor de GPU o NPU, así que está desactivada con el motor de CPU.</string>
+    <string name="llm_lazy_no_table">Este modelo no tiene tabla Engram / PLE, así que esta opción no hace nada. Déjala en Predeterminado.</string>
+    <string name="llm_lazy_has_table">Este modelo tiene una tabla Engram / PLE.</string>
+</resources>

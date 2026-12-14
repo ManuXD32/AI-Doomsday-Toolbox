@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-class StatsCollectionService : Service() {
+class StatsCollectionService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var collectionJob: kotlinx.coroutines.Job? = null
 

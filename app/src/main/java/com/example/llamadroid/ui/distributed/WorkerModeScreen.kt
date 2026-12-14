@@ -51,9 +51,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
 import androidx.compose.ui.viewinterop.AndroidView
-import android.view.WindowManager
-import android.app.Activity
-import android.content.ContextWrapper
+import com.example.llamadroid.ui.ai.GenerationKeepScreenAwakeEffect
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.CloseFullscreen
@@ -360,19 +358,8 @@ fun WorkerModeScreen(navController: NavController) {
                             Spacer(modifier = Modifier.height(8.dp))
                             
                             // Keep Screen On Logic (Inline)
-                            DisposableEffect(Unit) {
-                                fun Context.findActivity(): Activity? = when (this) {
-                                    is Activity -> this
-                                    is ContextWrapper -> baseContext.findActivity()
-                                    else -> null
-                                }
-                                val activity = context.findActivity()
-                                activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                onDispose {
-                                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                }
-                            }
-                            
+                            GenerationKeepScreenAwakeEffect(enabled = true, reason = "worker_monitor")
+
                             // Web Controls (Inline)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

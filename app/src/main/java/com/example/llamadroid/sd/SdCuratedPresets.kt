@@ -19,6 +19,7 @@ object SdCuratedPresets {
         const val DIFFUSION_FILE_ID = "lingbot-dense-13b"
         const val LLM_FILE_ID = "lingbot-qwen3-vl-4b-q4"
         const val TAE_FILE_ID = "lingbot-taew21"
+        const val VAE_FILE_ID = "lingbot-wan21-vae"
         const val VARIANT = "dense_1.3b"
         const val FRAMES = 9
         const val FPS = 4
@@ -28,16 +29,43 @@ object SdCuratedPresets {
         const val CFG_SCALE = 3f
         const val FLOW_SHIFT = 3f
         const val SEED = 42L
-        const val THREADS = 4
+        /** -1 lets the engine pick (auto); a fixed 4 under-used big cores and over-used small ones. */
+        const val THREADS = -1
         const val MMAP = true
         const val DIFFUSION_FA = true
-        /** TAE only: the LingBot decoder is never paired with a VAE in this preset. */
-        const val USE_VAE = false
-        const val USE_TAE = true
+        /** Full Wan2.1 VAE; the native TAE path asserts (ggml.c:4495) so TAE stays off in this preset. */
+        const val USE_VAE = true
+        const val USE_TAE = false
         val SAMPLER = SamplingMethod.EULER
         val SCHEDULER: SdScheduler? = null
 
         /** Whole-number floats render without a trailing ".0" in the text fields. */
+        val CFG_SCALE_TEXT = presetNumberText(CFG_SCALE)
+        val FLOW_SHIFT_TEXT = presetNumberText(FLOW_SHIFT)
+    }
+
+    /**
+     * Wan 2.2 TI2V 5B (the "Local Video" bundle) phone defaults. Sources: cfg 6.0, flow shift 3.0 and
+     * euler come from the family profile (`SdVideoFamilyProfiles.resolve(WAN, "wan2_2_ti2v")`,
+     * docs/video-capabilities.md); frames 4n+1 (17) and width/height multiples of 32 (512x288) follow
+     * the Wan2.2 VAE stride. 20 steps match the profile; size and frames are cut from the profile's
+     * 832x480 / 33 frames so one NPU run stays near 5 min (R37 phone log: 576x320x33 at ~30 s/step).
+     */
+    object Wan22Ti2vPhone {
+        const val BUNDLE_ID = "local-video"
+        const val FRAMES = 17
+        const val FPS = 8
+        const val WIDTH = 512
+        const val HEIGHT = 288
+        const val STEPS = 20
+        const val CFG_SCALE = 6f
+        const val FLOW_SHIFT = 3f
+        const val THREADS = -1
+        const val MMAP = true
+        const val DIFFUSION_FA = true
+        const val USE_VAE = true
+        val SAMPLER = SamplingMethod.EULER
+        val SCHEDULER: SdScheduler? = null
         val CFG_SCALE_TEXT = presetNumberText(CFG_SCALE)
         val FLOW_SHIFT_TEXT = presetNumberText(FLOW_SHIFT)
     }
@@ -66,7 +94,7 @@ object SdCuratedPresets {
             diffusionModelPath = installedById[LingBotPhone.DIFFUSION_FILE_ID],
             llmPath = installedById[LingBotPhone.LLM_FILE_ID],
             taePath = installedById[LingBotPhone.TAE_FILE_ID],
-            vaePath = null
+            vaePath = installedById[LingBotPhone.VAE_FILE_ID]
         )
     }
 

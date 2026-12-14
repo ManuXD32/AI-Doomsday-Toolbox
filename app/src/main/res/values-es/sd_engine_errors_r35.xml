@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_name_hexagon">Hexagon NPU</string>
+    <string name="sd_engine_name_opencl">OpenCL</string>
+    <string name="sd_engine_name_vulkan">Vulkan</string>
+    <string name="sd_engine_error_crash">El motor %1$s se detuvo inesperadamente (fallo). Cambia el motor de Stable Diffusion a Automático o CPU en Ajustes → General e inténtalo de nuevo.</string>
+    <string name="sd_engine_error_no_image">El motor %1$s no produjo ninguna imagen. Cambia el motor de Stable Diffusion a Automático o CPU en Ajustes → General e inténtalo de nuevo.</string>
+</resources>

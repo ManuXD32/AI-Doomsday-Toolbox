@@ -221,11 +221,16 @@ class FeatureGuideCoverageTest {
 
     @Test
     fun `every catalog target event and step route exists in production source`() {
-        val main = mainSourceText()
         val ids = FeatureGuideCatalog.guides.flatMap { it.recipes }.flatMap { it.steps }
             .flatMap { listOfNotNull(it.targetId, it.eventId) }.toSet()
         // Settings targets are registered dynamically from each settings entry route.
-        val dead = ids.filterNot { it.startsWith("settings.settings_") || main.contains("\"$it\"") }
+        // Scan file by file: joining the whole main source tree into one string ran the test JVM out of heap.
+        val dead = ids.filterNot { it.startsWith("settings.settings_") }.toMutableSet()
+        for (file in mainSourceFiles()) {
+            if (dead.isEmpty()) break
+            val text = file.readText()
+            dead.removeAll { text.contains("\"$it\"") }
+        }
         assertTrue("Dead guide target/event IDs: $dead", dead.isEmpty())
 
         val navigation = source("app/src/main/java/com/example/llamadroid/ui/navigation/Screen.kt") +
@@ -255,13 +260,12 @@ class FeatureGuideCoverageTest {
         assertTrue(FeatureGuideCatalog.recipe("servers.files")?.steps?.first()?.route == "file_server")
     }
 
-    private fun mainSourceText(): String {
+    private fun mainSourceFiles(): Sequence<File> {
         var directory = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (true) {
             val root = listOf(File(directory, "app/src/main/java"), File(directory, "src/main/java")).firstOrNull { it.isDirectory }
             if (root != null) {
                 return root.walkTopDown().filter { it.isFile && it.extension == "kt" && "ui/walkthrough" !in it.path }
-                    .joinToString("\n") { it.readText() }
             }
             directory = directory.parentFile ?: break
         }
@@ -274,9 +278,18 @@ class FeatureGuideCoverageTest {
             listOf(
                 File(directory, relativePath),
                 File(directory, "app/$relativePath")
-            ).firstOrNull { it.isFile }?.let { return it.readText() }
+            ).firstOrNull { it.isFile }?.let { return it.readText() + splitScreenParts(it) }
             directory = directory.parentFile ?: break
         }
         error("Could not find source file $relativePath")
+    }
+
+    /** ImageGenScreen.kt was split (R46/M11); its panes, scaffold, effects and actions count as the same screen source. */
+    private fun splitScreenParts(file: File): String {
+        if (file.name != "ImageGenScreen.kt") return ""
+        val parts = file.parentFile?.listFiles { f ->
+            f.name.startsWith("ImageGenPane") || f.name in setOf("ImageGenScaffold.kt", "ImageGenEffects.kt", "ImageGenRunAction.kt")
+        }.orEmpty().sortedBy { it.name }
+        return parts.joinToString("\n", prefix = "\n") { it.readText() }
     }
 }

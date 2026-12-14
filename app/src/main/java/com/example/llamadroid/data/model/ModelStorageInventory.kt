@@ -33,6 +33,7 @@ private fun ModelEntity.storageGroups(): Set<String> = buildSet {
     add(when (type.name) {
         "LLM", "VISION" -> "llm:base"
         "LLM_DRAFT" -> "llm:draft"
+        "LLM_ENGRAM" -> "llm:engram"
         "LORA" -> "llm:lora"
         "EMBEDDING" -> "llm:embedding"
         "VISION_PROJECTOR", "MMPROJ" -> "llm:projector"
@@ -59,7 +60,8 @@ internal fun physicalFiles(path: String): Map<String, Long> {
     val files = linkedMapOf<String, Long>()
     val visited = hashSetOf<String>()
     val queue = java.util.ArrayDeque<File>()
-    queue.add(File(path))
+    // A split GGUF is one model: storage numbers and deletion cover every sibling shard.
+    GgufSplitFiles.siblings(path).forEach(queue::add)
     while (queue.isNotEmpty()) {
         val candidate = queue.removeFirst()
         val canonical = runCatching { candidate.canonicalPath }.getOrNull() ?: continue

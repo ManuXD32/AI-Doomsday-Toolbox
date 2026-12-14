@@ -217,4 +217,15 @@ class LlamaServerLaunchProfileTest {
         assertFalse("--spec-draft-model" in withoutArgs)
         assertTrue("--spec-draft-model" in withArgs)
     }
+
+    @Test
+    fun `schema 7 migration drops the pre-picker engine snapshot only`() {
+        fun engineAfterMigrate(json: String) = LlamaServerLaunchProfile.migrateJson(
+            com.google.gson.JsonParser.parseString(json).asJsonObject
+        ).get("nativeBinarySelection").let { if (it == null || it.isJsonNull) null else it.asString }
+        assertNull(engineAfterMigrate("""{"schemaVersion":6,"nativeBinarySelection":"cpu_dotprod"}"""))
+        assertNull(engineAfterMigrate("""{"nativeBinarySelection":"cpu_dotprod"}"""))
+        assertEquals("cpu_dotprod", engineAfterMigrate("""{"schemaVersion":7,"nativeBinarySelection":"cpu_dotprod"}"""))
+        assertNull(engineAfterMigrate("""{"schemaVersion":7}"""))
+    }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="general_native_binary_available_gpu_engine">Available - GPU engine</string>
+    <string name="general_native_binary_available_npu_engine">Available - NPU engine</string>
+    <string name="llm_npu_session_failed">This phone could not open NPU session %1$d. Set NPU sessions to 1 in this server\'s Engine card.</string>
+</resources>

@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
-class LlamaScheduledTaskService : Service() {
+class LlamaScheduledTaskService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val queue = ArrayDeque<RunRequest>()
     private val queueLock = Any()

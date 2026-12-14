@@ -59,7 +59,11 @@ class DelegateHarnessRoutingTest {
     }
 
     @Test fun limitsAreClamped() {
-        assertEquals(8192, DelegateHarnessRouting.clampContext(null))
+        assertEquals(32_768, DelegateHarnessRouting.clampContext(null))
+        // chat.contextSize 0 ("the server's own") must not become 2048.
+        assertEquals(32_768, DelegateHarnessRouting.clampContext(0))
+        assertEquals(4096, DelegateHarnessRouting.clampContext(4096))
+        assertEquals(1024, DelegateHarnessRouting.clampMaxOutput(0, 4096))
         assertEquals(2048, DelegateHarnessRouting.clampContext(10))
         assertEquals(4096, DelegateHarnessRouting.clampMaxOutput(100_000, 8192))
         assertEquals(2048, DelegateHarnessRouting.clampMaxOutput(null, 8192))

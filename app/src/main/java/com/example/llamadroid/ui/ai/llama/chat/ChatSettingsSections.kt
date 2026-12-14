@@ -22,10 +22,12 @@ import com.example.llamadroid.data.model.LITERT_BACKEND_CPU
 import com.example.llamadroid.data.model.LITERT_BACKEND_GPU
 import com.example.llamadroid.onnx.supertonicLanguageCodes
 import com.example.llamadroid.sd.SdComponentRole
+import com.example.llamadroid.service.compaction.OverflowPolicy
 import com.example.llamadroid.sd.resolvedSdFamily
 import com.example.llamadroid.sd.resolveSdFamilySpec
 import com.example.llamadroid.service.LlamaReasoning
 import com.example.llamadroid.service.NativeChatImageGenerationEngine
+import com.example.llamadroid.service.NativeChatOnnxEngine
 import com.example.llamadroid.ui.settings.LlmModeDropdown
 import com.example.llamadroid.ui.settings.reasoningEffortLabel
 import com.example.llamadroid.ui.settings.reasoningModeLabel
@@ -682,7 +684,40 @@ internal fun ChatSettingsState.ImageToolsSection(env: ChatSettingsEnv) {
                 },
                 onSelected = { imageToolEngine = it }
             )
-            if (imageToolEngine == NativeChatImageGenerationEngine.ONNX) {
+            val qnnAvailable = imageToolEngine == NativeChatImageGenerationEngine.ONNX &&
+                com.example.llamadroid.onnx.qnn.QnnDeviceArch.runnerSupported()
+            val qnnSelected = qnnAvailable && imageToolOnnxEngine == NativeChatOnnxEngine.QNN
+            if (qnnAvailable) {
+                com.example.llamadroid.ui.ai.OnnxEngineSelector(
+                    npuSelected = qnnSelected,
+                    enabled = true,
+                    onSelect = { npu ->
+                        imageToolOnnxEngine = if (npu) NativeChatOnnxEngine.QNN else NativeChatOnnxEngine.ONNX_RUNTIME
+                        imageToolModel = ""
+                    }
+                )
+            }
+            if (qnnSelected) {
+                val qnnContext = androidx.compose.ui.platform.LocalContext.current
+                val qnnDb = remember(qnnContext) { com.example.llamadroid.data.db.AppDatabase.getDatabase(qnnContext) }
+                val qnnInstalled by remember(qnnDb) {
+                    qnnDb.modelDao().getModelsByType(com.example.llamadroid.data.db.ModelType.ONNX_IMAGE_GEN)
+                }.collectAsState(initial = emptyList())
+                val qnnModels = com.example.llamadroid.ui.ai.rememberQnnSelection(qnnInstalled).models.map { it.filename }
+                LlamaNativeQnnImageToolSettings(
+                    model = imageToolModel,
+                    availableModels = qnnModels,
+                    onModelChange = { imageToolModel = it },
+                    steps = imageToolSteps,
+                    onStepsChange = { imageToolSteps = it.coerceIn(1, 50) },
+                    cfg = imageToolCfg,
+                    onCfgChange = { imageToolCfg = it },
+                    seed = imageToolSeed,
+                    onSeedChange = { imageToolSeed = it },
+                    negativePrompt = imageToolNegativePrompt,
+                    onNegativePromptChange = { imageToolNegativePrompt = it }
+                )
+            } else if (imageToolEngine == NativeChatImageGenerationEngine.ONNX) {
                 LlamaNativeImageToolSettings(
                     model = imageToolModel,
                     availableModels = nativeChatImageModelOptions,
@@ -942,4 +977,33 @@ internal fun ChatSettingsState.CompactionSection() {
         }
         Switch(checked = autoCompactEnabled, onCheckedChange = { autoCompactEnabled = it })
     }
+    Text(
+        text = stringResource(R.string.native_chat_overflow_title),
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 8.dp)
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        listOf(
+            OverflowPolicy.COMPACT to R.string.native_chat_overflow_compact,
+            OverflowPolicy.TRIM to R.string.native_chat_overflow_trim,
+            OverflowPolicy.ASK to R.string.native_chat_overflow_ask
+        ).forEach { (policy, label) ->
+            FilterChip(
+                selected = overflowPolicy == policy,
+                onClick = { overflowPolicy = policy },
+                label = { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            )
+        }
+    }
+    Text(
+        text = stringResource(R.string.native_chat_overflow_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

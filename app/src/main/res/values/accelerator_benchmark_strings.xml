@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accel_bench_open">Benchmark CPU / GPU / NPU</string>
+    <string name="accel_bench_title">Accelerator benchmark</string>
+    <string name="accel_bench_intro">Runs the same short test on every engine installed on this phone and shows the speed of each. LLM: llama-bench with 128 prompt and 32 generated tokens. Stable Diffusion: one 512x512 image, 4 steps, fixed seed.</string>
+    <string name="accel_bench_llm_section">LLM (tokens per second)</string>
+    <string name="accel_bench_sd_section">Stable Diffusion (seconds, lower is better)</string>
+    <string name="accel_bench_no_llm_models">No LLM model is installed.</string>
+    <string name="accel_bench_no_sd_models">No Stable Diffusion checkpoint is installed.</string>
+    <string name="accel_bench_run_llm">Run LLM benchmark</string>
+    <string name="accel_bench_run_sd">Run image benchmark</string>
+    <string name="accel_bench_cancel">Cancel</string>
+    <string name="accel_bench_close">Close</string>
+    <string name="accel_bench_install_npu">Install NPU engines</string>
+    <string name="accel_bench_backend_cpu">CPU</string>
+    <string name="accel_bench_backend_opencl">GPU (OpenCL)</string>
+    <string name="accel_bench_backend_vulkan">GPU (Vulkan)</string>
+    <string name="accel_bench_backend_hexagon">NPU (Hexagon)</string>
+    <string name="accel_bench_state_pending">Waiting</string>
+    <string name="accel_bench_state_running">Running…</string>
+    <string name="accel_bench_state_not_installed">Not installed</string>
+    <string name="accel_bench_state_unsupported">Not supported on this device</string>
+    <string name="accel_bench_state_cancelled">Cancelled</string>
+    <string name="accel_bench_state_opencl_unavailable">OpenCL is not available on this device</string>
+    <string name="accel_bench_state_failed">Failed</string>
+    <string name="accel_bench_state_failed_detail">Failed: %1$s</string>
+    <string name="accel_bench_result_llm">Prompt %1$s t/s, generation %2$s t/s</string>
+    <string name="accel_bench_result_sd">%1$s s</string>
+    <string name="accel_bench_auto_yes">Automatic mode will use the NPU for this model.</string>
+    <string name="accel_bench_auto_no">Automatic mode will keep the current engine for this model.</string>
+    <string name="accel_bench_auto_rule">Automatic mode picks the NPU only when its generation speed is more than 1.05 times that of the best other engine and its prompt speed is not lower. Stable Diffusion automatic mode always stays on the CPU.</string>
+    <string name="accel_bench_quant_note">The NPU only accelerates matrix multiplications of these weight types: Q1_0, Q2_0, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL, MXFP4, IQ2_XXS, NVFP4, Q2_K to Q6_K, F32, F16 and BF16. Other types run on the CPU.</string>
+    <string name="accel_bench_details">Details</string>
+    <string name="accel_bench_details_hide">Hide details</string>
+    <string name="accel_bench_details_copy">Copy details</string>
+</resources>

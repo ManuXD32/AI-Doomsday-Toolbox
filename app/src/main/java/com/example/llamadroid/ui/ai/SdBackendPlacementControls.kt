@@ -49,16 +49,17 @@ private fun SdPlacementPicker(label: String, value: String, accelerator: String,
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }, modifier = modifier) {
         OutlinedTextField(
-            value = value,
+            value = sdDeviceLabel(value),
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            singleLine = true,
             modifier = Modifier.menuAnchor().fillMaxWidth()
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             listOf("cpu", accelerator).forEach { option ->
-                DropdownMenuItem(text = { Text(option) }, onClick = { onChange(option); expanded = false })
+                DropdownMenuItem(text = { Text(sdDeviceLabel(option)) }, onClick = { onChange(option); expanded = false })
             }
         }
     }

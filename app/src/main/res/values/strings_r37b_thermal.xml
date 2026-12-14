@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thermal_guard_toggle">Thermal guard (pause when hot)</string>
+    <string name="thermal_guard_desc">Checked when a run starts. Pauses the native job at 85 °C and resumes it at 70 °C. Off by default.</string>
+    <string name="thermal_guard_paused">Paused to cool down · %1$d °C</string>
+</resources>

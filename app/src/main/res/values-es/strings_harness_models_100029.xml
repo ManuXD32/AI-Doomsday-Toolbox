@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_models_back">Volver a modelos</string>
+    <string name="harness_models_title">Modelos</string>
+    <string name="harness_models_description">Añade un servidor o una cuenta y elige un modelo en el chat.</string>
+    <string name="harness_models_add_provider">Añadir proveedor</string>
+    <string name="harness_models_local_title">En este teléfono</string>
+    <string name="harness_models_local_empty">Aún no hay modelos locales. Inicia un servidor local para usar los modelos guardados en este teléfono.</string>
+    <string name="harness_models_manage_local">Gestionar servidores locales</string>
+    <string name="harness_models_yours_title">Tus proveedores</string>
+    <string name="harness_models_yours_empty">Aún no hay proveedores. Toca Añadir proveedor para conectar un servidor llama-swap o llama.cpp, o una cuenta en la nube.</string>
+    <plurals name="harness_models_count">
+        <item quantity="one">%d modelo</item>
+        <item quantity="many">%d de modelos</item>
+        <item quantity="other">%d modelos</item>
+    </plurals>
+    <plurals name="harness_models_need_context">
+        <item quantity="one">%d modelo necesita un tamaño de contexto</item>
+        <item quantity="many">%d de modelos necesitan un tamaño de contexto</item>
+        <item quantity="other">%d modelos necesitan un tamaño de contexto</item>
+    </plurals>
+    <string name="harness_models_row_summary">%1$s · %2$s</string>
+    <string name="harness_models_status_needs_key">Necesita una clave API</string>
+    <string name="harness_models_status_needs_signin">Necesita iniciar sesión</string>
+    <string name="harness_models_status_unreachable">No se puede conectar</string>
+
+    <string name="harness_models_add_title">Añadir proveedor</string>
+    <string name="harness_models_add_type">¿Qué quieres conectar?</string>
+    <string name="harness_models_type_llama_swap">Servidor llama-swap</string>
+    <string name="harness_models_type_llama_swap_hint">Muchos modelos, cargados bajo demanda.</string>
+    <string name="harness_models_type_llama_cpp">Servidor llama.cpp</string>
+    <string name="harness_models_type_llama_cpp_hint">Un modelo servido por llama-server.</string>
+    <string name="harness_models_type_openai">Otro compatible con OpenAI</string>
+    <string name="harness_models_type_openai_hint">Ollama, LM Studio, vLLM, OpenRouter y similares.</string>
+    <string name="harness_models_type_anthropic">Compatible con Anthropic</string>
+    <string name="harness_models_type_anthropic_hint">Servidores que usan la API Messages de Anthropic.</string>
+    <string name="harness_models_type_cloud">Proveedor en la nube</string>
+    <string name="harness_models_type_cloud_hint">OpenAI, Gemini, DeepSeek y más.</string>
+    <string name="harness_models_add_url">Dirección del servidor</string>
+    <string name="harness_models_add_url_hint">192.168.1.20:8080</string>
+    <string name="harness_models_add_key">Clave API (opcional)</string>
+    <string name="harness_models_add_key_hint">Déjala vacía si el servidor no usa clave. Se queda en este teléfono.</string>
+    <string name="harness_models_add_connect">Conectar</string>
+    <string name="harness_models_add_connecting">Buscando modelos…</string>
+    <string name="harness_models_add_saving">Guardando…</string>
+    <string name="harness_models_add_save_anyway">Guardar sin modelos</string>
+    <string name="harness_models_add_save_anyway_hint">Guarda el proveedor ahora. Podrás buscar sus modelos más tarde.</string>
+    <string name="harness_models_add_cloud_search">Buscar proveedores en la nube</string>
+    <string name="harness_models_add_cloud_empty">Ningún proveedor en la nube coincide.</string>
+    <string name="harness_models_add_cloud_hint">Introduces tu clave o inicias sesión en la siguiente pantalla.</string>
+
+    <string name="harness_models_provider_missing">Este proveedor ya no está disponible.</string>
+    <string name="harness_models_connection">Conexión</string>
+    <string name="harness_models_key_title">Clave API</string>
+    <string name="harness_models_key_saved">Hay una clave guardada en este teléfono.</string>
+    <string name="harness_models_key_none">No hay clave guardada.</string>
+    <string name="harness_models_key_needed">Añade tu clave API o inicia sesión para usar este proveedor.</string>
+    <string name="harness_models_models_title">Modelos</string>
+    <string name="harness_models_none">Aún no hay modelos. Toca Actualizar modelos para buscarlos.</string>
+    <string name="harness_models_refresh">Actualizar modelos</string>
+    <string name="harness_models_refreshing">Buscando modelos…</string>
+    <string name="harness_models_lookup_key_prompt">Introduce la clave API para buscar modelos. Se usa una vez y no se guarda.</string>
+    <string name="harness_models_lookup">Buscar modelos</string>
+    <string name="harness_models_context_known">Contexto de %1$s</string>
+    <string name="harness_models_context_unknown">Tamaño de contexto desconocido. Indícalo para usar este modelo.</string>
+    <string name="harness_models_use">Usar</string>
+    <string name="harness_models_in_use">En uso</string>
+    <string name="harness_models_edit_model">Editar %1$s</string>
+    <string name="harness_models_delete_title">¿Eliminar este proveedor?</string>
+    <string name="harness_models_delete_message">%1$s y su clave guardada se quitan de este teléfono. Los chats anteriores conservan su historial.</string>
+    <string name="harness_models_delete_confirm">Eliminar</string>
+    <string name="harness_models_local_provider_hint">Estos modelos se ejecutan en este teléfono. Puedes ajustar el contexto y la salida de cada modelo.</string>
+    <string name="harness_models_kind_llama_swap">llama-swap</string>
+    <string name="harness_models_kind_llama_cpp">llama.cpp</string>
+    <string name="harness_models_kind_openai">Compatible con OpenAI</string>
+    <string name="harness_models_kind_anthropic">Compatible con Anthropic</string>
+    <string name="harness_models_add_context">Tamaño de contexto (tokens)</string>
+    <string name="harness_models_add_context_hint">Se usa para los modelos que no lo indican</string>
+    <string name="harness_models_context_field">Tamaño de contexto (tokens)</string>
+    <plurals name="harness_models_set_context">
+        <item quantity="one">Fijar el contexto de %d modelo</item>
+        <item quantity="many">Fijar el contexto de %d de modelos</item>
+        <item quantity="other">Fijar el contexto de %d modelos</item>
+    </plurals>
+    <string name="harness_models_set_context_apply">Aplicar</string>
+    <string name="harness_models_ids_title">ID de los modelos</string>
+    <string name="harness_tools_mode_title">Herramientas del agente</string>
+    <string name="harness_tools_mode_description">Elige el conjunto de herramientas que recibe el agente en los chats nuevos. Las ventanas de contexto pequeñas funcionan mejor con el conjunto compacto. Un chat conserva su conjunto una vez iniciado.</string>
+    <string name="harness_tools_mode_auto">Automático</string>
+    <string name="harness_tools_mode_auto_detail">Compacto para modelos con hasta 32k de contexto y estándar para los mayores.</string>
+    <string name="harness_tools_mode_compact">Compacto</string>
+    <string name="harness_tools_mode_compact_detail">Un conjunto de herramientas más pequeño con instrucciones más cortas, para cualquier modelo.</string>
+    <string name="harness_tools_mode_full">Completo</string>
+    <string name="harness_tools_mode_full_detail">El conjunto de herramientas estándar para cualquier modelo.</string>
+    <string name="harness_compact_chat_hint">Este modelo tiene poco contexto.</string>
+    <string name="harness_compact_chat_action">Iniciar chat compacto</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="thermal_guard_toggle">Protección térmica (pausar si está caliente)</string>
+    <string name="thermal_guard_desc">Se comprueba al iniciar la ejecución. Pausa el proceso nativo a 85 °C y lo reanuda a 70 °C. Desactivada por defecto.</string>
+    <string name="thermal_guard_paused">En pausa para enfriar · %1$d °C</string>
+</resources>

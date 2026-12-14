@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_device_cpu">CPU</string>
+    <string name="sd_device_gpu_vulkan">GPU (Vulkan)</string>
+    <string name="sd_device_gpu_opencl">GPU (OpenCL)</string>
+    <string name="sd_device_npu">NPU</string>
+    <string name="sd_placement_summary">Codificador de texto: %1$s · Difusión: %2$s · VAE: %3$s</string>
+</resources>

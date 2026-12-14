@@ -23,7 +23,8 @@ import com.example.llamadroid.data.repository.normalizedManagedToolDefaults
 import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.service.LlamaServerLauncher
 import com.example.llamadroid.service.LlamaServerSessionLogStore
-import com.example.llamadroid.service.ManagedLlamaServerCoordinator
+import com.example.llamadroid.service.LlamaSessionPinnedLines
+import com.example.llamadroid.service.PinnedLines
 import com.example.llamadroid.service.ManagedLlamaServerException
 import com.example.llamadroid.service.NativeChatServerStartException
 import com.example.llamadroid.util.GGUFParser
@@ -56,9 +57,6 @@ data class ServerActionState(
     val error: String? = null
 )
 
-/** A start refused for low RAM; the screen asks whether to start [server] anyway. */
-data class LowRamStartPrompt(val server: UnifiedServer, val message: String)
-
 /**
  * Single state holder for the unified server UI: the Servers screen, the strip card, the detail
  * sheet, the editor and the picker all observe this and call these actions, so status, progress
@@ -82,11 +80,6 @@ class ServerRegistryViewModel(application: Application) : AndroidViewModel(appli
      */
     val serversIncludingEasy: StateFlow<List<UnifiedServer>> = registry.observeServers(includeEasy = true)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
-
-    private val _lowRamPrompt = MutableStateFlow<LowRamStartPrompt?>(null)
-
-    /** Non-null while the "not enough free memory" confirmation should be shown. */
-    val lowRamPrompt: StateFlow<LowRamStartPrompt?> = _lowRamPrompt.asStateFlow()
 
     private val _actions = MutableStateFlow<Map<String, ServerActionState>>(emptyMap())
 
@@ -128,13 +121,7 @@ class ServerRegistryViewModel(application: Application) : AndroidViewModel(appli
                 setAction(key, null)
                 throw cancel
             } catch (throwable: Throwable) {
-                if (throwable is ManagedLlamaServerException &&
-                    throwable.code == ManagedLlamaServerCoordinator.CODE_INSUFFICIENT_RAM) {
-                    setAction(key, null)
-                    _lowRamPrompt.value = LowRamStartPrompt(server, throwable.message.orEmpty())
-                } else {
-                    setAction(key, ServerActionState(error = failureText(throwable, fallbackRes)))
-                }
+                setAction(key, ServerActionState(error = failureText(throwable, fallbackRes)))
             } finally {
                 jobs.remove(key)
             }
@@ -142,27 +129,16 @@ class ServerRegistryViewModel(application: Application) : AndroidViewModel(appli
     }
 
     /** Start a local server; the progress text arrives through [actions]. Remote servers are ignored. */
-    fun start(server: UnifiedServer, allowLowRam: Boolean = false) {
+    fun start(server: UnifiedServer) {
         if (server.kind == UnifiedServerKind.REMOTE) return
         runAction(server, R.string.managed_llama_start_failed) { onStatus ->
-            registry.start(server, onStatus, allowLowRam)
+            registry.start(server, onStatus)
         }
     }
 
     fun restart(server: UnifiedServer) {
         if (server.kind == UnifiedServerKind.REMOTE) return
         runAction(server, R.string.managed_llama_start_failed) { onStatus -> registry.restart(server, onStatus) }
-    }
-
-    /** "Start anyway" in the low-RAM dialog: retry once without the RAM refusal. */
-    fun confirmLowRamStart() {
-        val prompt = _lowRamPrompt.value ?: return
-        _lowRamPrompt.value = null
-        start(prompt.server, allowLowRam = true)
-    }
-
-    fun dismissLowRamPrompt() {
-        _lowRamPrompt.value = null
     }
 
     /** Stop (or cancel an in-flight start of) a local server. */
@@ -235,6 +211,12 @@ class ServerRegistryViewModel(application: Application) : AndroidViewModel(appli
         return withContext(Dispatchers.IO) { logStore.read(LlamaServerCardEntity.sessionIdForCard(cardId)) }
     }
 
+    suspend fun readPinnedLines(server: UnifiedServer): PinnedLines {
+        val cardId = server.cardId?.takeIf { server.kind == UnifiedServerKind.LOCAL_MANAGED }
+            ?: return PinnedLines(null, emptyList())
+        return withContext(Dispatchers.IO) { LlamaSessionPinnedLines(app).read(LlamaServerCardEntity.sessionIdForCard(cardId)) }
+    }
+
     fun clearLogs(server: UnifiedServer) {
         val cardId = server.cardId ?: return
         LlamaServerLauncher.clearSessionLogs(app, LlamaServerCardEntity.sessionIdForCard(cardId))
@@ -305,9 +287,12 @@ class ServerRegistryViewModel(application: Application) : AndroidViewModel(appli
                 start(UnifiedServer(
                     rowId = ids.serverRowId, cardId = ids.cardId, kind = UnifiedServerKind.LOCAL_MANAGED,
                     name = card?.name ?: name, engine = LlamaServerEntity.ENGINE_LLAMA_SERVER,
-                    modelName = profile.modelPath.substringAfterLast('/'), host = "127.0.0.1",
+                    // host is the connect host (loopback, as in LlamaServerRegistry); the bind host lives in the profile.
+                    modelName = profile.modelPath.substringAfterLast('/'), host = SERVER_HOST_LOOPBACK,
                     port = card?.port ?: profile.serverPort, status = UnifiedServerStatus.STOPPED,
-                    errorCode = null, boundChatCount = 0, allowWearStart = allowWearStart, isEasy = false
+                    errorCode = null, boundChatCount = 0, allowWearStart = allowWearStart, isEasy = false,
+                    lanVisible = isRemoteServerHost(profile.host),
+                    engineSelection = profile.nativeBinarySelection
                 ))
             }
             Result.success(ids.serverRowId)

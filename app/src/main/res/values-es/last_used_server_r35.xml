@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="last_used_server_none">Aún no hay servidor. Crea uno en Chats.</string>
+    <string name="last_used_server_not_local">\"%1$s\" es un servidor remoto y no se puede iniciar en este teléfono.</string>
+</resources>

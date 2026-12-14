@@ -89,7 +89,7 @@ internal data class AgentRemoteStreamSnapshot(
  * Isolates remote HTTP/SSE parsing from the main UI process. Binder messages carry metadata only;
  * bounded app-private files carry the request and final result.
  */
-class AgentRemoteChatWorkerService : Service() {
+class AgentRemoteChatWorkerService : com.example.llamadroid.util.LocalizedService() {
     private val gson = Gson()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()

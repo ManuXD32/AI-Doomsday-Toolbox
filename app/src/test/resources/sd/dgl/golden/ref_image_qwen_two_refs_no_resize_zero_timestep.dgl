@@ -1,0 +1,53 @@
+# version: 0.0.0
+# Reference image editing
+
+var {
+    model_path = "/models/Qwen-Image-Edit-2509-Q4_K_S.gguf"
+    text_path = "/models/Qwen2.5-VL-7B-Instruct-Q8_0.gguf"
+    vision_path = "/models/Qwen2.5-VL-7B-Instruct.mmproj-Q8_0.gguf"
+    vae_path = "/models/qwen_image_vae.safetensors"
+    reference_0_path = "/in/ref0.png"
+    reference_1_path = "/in/ref1.png"
+    output_path = "/out/edit.png"
+    prompt = "change the sign text"
+    negative_prompt = ""
+    seed = 42
+    rng_type = "cuda"
+    steps = 20
+    cfg_scale = 2.5
+    method = "euler"
+    scheduler = "discrete"
+    width = 1024
+    height = 768
+}
+
+fn main() {
+    reference_0 = image::load(reference_0_path)
+
+    model = load_dit(model_path, family = "qwen_image", model_args = "qwen_image_zero_cond_t=true", params_backend = "cpu")
+    text = load_text_encoder(text_path, family = "qwen_image", model_args = "qwen_image_zero_cond_t=true", vision_path = vision_path, params_backend = "cpu")
+    vae = load_vae(vae_path, family = "qwen_image", model_args = "qwen_image_zero_cond_t=true", params_backend = "cpu")
+
+    encode_rng = make_rng(rng_type, seed = seed)
+    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    reference_0_original = image::to_f32(reference_0, channels = 3)
+    reference_0_pixels = reference_0_original
+    reference_latent_0 = vae_to_dit_latents(vae, vae_encode(vae, reference_0_pixels, rng = encode_rng))
+    reference_1 = image::load(reference_1_path)
+    reference_1_original = image::to_f32(reference_1, channels = 3)
+    reference_1_pixels = reference_1_original
+    reference_latent_1 = vae_to_dit_latents(vae, vae_encode(vae, reference_1_pixels, rng = encode_rng))
+
+    positive = encode_prompt(text, prompt, width = width, height = height, media = [reference_0_original, reference_1_original])
+    negative = encode_prompt(text, negative_prompt, width = width, height = height, media = [reference_0_original, reference_1_original])
+    pos = predictor(model, positive, ref_latents = [reference_latent_0, reference_latent_1], ref_index_mode = "decrease", force_ref_timestep_zero = true)
+    neg = predictor(model, negative, ref_latents = [reference_latent_0, reference_latent_1], ref_index_mode = "decrease", force_ref_timestep_zero = true)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = scheduler, flow_shift = 3.0)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = guided, method = method, rng = rng)
+    image = vae_decode(vae, dit_to_vae_latents(vae, latent))
+    image::save(output_path, image)
+    return {image = image, latent = latent}
+}

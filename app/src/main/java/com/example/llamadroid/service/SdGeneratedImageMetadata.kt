@@ -97,12 +97,19 @@ data class SdGeneratedImageMetadata(
     val adetailerConfidence: Float? = null,
     val adetailerDenoisingStrength: Float? = null,
     val adetailerOutcome: String? = null,
+    /** Regions the detector found ("ADetailer detected N object(s)"); null when ADetailer did not run or the line was missing. */
+    val adetailerDetectedCount: Int? = null,
     val workflowPresetId: String? = null,
     val workflowBundleId: String? = null,
-    val workflowRevision: String? = null
+    val workflowRevision: String? = null,
+    /** Native sd binary that really ran (e.g. libsd_snapdragon_opencl.so); null for old metadata. */
+    val sdEngineBinary: String? = null,
+    val sdEffectiveRuntimeBackend: String? = null,
+    /** Non-blank when the run fell back to the CPU engine; holds the short reason. */
+    val sdEngineFallbackReason: String? = null
 ) {
     val modeEnum: SDMode
-        get() = runCatching { SDMode.valueOf(mode) }.getOrDefault(SDMode.TXT2IMG)
+        get() = runCatching { SDMode.valueOf(if (mode == "INPAINT") "IMG2IMG" else mode) }.getOrDefault(SDMode.TXT2IMG)
 
     fun promptSnippet(maxLength: Int = 80): String =
         if (prompt.length <= maxLength) prompt else prompt.take(maxLength - 1).trimEnd() + "..."
@@ -203,9 +210,13 @@ data class SdGeneratedImageMetadata(
         put("adetailerConfidence", adetailerConfidence?.toDouble())
         put("adetailerDenoisingStrength", adetailerDenoisingStrength?.toDouble())
         put("adetailerOutcome", adetailerOutcome)
+        put("adetailerDetectedCount", adetailerDetectedCount)
         put("workflowPresetId", workflowPresetId)
         put("workflowBundleId", workflowBundleId)
         put("workflowRevision", workflowRevision)
+        put("sdEngineBinary", sdEngineBinary)
+        put("sdEffectiveRuntimeBackend", sdEffectiveRuntimeBackend)
+        put("sdEngineFallbackReason", sdEngineFallbackReason)
     }
 
     fun writeToFile(target: File = File(metadataPath)) {
@@ -227,7 +238,7 @@ data class SdGeneratedImageMetadata(
             stageTimings: SdStageTimings = SdStageTimings()
         ): SdGeneratedImageMetadata =
             SdGeneratedImageMetadata(
-                mode = config.mode.name,
+                mode = sdMetadataModeName(config),
                 prompt = config.prompt,
                 negativePrompt = config.negativePrompt,
                 modelPath = config.modelPath,
@@ -312,6 +323,7 @@ data class SdGeneratedImageMetadata(
                 adetailerModelName = config.adetailer?.modelPath?.let { File(it).name },
                 adetailerConfidence = config.adetailer?.confidence,
                 adetailerDenoisingStrength = config.adetailer?.denoisingStrength,
+                adetailerDetectedCount = if (config.adetailer != null) stageTimings.adetailerDetected else null,
                 workflowPresetId = config.workflowPresetId,
                 workflowBundleId = config.workflowBundleId,
                 workflowRevision = config.workflowRevision
@@ -328,8 +340,8 @@ data class SdGeneratedImageMetadata(
                 negativePrompt = "",
                 modelPath = config.modelPath,
                 modelName = File(config.modelPath).name,
-                width = 0,
-                height = 0,
+                width = imageBounds(outputFile).first,
+                height = imageBounds(outputFile).second,
                 steps = config.upscaleRepeats,
                 cfgScale = 0f,
                 seed = -1L,
@@ -395,6 +407,32 @@ data class SdGeneratedImageMetadata(
                 metadataPath = metadataFileForImage(outputFile).absolutePath,
                 generationDurationMs = generationDurationMs
             )
+
+        /** Decoded pixel size of an image file without loading it; (0, 0) when unreadable. */
+        fun imageBounds(file: File): Pair<Int, Int> = runCatching {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.absolutePath, opts)
+            opts.outWidth.coerceAtLeast(0) to opts.outHeight.coerceAtLeast(0)
+        }.getOrDefault(0 to 0)
+
+        /**
+         * Records the engine that really produced [imageFile] into its sidecar (call right after
+         * the metadata is written). [fallbackReason] non-blank marks a CPU fallback. No-op without a sidecar.
+         */
+        fun recordEngine(
+            imageFile: File,
+            engineBinary: String?,
+            effectiveBackend: String?,
+            fallbackReason: String? = null
+        ) {
+            val sidecar = metadataFileForImage(imageFile)
+            val current = fromFile(sidecar) ?: return
+            current.copy(
+                sdEngineBinary = engineBinary,
+                sdEffectiveRuntimeBackend = effectiveBackend,
+                sdEngineFallbackReason = fallbackReason?.ifBlank { null }
+            ).writeToFile(sidecar)
+        }
 
         fun fromFile(file: File): SdGeneratedImageMetadata? {
             if (!file.isFile) return null
@@ -511,9 +549,13 @@ data class SdGeneratedImageMetadata(
                 adetailerConfidence = parseOptionalFloat(json, "adetailerConfidence"),
                 adetailerDenoisingStrength = parseOptionalFloat(json, "adetailerDenoisingStrength"),
                 adetailerOutcome = json.optString("adetailerOutcome").ifBlank { null },
+                adetailerDetectedCount = json.optInt("adetailerDetectedCount", -1).takeIf { it >= 0 },
                 workflowPresetId = json.optString("workflowPresetId").ifBlank { null },
                 workflowBundleId = json.optString("workflowBundleId").ifBlank { null },
-                workflowRevision = json.optString("workflowRevision").ifBlank { null }
+                workflowRevision = json.optString("workflowRevision").ifBlank { null },
+                sdEngineBinary = json.optString("sdEngineBinary").ifBlank { null },
+                sdEffectiveRuntimeBackend = json.optString("sdEffectiveRuntimeBackend").ifBlank { null },
+                sdEngineFallbackReason = json.optString("sdEngineFallbackReason").ifBlank { null }
             )
 
         private fun parseSamplingMethod(value: String): SamplingMethod =

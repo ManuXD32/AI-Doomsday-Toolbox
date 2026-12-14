@@ -553,6 +553,9 @@ internal object HarnessTransferCodec {
                     return FileVisitResult.CONTINUE
                 }
                 val path = "$prefix/$relative"
+                if (prefix == DSH_HOME_PREFIX && HarnessTransferSessionCodec.isSupersededGeneration(file)) {
+                    return FileVisitResult.CONTINUE
+                }
                 val entryKind = kind(path, false)
                 val symlink = Files.isSymbolicLink(file)
                 if (!symlink) require(Files.isRegularFile(file, *NOFOLLOW)) { "TRANSFER_SPECIAL_FILE_FORBIDDEN" }
@@ -576,7 +579,7 @@ internal object HarnessTransferCodec {
                 val digest = linkBytes?.let(::sha256) ?: sanitizedSettings?.let(::sha256) ?: sha256(file.toFile(), cancellation)
                 val session: TransferSession? = if (entryKind == "session") {
                     val parts = path.split('/')
-                    require(parts.size == 5 && parts[1] == "sessions" && parts[4] == "session.v3.jsonl.zstd") {
+                    require(HarnessTransferSessionCodec.isSessionLogArchivePath(path)) {
                         "TRANSFER_SESSION_PATH_INVALID"
                     }
                     FileInputStream(file.toFile()).use {
@@ -690,7 +693,7 @@ internal object HarnessTransferCodec {
                 cancellation.check(TransferWorkPhase.SCAN)
                 val relative = dshHome.toPath().relativize(file).toString().replace(File.separatorChar, '/')
                 val path = "$DSH_HOME_PREFIX/$relative"
-                if (isSessionArchivePath(path)) {
+                if (isSessionArchivePath(path) && !HarnessTransferSessionCodec.isSupersededGeneration(file)) {
                     require(!Files.isSymbolicLink(file) && Files.isRegularFile(file, *NOFOLLOW)) {
                         "TRANSFER_SESSION_SYMLINK_FORBIDDEN"
                     }
@@ -738,7 +741,8 @@ internal object HarnessTransferCodec {
                 cancellation.check(TransferWorkPhase.SCAN)
                 val relative = dshHome.toPath().relativize(file).toString().replace(File.separatorChar, '/')
                 val path = "$DSH_HOME_PREFIX/$relative"
-                if (!isSessionArchivePath(path) || Files.isSymbolicLink(file) || !Files.isRegularFile(file, *NOFOLLOW)) {
+                if (!isSessionArchivePath(path) || Files.isSymbolicLink(file) || !Files.isRegularFile(file, *NOFOLLOW) ||
+                    HarnessTransferSessionCodec.isSupersededGeneration(file)) {
                     return FileVisitResult.CONTINUE
                 }
                 FileInputStream(file.toFile()).use { input ->
@@ -1087,7 +1091,7 @@ internal object HarnessTransferCodec {
     }
 
     private fun isSessionArchivePath(path: String): Boolean =
-        Regex("^dsh_home/sessions/[^/]+/[^/]+/session\\.v3\\.jsonl\\.zstd$").matches(path)
+        HarnessTransferSessionCodec.isSessionLogArchivePath(path)
 
     private fun isConfigurationPath(path: String): Boolean {
         val lower = path.lowercase()

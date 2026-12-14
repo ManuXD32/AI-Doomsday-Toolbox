@@ -298,8 +298,8 @@ data class HarnessPayload(
     val installGuestPath: String = "/opt/adt-harness"
 ) {
     init {
-        require(version == "0.1.6-alpha.2") { "Unexpected DeepSeek Harness version" }
-        require(commit == "ddefc45fbc7f8e46dd73185e68295696d1297887") {
+        require(version == "0.2.2-rc.5") { "Unexpected DeepSeek Harness version" }
+        require(commit == "9c2670d3bce5275e0d1610272958121af87787bb") {
             "Unexpected DeepSeek Harness commit"
         }
         require(archiveAsset.startsWith("harness/") && !archiveAsset.contains("..")) {

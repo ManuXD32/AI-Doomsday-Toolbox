@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="r45_npu_iova_draft_failed" tools:ignore="TypographyDashes">The NPU address space is full even with --no-host. Turn off the draft model (speculative draft or MTP draft file) first, then try again. If it still fails, switch the engine to Automatic or CPU, or use a smaller quantization or context.</string>
+    <plurals name="r45_idle_stop_line">
+        <item quantity="one">Stopped after %1$d min idle</item>
+        <item quantity="other">Stopped after %1$d min idle</item>
+    </plurals>
+</resources>

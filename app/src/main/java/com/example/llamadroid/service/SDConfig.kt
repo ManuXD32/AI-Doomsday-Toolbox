@@ -83,8 +83,22 @@ data class SDConfig(
     val textualInversionPath: String? = null,
     // PhotoMaker (optional)
     val photoMakerPath: String? = null,
-    // IP-Adapter (classic and Plus share the same upstream CLI flags)
+    /** PhotoMaker v2 runs as a DGL script and needs ID photos plus a precomputed InsightFace `.npy` embedding. */
+    val photoMakerIdImagesDir: String? = null,
+    val photoMakerIdEmbeddingPath: String? = null,
+    /** Percent of steps rendered without the identity before it is applied. */
+    val photoMakerStyleStrength: Float = 20f,
+    // IP-Adapter runs as a DGL script (SD1.5, SD1.5 Plus, SDXL)
     val ipAdapter: SdIpAdapterConfig? = null,
+    /** Skip-layer guidance (DGL `slg`); null [slgScale] disables it. [skipLayers] is `7,8,9` or `[7,8,9]`. */
+    val slgScale: Float? = null,
+    val skipLayers: String = "",
+    val skipLayerStart: Float? = null,
+    val skipLayerEnd: Float? = null,
+    /** Reference-image options for edit models (DGL `ref_index_mode`, forced reference timestep, pre-VAE resize). */
+    val refIndexMode: String? = null,
+    val forceRefTimestepZero: Boolean = false,
+    val resizeRefBeforeVae: Boolean = true,
     val adetailer: SdADetailerConfig? = null,
     // Dedicated ADetailer preserves the source resolution unless the user
     // explicitly opts into resizing the entire source before detection.
@@ -192,3 +206,14 @@ enum class SdScheduler(val cliName: String) {
         }
     }
 }
+
+/** Upper bound for the VAE tile overlap fraction; sd-cli rejects 1.0 (tiles would not advance). */
+const val SD_VAE_TILE_OVERLAP_MAX = 0.9f
+
+/** Schedulers whose sigma curves need at least two steps (sd-cli fails with a single step). */
+fun SdScheduler.needsMultipleSteps(): Boolean =
+    this == SdScheduler.KARRAS || this == SdScheduler.EXPONENTIAL || this == SdScheduler.GITS
+
+/** Scheduler to pass to the engine: null (no `--scheduler`) when [steps] < 2 and [scheduler] needs several steps. */
+fun sdEffectiveScheduler(steps: Int, scheduler: SdScheduler?): SdScheduler? =
+    if (scheduler != null && steps < 2 && scheduler.needsMultipleSteps()) null else scheduler

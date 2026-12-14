@@ -34,7 +34,9 @@ class ModelArtifactDiscardPolicyTest {
         assertEquals(
             listOf(
                 destination.canonicalFile.path,
-                File(destination.parentFile, "${destination.name}.part").canonicalFile.path
+                File(destination.parentFile, "${destination.name}.part").canonicalFile.path,
+                File(destination.parentFile, "${destination.name}.part.resume").canonicalFile.path,
+                File(destination.parentFile, "${destination.name}.part.resume.tmp").canonicalFile.path
             ),
             candidates.map { it.path }
         )

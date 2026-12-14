@@ -5,7 +5,7 @@ import com.example.llamadroid.service.SamplingMethod
 import com.example.llamadroid.service.SdScheduler
 
 /** Model families Easy mode knows fixed image settings for. */
-enum class EasyImageKind { SD15_SDCPP, SDXL_TURBO, FLUX_SCHNELL, ONNX_SD15 }
+enum class EasyImageKind { SD15_SDCPP, SD15_LCM, SDXS, SDXL_TURBO, FLUX_SCHNELL, ONNX_SD15 }
 
 /**
  * Fixed standard settings for one image model family. [sizes] lists the allowed canvases;
@@ -19,7 +19,9 @@ data class EasyImagePreset(
     val sampler: SamplingMethod?,
     val scheduler: SdScheduler?,
     val sizes: List<Pair<Int, Int>>,
-    val negativePrompt: String? = null
+    val negativePrompt: String? = null,
+    /** Strength of the curated LCM-LoRA that Easy adds to the launch (SD15_LCM only). */
+    val loraStrength: Float? = null
 ) {
     val defaultSize: Pair<Int, Int> get() = sizes.first()
 }
@@ -37,6 +39,8 @@ object EasyImagePresets {
 
     // Steps, CFG and sampler come from the shared bundle defaults; sizes stay Easy's own grid.
     private val sd15 = checkNotNull(SdBundleGenerationDefaults.forFileId("sd15-q4"))
+    private val sd15Lcm = checkNotNull(SdBundleGenerationDefaults.forBundle(SdBundleGenerationDefaults.SD15_LCM_BUNDLE_ID))
+    private val sdxs = SdBundleGenerationDefaults.sdxs()
     private val sdxlTurbo = checkNotNull(SdBundleGenerationDefaults.forFileId("sdxl-turbo-q4"))
     private val fluxSchnell = checkNotNull(SdBundleGenerationDefaults.forFileId("flux-schnell-q4"))
 
@@ -45,6 +49,18 @@ object EasyImagePresets {
             EasyImageKind.SD15_SDCPP, steps = sd15.steps, cfgScale = sd15.cfg,
             sampler = sd15.sampler, scheduler = SdScheduler.DISCRETE,
             sizes = sd15Sizes, negativePrompt = SD_NEGATIVE
+        ),
+        // LCM: the bundle's 4 steps / CFG 1 / lcm sampler plus the LoRA; cfg 1 makes a negative prompt moot.
+        EasyImagePreset(
+            EasyImageKind.SD15_LCM, steps = sd15Lcm.steps, cfgScale = sd15Lcm.cfg,
+            sampler = sd15Lcm.sampler, scheduler = SdScheduler.DISCRETE,
+            sizes = sd15Sizes, loraStrength = sd15Lcm.loraStrength
+        ),
+        // SDXS-512: one step, cfg 1, euler, 512 only, no negative prompt.
+        EasyImagePreset(
+            EasyImageKind.SDXS, steps = sdxs.steps, cfgScale = sdxs.cfg,
+            sampler = sdxs.sampler, scheduler = SdScheduler.DISCRETE,
+            sizes = listOf(512 to 512)
         ),
         EasyImagePreset(
             EasyImageKind.SDXL_TURBO, steps = sdxlTurbo.steps, cfgScale = sdxlTurbo.cfg,

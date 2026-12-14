@@ -7,6 +7,7 @@ import com.example.llamadroid.onnx.OnnxBundleValidator
 import com.example.llamadroid.onnx.OnnxTtsBundleValidator
 import com.example.llamadroid.sd.SdArtifactFormat
 import com.example.llamadroid.sd.SdArtifactInspector
+import com.example.llamadroid.sd.SdGgufLlmEvidence
 import com.example.llamadroid.sd.SdArtifactRole
 import com.example.llamadroid.sd.SdInspectionConfidence
 import java.io.ByteArrayOutputStream
@@ -67,7 +68,7 @@ object ModelArtifactRecognizer {
         }
 
         val extension = target.extension.lowercase(Locale.US)
-        if (extension in setOf("gguf", "safetensors", "ckpt", "pt", "pth", "bin")) {
+        if (extension in setOf("gguf", "gguf_file", "safetensors", "ckpt", "pt", "pth", "bin")) {
             val inspection = runCatching { SdArtifactInspector.inspect(target) }.getOrNull()
             if (inspection != null && inspection.isStructurallyUsable) {
                 // Native TTS GGUFs are structurally close to language models;
@@ -92,16 +93,22 @@ object ModelArtifactRecognizer {
                 val role = inspection.detectedRole
                 val confidence = inspection.confidence.toArtifactConfidence()
                 val structurallyConfident = confidence == ArtifactConfidence.HIGH
+                val ggufKind = SdGgufLlmEvidence.kindOf(inspection)
                 when (role) {
                     SdArtifactRole.LLM, SdArtifactRole.LLM_VISION -> {
+                        // MTP heads run as draft models; engram tables are their own runtime type.
+                        val runtimeRole = when {
+                            role == SdArtifactRole.LLM_VISION -> role.storedValue
+                            ggufKind == SdGgufLlmEvidence.KIND_MTP_HEAD -> "draft"
+                            ggufKind == SdGgufLlmEvidence.KIND_ENGRAM_TABLE -> "engram_table"
+                            else -> role.storedValue
+                        }
                         return ArtifactRecognitionResult(
                             family = ModelFamily.LLM,
-                            detectedType = if (role == SdArtifactRole.LLM_VISION) {
-                                ModelType.VISION_PROJECTOR.name
-                            } else {
-                                ModelType.LLM.name
-                            },
-                            role = role.storedValue,
+                            detectedType = ModelSourceRepository.runtimeModelTypeFor(ModelFamily.LLM, runtimeRole)
+                                .let { if (it == ModelType.MMPROJ) ModelType.VISION_PROJECTOR else it }
+                                .name,
+                            role = runtimeRole,
                             confidence = confidence,
                             isStructurallyValid = true,
                             requiresManualPromotion = !structurallyConfident,
@@ -385,28 +392,41 @@ object ModelArtifactRecognizer {
                 SdArtifactRole.LLM_VISION
             else -> SdArtifactRole.LLM
         }
+        val engramRequested = requestedRole in setOf("engram", "engram_table", "ple", "llm_engram")
         val inspection = runCatching { SdArtifactInspector.inspect(target, expectedRole) }.getOrNull()
         val detectedRole = inspection?.detectedRole
-        val roleMatches = when (expectedRole) {
-            SdArtifactRole.LORA -> detectedRole == SdArtifactRole.LORA
-            SdArtifactRole.LLM_VISION -> detectedRole == SdArtifactRole.LLM_VISION ||
+        val ggufKind = SdGgufLlmEvidence.kindOf(inspection)
+        val companionKind = ggufKind == SdGgufLlmEvidence.KIND_ENGRAM_TABLE ||
+            ggufKind == SdGgufLlmEvidence.KIND_MMPROJ
+        val roleMatches = when {
+            // The engram contract: one per_layer_token_embd.weight tensor, nothing else.
+            engramRequested -> ggufKind == SdGgufLlmEvidence.KIND_ENGRAM_TABLE
+            expectedRole == SdArtifactRole.LORA -> detectedRole == SdArtifactRole.LORA
+            expectedRole == SdArtifactRole.LLM_VISION -> detectedRole == SdArtifactRole.LLM_VISION ||
                 isVisionProjectorEvidence(inspection)
+            // A table or projector is never a runnable main/draft model, even when forced.
+            companionKind -> false
             else -> detectedRole == SdArtifactRole.LLM && !isVisionProjectorEvidence(inspection)
         }
+        // Roles that need their own structural evidence cannot be overridden by the user.
+        val evidenceRequired = engramRequested || expectedRole == SdArtifactRole.LLM_VISION ||
+            companionKind
         // Base, draft, and embedding rows intentionally share the GGUF LLM
         // structure. Adapters and vision projectors must still carry the
         // matching structural role; a filename or user-selected type cannot
         // turn a base model into either companion.
-        val confidenceAcceptable = when (expectedRole) {
-            SdArtifactRole.LORA -> inspection?.confidence in setOf(
+        val confidenceAcceptable = when {
+            expectedRole == SdArtifactRole.LORA -> inspection?.confidence in setOf(
                 SdInspectionConfidence.HIGH,
                 SdInspectionConfidence.MEDIUM,
                 SdInspectionConfidence.LOW
             )
+            // A role the user chose explicitly is accepted at any confidence for a usable container.
+            allowClassificationMismatch -> inspection != null
             else -> inspection?.confidence == SdInspectionConfidence.HIGH
         }
         val valid = inspection?.isStructurallyUsable == true &&
-            (roleMatches || allowClassificationMismatch) && confidenceAcceptable
+            (roleMatches || allowClassificationMismatch && !evidenceRequired) && confidenceAcceptable
         val runtimeRole = role?.trim()?.takeIf { it.isNotBlank() }
             ?: detectedRole?.storedValue
             ?: "llm"
@@ -422,6 +442,7 @@ object ModelArtifactRecognizer {
                 valid -> "Language model GGUF validated for the selected role"
                 inspection?.isStructurallyUsable != true -> "Language model GGUF structure could not be validated"
                 !roleMatches && !allowClassificationMismatch -> "Detected artifact role contradicts the selected LLM role"
+                !roleMatches && evidenceRequired -> "Detected artifact role contradicts the selected LLM role"
                 !roleMatches -> "Artifact structure is valid; selected LLM role differs from detected evidence"
                 else -> "Language model GGUF evidence is not strong enough for automatic promotion"
             },

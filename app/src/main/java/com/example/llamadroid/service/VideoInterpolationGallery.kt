@@ -1,6 +1,7 @@
 package com.example.llamadroid.service
 
 import android.content.Context
+import com.example.llamadroid.media.VideoProcessingMetadata
 import org.json.JSONObject
 import java.io.File
 
@@ -43,6 +44,8 @@ object VideoInterpolationGalleryStore {
         val id = "interpolation_$createdAt"
         val video = File(root(context), "$id.mp4")
         source.copyTo(video, overwrite = true)
+        VideoProcessingMetadata.sidecarFor(source).takeIf { it.isFile }
+            ?.copyTo(VideoProcessingMetadata.sidecarFor(video), overwrite = true)
         val metadata = File(root(context), "$id.json")
         val json = JSONObject().apply {
             put("schemaVersion", SCHEMA_VERSION)

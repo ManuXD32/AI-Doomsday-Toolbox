@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="llm_npu_iova_no_host_failed" tools:ignore="TypographyDashes">This model does not fit the NPU address space, even with --no-host. Switch the engine to Automatic or CPU, or use a smaller quantization or a smaller context.</string>
+</resources>

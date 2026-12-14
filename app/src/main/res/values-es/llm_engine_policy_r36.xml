@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_engine_failed_explicit">%1$s falló: %2$s. El motor no se cambió automáticamente. Elige Automático o un motor de CPU en la tarjeta Motor de este servidor.</string>
+    <string name="llm_engine_auto_cpu_notice">%1$s falló, ejecutando en CPU: %2$s</string>
+    <string name="llm_engine_module_missing">su módulo de motor no está instalado y se encontró %1$s en su lugar</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_chat_sd_engine_hint">Same engine as Settings → General; changing it here changes it everywhere.</string>
+    <string name="native_chat_qnn_settings_title">Snapdragon NPU image settings</string>
+    <string name="native_chat_qnn_settings_desc">Runs an installed NPU model. Size is fixed at 512x512; steps 1 to 50.</string>
+    <string name="native_chat_qnn_no_models">No NPU model is installed. Download one in Image Generation first.</string>
+    <string name="native_chat_qnn_unsupported">The Snapdragon NPU engine is not supported on this device. Choose ONNX Runtime in the chat image tool settings.</string>
+    <string name="native_chat_qnn_license_required">Accept the Snapdragon NPU license notice once in Image Generation (choose the NPU engine) before using it from chat.</string>
+    <string name="native_chat_qnn_module_missing">The Snapdragon NPU module is not installed. Open Image Generation, choose the NPU engine and let it install once, then try again.</string>
+    <string name="native_chat_qnn_model_missing">No Snapdragon NPU model is installed. Download one in Image Generation, then select it in the chat image tool settings.</string>
+</resources>

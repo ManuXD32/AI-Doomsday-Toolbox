@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_upscale_error_not_enlarged">El escalador falló y devolvió la imagen original. Puede que el modelo de escalado no sea compatible o que el motor esté desactualizado. Prueba con otro modelo de escalado.</string>
+    <string name="workflow_upscaler_none_hint">No hay ningún modelo de escalado instalado. Añade uno en Modelos SD para usar Ampliar.</string>
+    <string name="workflow_upscaler_open_sd_models">Abrir Modelos SD</string>
+</resources>

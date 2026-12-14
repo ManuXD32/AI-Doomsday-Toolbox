@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_agent_diagnostics_hint">Las métricas de decodificación especulativa son solo diagnóstico de lectura.</string>
+    <string name="chat_agent_diagnostics_open">Diagnóstico del servidor</string>
+    <string name="chat_agent_diagnostics_title">Diagnóstico del servidor</string>
+    <string name="chat_agent_diagnostics_bounded">Ejecuciones más recientes mostradas: %1$d.</string>
+</resources>

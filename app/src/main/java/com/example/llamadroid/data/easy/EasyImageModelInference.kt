@@ -12,8 +12,8 @@ private val XL_TOKEN = Regex("(^|[^a-z0-9])xl([^a-z0-9]|$)")
 
 /**
  * Picks the preset family for an imported model: ONNX bundles use the ONNX SD1.5 preset,
- * flux/schnell weights use the Flux preset, SDXL + turbo uses the SDXL-Turbo preset and
- * everything else falls back to SD1.5.
+ * "sdxs" uses the SDXS preset, flux/schnell weights use the Flux preset, SDXL + turbo uses the
+ * SDXL-Turbo preset, "lcm" names use the SD1.5 LCM preset and everything else falls back to SD1.5.
  */
 fun inferEasyImageKind(
     type: ModelType,
@@ -26,12 +26,17 @@ fun inferEasyImageKind(
     val family = sdFamily.orEmpty().lowercase()
     val variant = sdVariant.orEmpty().lowercase()
     val haystack = "$name $family $variant"
+    if ("sdxs" in haystack) return EasyImageKind.SDXS
     if ("flux" in haystack || "schnell" in haystack) return EasyImageKind.FLUX_SCHNELL
     val isXl = "sdxl" in haystack || "sd_xl" in haystack || "sd-xl" in haystack ||
         XL_TOKEN.containsMatchIn(haystack)
     if (isXl && "turbo" in haystack) return EasyImageKind.SDXL_TURBO
+    if (!isXl && isLcmName(name)) return EasyImageKind.SD15_LCM
     return EasyImageKind.SD15_SDCPP
 }
+
+/** True for the curated `SD15-LCM-` prefix or any "lcm" token/substring in a file name. */
+private fun isLcmName(name: String): Boolean = name.startsWith("sd15-lcm-") || "lcm" in name
 
 /** Stable id stored in [EasyModeSettings.imageModelId] for an imported model (its filename key). */
 fun easyLocalImageModelId(filename: String): String = LOCAL_IMAGE_ID_PREFIX + filename
@@ -41,7 +46,7 @@ fun parseEasyLocalImageModelId(id: String): String? =
     id.takeIf { it.startsWith(LOCAL_IMAGE_ID_PREFIX) }?.removePrefix(LOCAL_IMAGE_ID_PREFIX)?.takeIf { it.isNotBlank() }
 
 /** Where an installed stable-diffusion.cpp file goes in `SDConfig`. */
-enum class EasySdSlot { MAIN, VAE, TAE, CLIP_L, CLIP_G, T5XXL, LLM, LLM_VISION }
+enum class EasySdSlot { MAIN, VAE, TAE, CLIP_L, CLIP_G, T5XXL, LLM, LLM_VISION, LORA }
 
 /** Maps an installed file's type to its launch slot; null when Easy mode does not use it. */
 fun easySdSlotFor(type: ModelType): EasySdSlot? = when (type) {
@@ -52,6 +57,7 @@ fun easySdSlotFor(type: ModelType): EasySdSlot? = when (type) {
     ModelType.SD_CLIP_G -> EasySdSlot.CLIP_G
     ModelType.SD_T5XXL -> EasySdSlot.T5XXL
     ModelType.SD_LLM -> EasySdSlot.LLM
+    ModelType.SD_LORA -> EasySdSlot.LORA
     ModelType.VISION_PROJECTOR, ModelType.MMPROJ -> EasySdSlot.LLM_VISION
     else -> null
 }

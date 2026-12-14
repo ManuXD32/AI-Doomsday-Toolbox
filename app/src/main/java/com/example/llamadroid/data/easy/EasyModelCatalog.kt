@@ -11,6 +11,7 @@ import com.example.llamadroid.data.model.installedSdCuratedModel
 import com.example.llamadroid.onnx.OnnxCatalog
 import com.example.llamadroid.onnx.OnnxCatalogEntry
 import com.example.llamadroid.onnx.OnnxCatalogProvider
+import com.example.llamadroid.onnx.qnn.QnnModelCatalog
 import com.example.llamadroid.service.WhisperModel
 
 enum class EasyModelKind { CHAT, IMAGE, VOICE }
@@ -59,6 +60,18 @@ object EasyModelCatalog {
             EasyModelSource.Onnx(OnnxCatalogProvider.MANUXD32, "deliberate"), 4 * GIB,
             EasyImageEngine.ONNX, EasyImageKind.ONNX_SD15
         ),
+        // Snapdragon NPU (SM8650 only; hidden elsewhere by [isAvailable]). Uses the ONNX engine slot:
+        // the bundle shares the ONNX download path, and the Images tab routes it to the NPU runner.
+        EasyModelEntry(
+            "image-qnn-sd15-npu", EasyModelKind.IMAGE,
+            EasyModelSource.Onnx(OnnxCatalogProvider.SDAI, QnnModelCatalog.easyBundleId()), 4 * GIB,
+            EasyImageEngine.ONNX, EasyImageKind.ONNX_SD15
+        ),
+        // Listed before the plain SD1.5 entry so recommendFor (last fitting entry) keeps preferring SD1.5.
+        EasyModelEntry(
+            "image-sd15-lcm", EasyModelKind.IMAGE, EasyModelSource.SdBundle("sd15-lcm"), 4 * GIB,
+            EasyImageEngine.SDCPP, EasyImageKind.SD15_LCM
+        ),
         EasyModelEntry(
             "image-sd15-q4", EasyModelKind.IMAGE, EasyModelSource.SdBundle("low-end"), 4 * GIB,
             EasyImageEngine.SDCPP, EasyImageKind.SD15_SDCPP
@@ -76,7 +89,18 @@ object EasyModelCatalog {
         EasyModelEntry("voice-whisper-small", EasyModelKind.VOICE, EasyModelSource.Whisper(WhisperModel.SMALL_Q5_1), 4 * GIB)
     )
 
-    fun entriesFor(kind: EasyModelKind): List<EasyModelEntry> = entries.filter { it.kind == kind }
+    /** True for the Snapdragon NPU entry, which only exists on SM8650 phones. */
+    fun isQnnEntry(entry: EasyModelEntry): Boolean =
+        QnnModelCatalog.isQnnBundleId((entry.source as? EasyModelSource.Onnx)?.bundleId)
+
+    /** Visibility rule: every entry is available except the NPU one on non-SM8650 phones. */
+    fun isAvailable(entry: EasyModelEntry, qnnSupported: Boolean = OnnxCatalog.deviceSupportsQnnSd15): Boolean =
+        qnnSupported || !isQnnEntry(entry)
+
+    fun entriesFor(
+        kind: EasyModelKind,
+        qnnSupported: Boolean = OnnxCatalog.deviceSupportsQnnSd15
+    ): List<EasyModelEntry> = entries.filter { it.kind == kind && isAvailable(it, qnnSupported) }
 
     fun byId(id: String): EasyModelEntry? = entries.firstOrNull { it.id == id }
 
@@ -92,7 +116,7 @@ object EasyModelCatalog {
 
     fun onnxEntry(entry: EasyModelEntry): OnnxCatalogEntry? =
         (entry.source as? EasyModelSource.Onnx)?.let { s ->
-            OnnxCatalog.entriesFor(s.provider).firstOrNull { it.bundleId == s.bundleId }
+            OnnxCatalog.entries.firstOrNull { it.provider == s.provider && it.bundleId == s.bundleId }
         }
 
     /** True when the entry still points at a real catalog item. */
@@ -134,12 +158,22 @@ object EasyModelCatalog {
             is EasyModelSource.Onnx -> onnxEntry(entry)?.let { onnx ->
                 installed.firstOrNull {
                     it.isDownloaded && it.type == onnx.modelType && it.repoId == onnx.repoId
-                }
+                } ?: installedOnnxByBundleId(onnx, installed)
             }
             is EasyModelSource.Whisper ->
                 installed.firstOrNull {
                     it.isDownloaded && it.type == ModelType.WHISPER && it.filename == s.model.filename
                 }
+        }
+
+    /**
+     * The same ONNX bundle can be installed from another provider (e.g. SDAI "analogMadness" installed
+     * from ONNX Models while Easy lists the ManuXD32 one); treat the matching bundle id as installed.
+     */
+    internal fun installedOnnxByBundleId(onnx: OnnxCatalogEntry, installed: List<ModelEntity>): ModelEntity? =
+        installed.firstOrNull {
+            it.isDownloaded && it.type == onnx.modelType &&
+                com.example.llamadroid.onnx.parseOnnxCatalogBundleId(it.repoId) == onnx.bundleId
         }
 
     suspend fun installedModel(entry: EasyModelEntry, dao: ModelDao): ModelEntity? {

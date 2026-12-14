@@ -5,17 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,13 +22,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +56,6 @@ internal fun HarnessRuntimeTab(
     runtime: HarnessRuntimeUiState,
     onAction: (NativeHarnessUiAction) -> Unit,
     modifier: Modifier = Modifier,
-    onReinstallRuntime: (() -> Unit)? = null,
     installations: HarnessRuntimeInstallationsUiState? = null,
     onInstallationAction: (HarnessRuntimeInstallationAction) -> Unit = {},
     scrollToEnvironmentsToken: Int = 0,
@@ -83,7 +75,12 @@ internal fun HarnessRuntimeTab(
     ) {
         // Lifecycle (Start/Stop) stays first; the environments manager follows it.
         item(key = "runtime-lifecycle") {
-            HarnessRuntimeHeader(runtime = runtime, onAction = onAction)
+            HarnessRuntimeEnvironmentCard(
+                runtime = runtime,
+                installations = installations,
+                onAction = onAction,
+                onInstallationAction = onInstallationAction,
+            )
         }
         if (installations != null) item(key = "runtime-installations") {
             HarnessRuntimeInstallationsHost(
@@ -94,36 +91,8 @@ internal fun HarnessRuntimeTab(
         item(key = "runtime-lan-access") {
             HarnessLanAccessPanel(runtime = runtime)
         }
-        if (onReinstallRuntime != null && installations == null) item(key = "runtime-reinstall") {
-            HarnessRuntimeReinstallPanel(onReinstallRuntime)
-        }
         item(key = "runtime-diagnostics") {
             HarnessRuntimeDiagnosticsPanel(runtime = runtime, onAction = onAction)
-        }
-    }
-}
-
-@Composable
-private fun HarnessRuntimeReinstallPanel(onReinstall: () -> Unit) {
-    AppSectionCard(shape = AppChromeDefaults.InnerCardShape) {
-        Text(
-            text = stringResource(R.string.harness_runtime_reinstall_action),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = stringResource(R.string.harness_runtime_reinstall_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-        OutlinedButton(
-            onClick = onReinstall,
-            modifier = Modifier.fillMaxWidth().testTag("harness_runtime_reinstall"),
-        ) {
-            Icon(Icons.Default.Warning, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.harness_runtime_reinstall_action))
         }
     }
 }
@@ -281,118 +250,87 @@ internal fun HarnessRuntimeShortcut(
     }
 }
 
+/**
+ * The Runtime tab's lifecycle block: the focused environment's shared card. Start/Stop/Force stop act on the
+ * focused runtime (via [NativeHarnessUiAction]); the overflow menu and Update reuse the installation actions.
+ */
 @Composable
-private fun HarnessRuntimeHeader(
+private fun HarnessRuntimeEnvironmentCard(
     runtime: HarnessRuntimeUiState,
-    onAction: (NativeHarnessUiAction) -> Unit
+    installations: HarnessRuntimeInstallationsUiState?,
+    onAction: (NativeHarnessUiAction) -> Unit,
+    onInstallationAction: (HarnessRuntimeInstallationAction) -> Unit,
 ) {
     val statusLabel = harnessRuntimeStatusLabel(runtime.status)
-    val statusColor = harnessRuntimeStatusColor(runtime.status)
-    AppSectionCard(
-        modifier = Modifier.testTag("harness_runtime_header"),
-        shape = AppChromeDefaults.InnerCardShape,
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(42.dp),
-                shape = CircleShape,
-                color = statusColor.copy(alpha = 0.15f)
-            ) {
-                if (runtime.status == HarnessRuntimeStatus.STARTING ||
-                    runtime.status == HarnessRuntimeStatus.STOPPING
-                ) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.padding(12.dp),
-                        color = statusColor
-                    )
-                } else {
-                    Icon(
-                        imageVector = harnessRuntimeStatusIcon(runtime.status),
-                        contentDescription = null,
-                        modifier = Modifier.padding(10.dp),
-                        tint = statusColor
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = runtime.instanceLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = runtime.endpointLabel?.let {
-                        stringResource(R.string.harness_runtime_endpoint, statusLabel, it)
-                    } ?: statusLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = statusColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                listOfNotNull(
-                    runtime.connectionLabel,
-                    runtime.detail?.takeIf { it.isNotBlank() },
-                    runtime.phaseLabel?.takeIf { it.isNotBlank() },
-                    runtime.errorCode?.takeIf { it.isNotBlank() }?.let {
-                        stringResource(R.string.harness_runtime_error_code, it)
-                    }
-                ).forEach { detail ->
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+    val focused = installations?.rows?.firstOrNull { it.id == installations.selectedRuntimeId }
+    val defaultName = stringResource(R.string.harness_start_environment_default)
+    val row = (focused ?: HarnessRuntimeInstallationUi(
+        id = "focused",
+        name = runtime.instanceLabel.ifBlank { defaultName },
+        canSelect = false,
+        canRename = false,
+        canRecreate = false,
+        canDelete = false,
+        canExport = false,
+    )).copy(
+        status = runtime.status,
+        detail = null,
+        canStart = runtime.canStart,
+        canStop = runtime.canStop,
+        canForceStop = runtime.canForceStop,
+        statusLabel = runtime.endpointLabel?.let { stringResource(R.string.harness_runtime_endpoint, statusLabel, it) }
+            ?: focused?.statusLabel,
+    )
+    val details = listOfNotNull(
+        runtime.connectionLabel,
+        runtime.detail?.takeIf { it.isNotBlank() },
+        runtime.phaseLabel?.takeIf { it.isNotBlank() },
+        runtime.errorCode?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.harness_runtime_error_code, it) },
+    )
+    val lifecycle: (HarnessEnvironmentAction) -> Unit = { action ->
+        when (action) {
+            HarnessEnvironmentAction.START -> onAction(NativeHarnessUiAction.StartRuntime)
+            HarnessEnvironmentAction.STOP -> onAction(NativeHarnessUiAction.StopRuntime)
+            HarnessEnvironmentAction.FORCE_STOP -> onAction(NativeHarnessUiAction.ForceStopRuntime)
+            else -> Unit
         }
-        Spacer(modifier = Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { onAction(NativeHarnessUiAction.StartRuntime) },
-                enabled = runtime.canStart,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("harness_start")
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.harness_start))
-            }
-            OutlinedButton(
-                onClick = { onAction(NativeHarnessUiAction.StopRuntime) },
-                enabled = runtime.canStop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("harness_stop")
-            ) {
-                Icon(Icons.Default.Stop, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.harness_stop))
-            }
-            OutlinedButton(
-                onClick = { onAction(NativeHarnessUiAction.ForceStopRuntime) },
-                enabled = runtime.canForceStop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("harness_force_stop")
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.harness_force_stop))
-            }
+    }
+    val extra: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        if (runtime.status == HarnessRuntimeStatus.STARTING || runtime.status == HarnessRuntimeStatus.STOPPING) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
+        details.forEach { detail ->
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    val cardModifier = Modifier.testTag("harness_runtime_header")
+    if (focused != null && installations != null) {
+        HarnessEnvironmentManagedCard(
+            row = row,
+            selected = true,
+            operation = installations.operation,
+            onInstallationAction = onInstallationAction,
+            modifier = cardModifier,
+            tagSuffix = null,
+            onLifecycleAction = lifecycle,
+            extraContent = extra,
+        )
+    } else {
+        HarnessEnvironmentCard(
+            row = row,
+            onAction = lifecycle,
+            modifier = cardModifier,
+            selected = true,
+            showMenu = false,
+            exportAvailable = false,
+            extraContent = extra,
+        )
     }
 }
 

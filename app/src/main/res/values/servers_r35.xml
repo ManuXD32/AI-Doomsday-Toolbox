@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spe_remote_title">Remote access</string>
+    <string name="spe_remote_subtitle">Allow other devices on your network (0.0.0.0). Off keeps this server on this phone only (127.0.0.1).</string>
+    <string name="spe_remote_hint">Other devices can reach this server at your phone\'s network address and its port. Use the server API key (shown here while the server runs, and in its details) and only enable this on networks you trust. Applies on the next start.</string>
+    <string name="spe_copy_from">Copy options from another server</string>
+    <string name="spe_copy_from_hint">Fills this new server with every option of the server you pick. Nothing changes on that server.</string>
+    <string name="spe_preset_overwrite_users">This preset is used by: %1$s. Replacing it changes those servers.</string>
+    <string name="spe_preset_delete_title">Delete preset?</string>
+    <string name="spe_preset_delete_message">Delete the saved preset \"%1$s\"? This cannot be undone.</string>
+    <string name="srv_badge_lan">LAN</string>
+</resources>

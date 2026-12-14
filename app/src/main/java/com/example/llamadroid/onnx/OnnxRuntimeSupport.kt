@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import com.example.llamadroid.util.DebugLog
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.EnumSet
@@ -49,7 +50,9 @@ data class OnnxRuntimeOptions(
     val memoryPatternOptimization: Boolean = true,
     val cpuArenaAllocator: Boolean = true,
     val nnapiCpuDisabled: Boolean = true,
-    val nnapiUseFp16: Boolean = false
+    val nnapiUseFp16: Boolean = false,
+    /** Experimental opt-in: create CPU-backend sessions through the XNNPACK provider (falls back to plain CPU). */
+    val xnnpackEnabled: Boolean = false
 ) : Parcelable
 
 @Serializable
@@ -178,6 +181,7 @@ fun OnnxRuntimeOptions.toDisplayLines(): List<String> {
     lines += "cpu_arena=${if (cpuArenaAllocator) "on" else "off"}"
     lines += "nnapi_cpu_disabled=${if (nnapiCpuDisabled) "on" else "off"}"
     lines += "nnapi_fp16=${if (nnapiUseFp16) "on" else "off"}"
+    if (xnnpackEnabled) lines += "xnnpack=on"
     if (unetBackendOverride != OnnxBackendOverride.DEFAULT) {
         lines += "unet_backend=${unetBackendOverride.name}"
     }
@@ -196,9 +200,23 @@ fun createOnnxCpuSession(
     runtimeOptions: OnnxRuntimeOptions,
     loadOrtFormat: Boolean = true
 ): OrtSession {
+    if (runtimeOptions.xnnpackEnabled) {
+        try {
+            val xnnpackOptions = createOnnxSessionOptions(runtimeOptions, loadOrtFormat)
+            require(tryEnableXnnpack(xnnpackOptions, runtimeOptions)) {
+                "XNNPACK provider is not available in this ONNX Runtime build"
+            }
+            return environment.createSession(modelFile.absolutePath, xnnpackOptions)
+        } catch (e: Exception) {
+            DebugLog.log("[ONNX] XNNPACK session failed for ${modelFile.name}, using plain CPU: ${e.message}")
+        }
+    }
     val options = createOnnxSessionOptions(runtimeOptions, loadOrtFormat)
     return environment.createSession(modelFile.absolutePath, options)
 }
+
+/** XNNPACK is offered only when the runtime exposes it and the CPU backend is the effective one. */
+fun shouldOfferXnnpackSwitch(support: OnnxRuntimeFeatureSupport): Boolean = support.xnnpack
 
 fun createOnnxSessionWithBackend(
     environment: OrtEnvironment,
@@ -228,7 +246,8 @@ fun createOnnxSessionWithBackend(
             summary = OnnxRuntimeComponentSummary(
                 component = componentLabel,
                 requestedBackend = requestedBackend.name,
-                resolvedBackend = OnnxRuntimeBackend.NNAPI.name
+                resolvedBackend = OnnxRuntimeBackend.NNAPI.name,
+                warningMessage = OnnxNnapiDevices.resolvedWarning(OnnxNnapiDevices.hardware, componentLabel)
             )
         )
     } catch (e: Exception) {

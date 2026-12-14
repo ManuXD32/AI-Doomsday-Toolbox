@@ -29,7 +29,7 @@ import kotlin.coroutines.coroutineContext
  * the main-process audio foreground service is the sole owner of retry/output
  * persistence. This service only runs one validated native request at a time.
  */
-class StableAudio3WorkerService : Service() {
+class StableAudio3WorkerService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val handler = IncomingHandler()
     private val messenger = Messenger(handler)

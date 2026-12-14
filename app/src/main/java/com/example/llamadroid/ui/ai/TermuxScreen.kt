@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.ai
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import com.example.llamadroid.ui.walkthrough.WalkthroughAlertDialog as AlertDialog
 
 import androidx.compose.ui.graphics.Color
@@ -195,27 +198,34 @@ fun TermuxScreen(navController: NavController) {
     }
 
     // Periodic connection health check (every 3 seconds)
-    LaunchedEffect(Unit) {
-        while (true) {
-            SSHService.checkConnection()
-            kotlinx.coroutines.delay(3000)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                SSHService.checkConnection()
+                kotlinx.coroutines.delay(3000)
+            }
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTimestamp = System.currentTimeMillis()
-            optimisticRunningUntil = optimisticRunningUntil.filterValues { expiry -> expiry > currentTimestamp }
-            kotlinx.coroutines.delay(1000)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                currentTimestamp = System.currentTimeMillis()
+                optimisticRunningUntil = optimisticRunningUntil.filterValues { expiry -> expiry > currentTimestamp }
+                kotlinx.coroutines.delay(1000)
+            }
         }
     }
 
     // Periodic server status polling (every 10 seconds or on trigger)
-    LaunchedEffect(isConnected, pollTrigger) {
+    LaunchedEffect(lifecycleOwner, isConnected, pollTrigger) {
         if (isConnected) {
-            while (true) {
-                refreshRunningToolsNow()
-                kotlinx.coroutines.delay(10000)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    refreshRunningToolsNow()
+                    kotlinx.coroutines.delay(10000)
+                }
             }
         } else {
             SSHService.setRunningTools(emptySet())

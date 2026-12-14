@@ -115,7 +115,13 @@ data class LlamaConfig(
     /** `--reasoning-effort <level>`; null or "default" emits nothing. */
     val reasoningEffort: String? = null,
     /** Patched chat template (`--chat-template-file`) that honours preserved reasoning; null emits none. */
-    val chatTemplateFile: String? = null
+    val chatTemplateFile: String? = null,
+    /** Hexagon (NPU) engines only: `--no-host` keeps weights out of the host-mapped IOVA space. */
+    val hexagonNoHost: Boolean = false,
+    /** MoE expert placement, lazy tables and lookup caches (R38b); defaults emit no flags. */
+    val moe: LlamaMoeOptions = LlamaMoeOptions(),
+    /** R42 log level / warmup / fit / NPU sessions; defaults emit nothing. */
+    val extra: LlamaExtraOptions = LlamaExtraOptions()
 )
 
 /**

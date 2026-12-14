@@ -21,6 +21,7 @@ import com.example.llamadroid.sd.SdComponentRole
 import com.example.llamadroid.sd.SdInspectionCache
 import com.example.llamadroid.sd.SdLoraConfigurationException
 import com.example.llamadroid.sd.SdPipelineValidationException
+import com.example.llamadroid.sd.dgl.*
 import com.example.llamadroid.sd.validateSdLoraModelCompatibility
 import com.example.llamadroid.sd.validateSdLoras
 import com.example.llamadroid.util.AccelerationWorkload
@@ -116,7 +117,7 @@ class StableDiffusionService : Service() {
 
     private fun storeModeProcess(mode: SDMode, useDistributedStateHolder: Boolean, process: Process) {
         synchronized(modeLifecycleLock) {
-            modeProcesses[laneFor(mode, useDistributedStateHolder)] = process
+            modeProcesses[laneFor(mode, useDistributedStateHolder)] = process.also { ThermalGuard.watch(applicationContext, it) }
         }
     }
 
@@ -733,7 +734,7 @@ class StableDiffusionService : Service() {
         updateNotification(buildImageNotificationText(config.mode, startingSnapshot), startingSnapshot.progress)
         markActivity(config.mode, "starting")
 
-        val result = runGeneration(config, modeStateHolder, useDistributedStateHolder)
+        val result = SdEngineRunTracker.track(config) { runGeneration(config, modeStateHolder, useDistributedStateHolder) }
         val outputFile = File(result)
         markActivity(config.mode, "post-processing")
         postProcessOutputIfNeeded(config, outputFile)
@@ -759,7 +760,7 @@ class StableDiffusionService : Service() {
         updateNotification(buildImageNotificationText(SDMode.UPSCALE, startingSnapshot), startingSnapshot.progress)
         markActivity(SDMode.UPSCALE, "starting")
 
-        val result = runUpscaleGeneration(config, modeStateHolder, useDistributedStateHolder)
+        val result = SdEngineRunTracker.track { runUpscaleGeneration(config, modeStateHolder, useDistributedStateHolder) }
         val outputFile = File(result)
         markActivity(SDMode.UPSCALE, "exporting")
         exportImageIfConfigured(outputFile, subfolderForMode(SDMode.UPSCALE))
@@ -781,12 +782,13 @@ class StableDiffusionService : Service() {
         if (sdBinary == null || !sdBinary.exists()) {
             throw IllegalStateException(getString(R.string.video_gen_error_sd_binary_missing))
         }
+        if (config.sdBinaryPathOverride == null) binaryRepo.sdCpuFallbackReason(sdBinary)?.let { announceSdCpuFallback(this@StableDiffusionService, it) { m -> modeStateHolder.updateState(SDGenerationState.Generating(SdProgressTracker.buildStartingSnapshot(1, statusText = m))) } }
         runCatching {
             runGenerationWithBinary(config, modeStateHolder, binaryRepo, sdBinary, useDistributedStateHolder)
         }.getOrElse { error ->
             val cpuBinary = binaryRepo.getCpuSdBinary()
             if (shouldRetrySdGenerationOnCpu(sdBinary, cpuBinary, config.distributedRuntime, error)) {
-                DebugLog.log("[StableDiffusionService] Accelerator SD binary failed, retrying CPU fallback: ${error.message}")
+                announceSdCpuRetry(this@StableDiffusionService, sdBinary, error) { modeStateHolder.updateState(SDGenerationState.Generating(it)) }
                 runGenerationWithBinary(config, modeStateHolder, binaryRepo, requireNotNull(cpuBinary), useDistributedStateHolder)
             } else {
                 throw error
@@ -811,6 +813,7 @@ class StableDiffusionService : Service() {
 
         val binaryCapabilities = probeSdBinaryCapabilities(applicationContext, sdBinary, binaryRepo)
         val args = mutableListOf(sdBinary.absolutePath)
+        lateinit var launchPlan: SdLaunchPlan
         val effectiveConfig = config.copy(
             maxVramCpuGiB = effectiveSdMaxVramCpuGiBForBinary(sdBinary, config.maxVramCpuGiB),
             sdRuntimeBackendMode = effectiveSdRuntimeBackendModeForBinary(sdBinary, config.sdRuntimeBackendMode)
@@ -839,13 +842,9 @@ class StableDiffusionService : Service() {
                     }.joinToString(" ")
                 )
             }
-            args.addAll(
-                if (pipeline == null) {
-                    buildSdCommandArgs(effectiveConfig, binaryCapabilities)
-                } else {
-                    buildSdCommandArgs(effectiveConfig, pipeline, binaryCapabilities)
-                }
-            )
+            args.addAll(planSdLaunch(effectiveConfig, pipeline, binaryCapabilities).also { launchPlan = it }.prepare(File(cacheDir, "sd-dgl")))
+        } catch (e: SdDglUnsupportedException) {
+            throw SdConfigurationException(sdDglUnsupportedMessage(this@StableDiffusionService, e))
         } catch (e: SdIpAdapterConfigurationException) {
             throw SdConfigurationException(sdIpAdapterErrorMessage(this@StableDiffusionService, e))
         } catch (e: SdADetailerConfigurationException) {
@@ -904,7 +903,9 @@ class StableDiffusionService : Service() {
         val libDir = File(applicationContext.filesDir, "lib").apply { mkdirs() }
         setupSdLibrarySymlinks(sdBinary.parentFile, libDir, sdBinary.absolutePath)
         pb.environment()["LD_LIBRARY_PATH"] = sdProcessLibraryPath(binaryRepo, sdBinary, libDir)
+        HexagonLaunchSupport.applyEnvironment(pb.environment(), sdBinary, applicationContext.filesDir)
         pb.environment().putAll(sdRpcClientEnvironment(config.distributedRuntime))
+        runSdDglPreflight(this@StableDiffusionService, launchPlan, sdBinary, pb.environment())
 
         val process = pb.start()
         storeModeProcess(config.mode, useDistributedStateHolder, process)
@@ -913,7 +914,8 @@ class StableDiffusionService : Service() {
                 SDMode.UPSCALE -> config.upscaleRepeats.coerceAtLeast(1)
                 SDMode.TXT2IMG, SDMode.IMG2IMG, SDMode.ADETAILER -> config.steps.coerceAtLeast(1)
             },
-            startedAtMs = SystemClock.elapsedRealtime()
+            startedAtMs = SystemClock.elapsedRealtime(),
+            isDgl = launchPlan.dglJob != null, expectedSamplingPasses = launchPlan.dglJob?.expectedSamplingPasses ?: 1
         )
         val nativeOutput = SdNativeOutputBuffer()
         val etaTickerJob = launch {
@@ -1004,12 +1006,13 @@ class StableDiffusionService : Service() {
             }
             throw SdNativeFailureException(
                 report = failureReport,
-                message = sdNativeFailureMessage(this@StableDiffusionService, failureReport)
+                message = sdDistributedExitMessage(this@StableDiffusionService, sdBinary, failureReport, config.distributedRuntime)
             )
         }
         if (!File(config.outputPath).isFile) {
-            throw RuntimeException(getString(R.string.imagegen_error_output_missing))
+            throw RuntimeException(sdEngineNoImageMessage(this@StableDiffusionService, sdBinary))
         }
+        sdRejectBlankAcceleratorOutput(this@StableDiffusionService, sdBinary, File(config.outputPath))
 
         config.outputPath
     }
@@ -1031,7 +1034,7 @@ class StableDiffusionService : Service() {
         }.getOrElse { error ->
             val cpuBinary = binaryRepo.getCpuSdBinary()
             if (shouldRetrySdGenerationOnCpu(sdBinary, cpuBinary, config.distributedRuntime, error)) {
-                DebugLog.log("[StableDiffusionService] Accelerator SD upscale binary failed, retrying CPU fallback: ${error.message}")
+                announceSdCpuRetry(this@StableDiffusionService, sdBinary, error) { modeStateHolder.updateState(SDGenerationState.Generating(it)) }
                 runUpscaleGenerationWithBinary(config, modeStateHolder, binaryRepo, requireNotNull(cpuBinary), useDistributedStateHolder)
             } else {
                 throw error
@@ -1140,6 +1143,7 @@ class StableDiffusionService : Service() {
         val libDir = File(applicationContext.filesDir, "lib").apply { mkdirs() }
         setupSdLibrarySymlinks(sdBinary.parentFile, libDir, sdBinary.absolutePath)
         pb.environment()["LD_LIBRARY_PATH"] = sdProcessLibraryPath(binaryRepo, sdBinary, libDir)
+        HexagonLaunchSupport.applyEnvironment(pb.environment(), sdBinary, applicationContext.filesDir)
         pb.environment().putAll(sdRpcClientEnvironment(config.distributedRuntime))
 
         val process = pb.start()
@@ -1230,10 +1234,10 @@ class StableDiffusionService : Service() {
             }
             throw SdNativeFailureException(
                 report = failureReport,
-                message = sdNativeFailureMessage(this@StableDiffusionService, failureReport)
+                message = sdEngineFailureMessage(this@StableDiffusionService, sdBinary, failureReport)
             )
         }
-
+        SdUpscaleOutputCheck.requireValid(nativeOutput.snapshot().joinToString("\n"), config.inputImagePath, config.outputPath, getString(R.string.sd_upscale_error_not_enlarged))
         config.outputPath
     }
 
@@ -1318,7 +1322,7 @@ class StableDiffusionService : Service() {
 
     private fun buildImageProgressStatus(snapshot: SdProgressSnapshot): String {
         val percent = SdProgressTracker.progressPercent(snapshot)
-        return when (snapshot.phase) {
+        return sdADetailerNoDetectionStatus(this, snapshot) ?: when (snapshot.phase) {
             SdProgressPhase.INSPECTING_MODEL -> getString(R.string.gen_status_inspecting_model)
             SdProgressPhase.PREPARING -> getString(R.string.gen_status_preparing)
             SdProgressPhase.LOADING_MODEL -> getString(R.string.gen_status_loading_model)
@@ -1701,7 +1705,7 @@ class StableDiffusionService : Service() {
 
     private fun modeLabel(mode: SDMode): String = when (mode) {
         SDMode.TXT2IMG -> getString(R.string.imagegen_mode_txt2img)
-        SDMode.IMG2IMG -> getString(R.string.imagegen_mode_img2img)
+        SDMode.IMG2IMG -> getString(if (SdEngineRunTracker.inpaintRun) R.string.imagegen_mode_inpaint else R.string.imagegen_mode_img2img)
         SDMode.ADETAILER -> getString(R.string.imagegen_mode_adetailer)
         SDMode.UPSCALE -> getString(R.string.imagegen_mode_upscale)
     }
@@ -1866,7 +1870,7 @@ class StableDiffusionService : Service() {
         if (!outputFile.exists()) return
         runCatching {
             SdGeneratedImageMetadata.fromConfig(config, outputFile, generationDurationMs, stageTimings)
-                .writeToFile()
+                .writeToFile().also { SdEngineRunTracker.record(outputFile, config.sdRuntimeBackendMode) }
         }.onFailure { error ->
             DebugLog.log("[StableDiffusionService] Failed to write image metadata: ${error.message}")
         }
@@ -1887,7 +1891,7 @@ class StableDiffusionService : Service() {
         if (!outputFile.exists()) return
         runCatching {
             SdGeneratedImageMetadata.fromUpscaleConfig(config, outputFile, generationDurationMs)
-                .writeToFile()
+                .writeToFile().also { SdEngineRunTracker.record(outputFile, config.sdRuntimeBackendMode) }
         }.onFailure { error ->
             DebugLog.log("[StableDiffusionService] Failed to write upscale metadata: ${error.message}")
         }

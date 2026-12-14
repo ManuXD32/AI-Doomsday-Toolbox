@@ -16,13 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.example.llamadroid.R
 import com.example.llamadroid.service.SdScheduler
+import com.example.llamadroid.service.needsMultipleSteps
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SdSchedulerPicker(
     value: SdScheduler?,
     onValueChange: (SdScheduler?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    steps: Int? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val displayValue = value?.cliName ?: stringResource(R.string.sd_scheduler_auto)
@@ -38,7 +40,10 @@ fun SdSchedulerPicker(
             modifier = Modifier.fillMaxWidth().menuAnchor(),
             label = { Text(stringResource(R.string.sd_scheduler_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            singleLine = true
+            singleLine = true,
+            supportingText = if (steps != null && steps < 2) {
+                { Text(stringResource(R.string.sd_scheduler_needs_steps_hint)) }
+            } else null
         )
         ExposedDropdownMenu(
             expanded = expanded,
@@ -54,6 +59,7 @@ fun SdSchedulerPicker(
             SdScheduler.entries.forEach { scheduler ->
                 DropdownMenuItem(
                     text = { Text(scheduler.cliName) },
+                    enabled = steps == null || steps >= 2 || !scheduler.needsMultipleSteps(),
                     onClick = {
                         onValueChange(scheduler)
                         expanded = false

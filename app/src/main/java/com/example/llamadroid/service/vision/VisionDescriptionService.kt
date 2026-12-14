@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import com.example.llamadroid.service.LlamaServerAuth
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -37,6 +38,7 @@ object VisionDescriptionService {
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.MINUTES)
             .callTimeout(5, TimeUnit.MINUTES)
+            .addInterceptor(LlamaServerAuth.interceptor)
             .build()
     }
 

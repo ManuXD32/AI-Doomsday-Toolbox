@@ -214,7 +214,7 @@ object ToolCatalog {
         // Assistants
         tool("native_llama", ToolCategory.ASSISTANTS, Icons.Default.Forum, R.string.llama_client_title, R.string.llama_client_desc, Screen.Chats.route,
             routePatterns = listOf(Screen.Chats.route, Screen.LlamaChatList.route, Screen.LlamaChatList.folderRoute, Screen.LlamaChat.route, Screen.NativeChatDelegation.route, Screen.ServerProfileEditor.route),
-            settingsAction = ToolSettingsAction.Navigate("settings_llm"),
+            settingsAction = ToolSettingsAction.Navigate(com.example.llamadroid.ui.settings.chat.ChatSettingsSection.ROUTE),
             keywords = listOf("chats", "chat", "llama", "native", "conversation", "visible steps"),
             keywordsEs = listOf("chats", "chat", "conversacion", "charla", "pasos visibles"),
             addedIn = VERSION_CHAT_STEPS),
@@ -369,7 +369,7 @@ object ToolCatalog {
         // The web-UI chat route; the Chats entry above is what people see.
         tool("chat", ToolCategory.ADVANCED, Icons.AutoMirrored.Filled.Chat, R.string.ai_chat, R.string.ai_chat_desc, Screen.Chat.route,
             routePatterns = listOf(Screen.Chat.route, "${Screen.Chat.route}?port={serverPort}"),
-            settingsAction = ToolSettingsAction.Navigate("settings_llm"),
+            settingsAction = ToolSettingsAction.Navigate(com.example.llamadroid.ui.settings.chat.ChatSettingsSection.ROUTE),
             keywords = listOf("chat", "conversation", "llm", "web ui"),
             keywordsEs = listOf("chat", "conversacion", "interfaz web"),
             visibility = ToolVisibility.HIDDEN),
@@ -387,8 +387,6 @@ object ToolCatalog {
         // Settings pages
         settingsPage("settings_general", Icons.Default.Tune, R.string.settings_general, R.string.settings_general_desc, "settings_general",
             listOf("settings", "general", "theme", "output", "storage", "cache"), listOf("ajustes", "configuracion", "general", "tema", "salida", "almacenamiento")),
-        settingsPage("settings_llm", Icons.Default.ChatBubbleOutline, R.string.settings_llm, R.string.settings_llm_desc, "settings_llm",
-            listOf("settings", "llm", "chat", "models", "threads", "context"), listOf("ajustes", "configuracion", "llm", "chat", "modelos", "hilos", "contexto")),
         settingsPage("settings_imagegen", Icons.Default.Image, R.string.settings_hub_imagegen, R.string.settings_imagegen_desc, "settings_imagegen",
             listOf("settings", "image", "video", "stable diffusion", "generation"), listOf("ajustes", "configuracion", "imagen", "video", "generacion")),
         settingsPage("settings_whisper", Icons.Default.MicNone, R.string.settings_hub_whisper, R.string.settings_whisper_desc, "settings_whisper",

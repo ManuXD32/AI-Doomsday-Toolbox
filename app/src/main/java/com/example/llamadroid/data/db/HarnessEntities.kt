@@ -23,7 +23,7 @@ data class HarnessRuntimeEntity(
     val nodePid: Int? = null,
     val nodeStartTicks: Long? = null,
     val port: Int? = null,
-    val runtimeVersion: String = "0.1.6-alpha.2",
+    val runtimeVersion: String = "0.2.2-rc.5",
     val startedAt: Long? = null,
     val stopRequestedAt: Long? = null,
     val forceStopRequestedAt: Long? = null,

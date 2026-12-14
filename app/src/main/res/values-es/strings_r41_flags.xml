@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_r41_access_label">Acceso al archivo del modelo</string>
+    <string name="llm_r41_repack_label">Reempaquetado de pesos</string>
+    <string name="llm_r41_auto">Auto</string>
+    <string name="llm_r41_on">Activado</string>
+    <string name="llm_r41_off">Desactivado</string>
+    <string name="llm_r41_repack_help">Auto desactiva el reempaquetado cuando el modelo es mayor que la RAM libre, ya que reempaquetar copia los pesos en memoria.</string>
+    <string name="llm_r41_direct_io_label">E/S directa de la caché de expertos</string>
+    <string name="llm_r41_direct_io_help">Lee los expertos de la caché directamente del almacenamiento. Solo se usa con la caché MoE activa; Auto deja elegir al motor.</string>
+    <string name="llm_r41_diag_title">Diagnóstico (lento)</string>
+    <string name="llm_r41_diag_npu">Perfil de operaciones de la NPU</string>
+    <string name="llm_r41_diag_sched">Registro de depuración del planificador</string>
+    <string name="llm_r41_diag_help">Déjalos desactivados en el uso normal: ralentizan la generación y escriben registros grandes.</string>
+</resources>

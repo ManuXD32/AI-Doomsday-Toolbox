@@ -2,6 +2,7 @@ package com.example.llamadroid.service
 
 import com.example.llamadroid.sd.SdLoraApplyMode
 import com.example.llamadroid.sd.SdLoraSpec
+import com.example.llamadroid.sd.dgl.planSdLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,23 +43,32 @@ class SdLoraCliTest {
     fun `detail LoRAs are applied after base LoRAs and upscale remains pure`() {
         val detector = compatibleDetectorFile()
         try {
-            val detailArgs = buildSdCommandArgs(
-                SDConfig(
-                    modelPath = "/models/sd15.safetensors",
-                    modelFamily = "checkpoint",
-                    modelVariant = "sd1",
-                    prompt = "portrait",
-                    outputPath = "/tmp/out.png",
-                    adetailer = SdADetailerConfig(
-                        modelPath = detector.absolutePath,
-                        prompt = "sharp eyes",
-                        loras = listOf(SdLoraSpec("/loras/detail.safetensors", 0.7f))
+            val detailJob = requireNotNull(
+                planSdLaunch(
+                    SDConfig(
+                        modelPath = "/models/sd15.safetensors",
+                        modelFamily = "checkpoint",
+                        modelVariant = "sd1",
+                        prompt = "portrait",
+                        outputPath = "/tmp/out.png",
+                        seed = 9,
+                        adetailer = SdADetailerConfig(
+                            modelPath = detector.absolutePath,
+                            prompt = "sharp eyes",
+                            loras = listOf(SdLoraSpec("/loras/detail.safetensors", 0.7f))
+                        ),
+                        loras = listOf(SdLoraSpec("/loras/base.safetensors", 0.5f))
                     ),
-                    loras = listOf(SdLoraSpec("/loras/base.safetensors", 0.5f))
-                )
+                    null,
+                    SdBinaryCapabilities.ALLOW_ALL
+                ).dglJob
             )
-            val detailPrompt = detailArgs[detailArgs.indexOf("--ad-prompt") + 1]
-            assertTrue(detailPrompt.contains("<lora:detail:0.7>"))
+            val script = detailJob.script
+            assertTrue(script.indexOf("unet = apply_lora(unet_unpatched, lora_0, weight = 0.5)") >= 0)
+            assertTrue(
+                script.indexOf("detail_unet = apply_lora(unet, detail_lora_0, weight = 0.7)") >
+                    script.indexOf("unet = apply_lora(unet_unpatched, lora_0, weight = 0.5)")
+            )
             val pureUpscale = buildSdCommandArgs(
                 SDConfig(
                     mode = SDMode.UPSCALE,

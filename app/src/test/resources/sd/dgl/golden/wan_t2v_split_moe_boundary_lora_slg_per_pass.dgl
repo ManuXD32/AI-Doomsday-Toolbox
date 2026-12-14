@@ -1,0 +1,60 @@
+# version: 0.0.0
+# Wan2.2 text to video (high/low noise split)
+
+var {
+    model_path = "/models/Wan2.2-T2V-A14B-LowNoise-Q8_0.gguf"
+    high_model_path = "/models/Wan2.2-T2V-A14B-HighNoise-Q8_0.gguf"
+    text_path = "/models/umt5-xxl-encoder-Q8_0.gguf"
+    vae_path = "/models/wan_2.1_vae.safetensors"
+    output_path = "/out/wan.avi"
+    prompt = "a lovely cat"
+    negative_prompt = "blurry, static"
+    seed = 42
+    rng_type = "cuda"
+    width = 832
+    height = 480
+    frames = 33
+    fps = 16
+    steps = 18
+    cfg_scale = 3.0
+    method = "euler"
+    scheduler = "discrete"
+    high_cfg_scale = 4.0
+    high_method = "dpm++2m"
+    moe_boundary = 0.875
+    lora_0_path = "/loras/lightx2v_low.safetensors"
+    high_lora_0_path = "/loras/lightx2v_high.safetensors"
+}
+
+fn main() {
+    model_unpatched = load_dit(model_path, family = "wan2", params_backend = "cpu")
+    lora_0 = load_lora(lora_0_path)
+    model = apply_lora(model_unpatched, lora_0, weight = 1.0)
+    text = load_text_encoder(text_path, family = "wan2", t5_path = text_path, params_backend = "cpu")
+    vae = load_vae(vae_path, family = "wan2", params_backend = "cpu")
+    base = tensor::zeros(latent_shape(vae, width = width, height = height, frames = frames))
+    high_model_unpatched = load_dit(high_model_path, family = "wan2", params_backend = "cpu")
+    high_lora_0 = load_lora(high_lora_0_path)
+    high_model = apply_lora(high_model_unpatched, high_lora_0, weight = 1.0)
+    positive = encode_prompt(text, prompt, width = width, height = height)
+    negative = encode_prompt(text, negative_prompt, width = width, height = height)
+    pos = predictor(model, positive)
+    neg = predictor(model, negative)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    skipped = predictor(model, positive, skip_layers = [8, 9])
+    pred = slg(guided, pos, skipped, scale = 2.0, start_step_fraction = 0.01, stop_step_fraction = 0.2)
+    high_pos = predictor(high_model, positive)
+    high_neg = predictor(high_model, negative)
+    high_guided = cfg(high_pos, high_neg, scale = high_cfg_scale)
+    high_skipped = predictor(high_model, positive, skip_layers = [5, 6])
+    high_pred = slg(high_guided, high_pos, high_skipped, scale = 3.0, start_step_fraction = 0.05, stop_step_fraction = 0.5)
+    sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = scheduler, flow_shift = 3.0)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    split = math::min(tensor::count_nonzero(tensor::threshold(sigmas, threshold = moe_boundary)), tensor::numel(sigmas) - 1)
+    handoff = sample(start, sigmas[:split + 1], predict = high_pred, method = high_method, rng = rng, eta = 1.0)
+    latent = sample(handoff, sigmas[split:], predict = pred, method = method, rng = rng, eta = 0.5)
+    output_frames = vae_decode(vae, dit_to_vae_latents(vae, latent), tiling = tiling(tile_size_w = 192, tile_size_h = 192, target_overlap = 0.5))
+    video::save(output_path, {frames = output_frames, fps_num = fps, fps_den = 1}, audio = {})
+    return {video = {frames = output_frames, fps_num = fps, fps_den = 1}, latent = latent, audio = {}}
+}

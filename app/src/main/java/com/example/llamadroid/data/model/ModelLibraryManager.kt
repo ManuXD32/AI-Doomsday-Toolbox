@@ -50,7 +50,8 @@ object ModelLibraryManager {
         ModelType.LLAMA_TTS_COMPANION,
         ModelType.LITERT_AUDIO_DIT,
         ModelType.LITERT_AUDIO_COMPONENT,
-        ModelType.SD_LLM
+        ModelType.SD_LLM,
+        ModelType.LLM_ENGRAM
     )
 
     fun relativeDirFor(type: ModelType): String = when (type) {
@@ -59,6 +60,7 @@ object ModelLibraryManager {
         ModelType.EMBEDDING,
         ModelType.VISION -> "llm"
         ModelType.LLM_DRAFT -> "llm/drafts"
+        ModelType.LLM_ENGRAM -> "llm/engram"
         ModelType.SD_LLM -> "sd/llm"
         ModelType.VISION_PROJECTOR,
         ModelType.MMPROJ -> "mmproj"

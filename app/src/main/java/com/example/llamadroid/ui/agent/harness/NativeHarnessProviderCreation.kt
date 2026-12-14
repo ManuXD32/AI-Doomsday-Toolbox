@@ -56,7 +56,12 @@ data class NativeHarnessCustomProviderRequest(
     /** Transient secret; it is never included in UI state or settings JSON. */
     val apiKey: String = "",
     /** Optional per-route stream idle timeout (ms); null writes [NATIVE_CUSTOM_PROVIDER_DEFAULT_STREAM_IDLE_TIMEOUT_MS]. */
-    val streamIdleTimeoutMs: Long? = null
+    val streamIdleTimeoutMs: Long? = null,
+    /**
+     * Context for discovered models that report none and name no size. Only ever persisted as a
+     * per-model `contextWindow`; null uses [NATIVE_HARNESS_DEFAULT_CONTEXT_WINDOW].
+     */
+    val defaultContextWindow: Long? = null
 )
 
 internal data class NativeHarnessCustomProviderValidationError(

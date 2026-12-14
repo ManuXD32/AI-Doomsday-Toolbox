@@ -13,6 +13,7 @@ import com.example.llamadroid.R
 import com.example.llamadroid.data.SettingsRepository
 import com.example.llamadroid.data.binary.BinaryRepository
 import com.example.llamadroid.sd.SdLoraConfigurationException
+import com.example.llamadroid.sd.dgl.*
 import com.example.llamadroid.sd.SdVideoComponentRole
 import com.example.llamadroid.sd.SdVideoInputException
 import com.example.llamadroid.sd.SdVideoPrerequisiteException
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -48,7 +50,7 @@ import kotlin.math.roundToInt
  * Dedicated foreground service for stable-diffusion.cpp video generation.
  * This is intentionally separate from image generation.
  */
-class VideoGenerationService : Service() {
+class VideoGenerationService : com.example.llamadroid.util.LocalizedService() {
 
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -228,7 +230,7 @@ class VideoGenerationService : Service() {
                     queueOutcome = QueuedGenerationOutcome.failed(message)
                     markActivity(config.mode, "failed")
                     DebugLog.log("[VIDEO-GEN] Failed: $message")
-                    holder.updateState(VideoGenerationState.Error(message))
+                    holder.updateState(VideoGenerationState.Error(message, (e as? SdCpuRerunOfferException)?.offer))
                     finishModeSession(config.mode, useDistributedStateHolder, "failed", message)
                     failForegroundTask(message)
                 }
@@ -345,7 +347,7 @@ class VideoGenerationService : Service() {
         recordModeBreadcrumb(mode, "cancel_requested")
         val lane = laneFor(mode, useDistributedStateHolder)
         modeJobs[lane]?.cancel(CancellationException(getString(R.string.video_gen_status_cancelled)))
-        modeProcesses[lane]?.destroy()
+        modeProcesses[lane]?.let { ThermalGuard.resume(it); it.destroy() }
         modeJobs.remove(lane)
         modeProcesses.remove(lane)
         clearDiagnostics(mode)
@@ -365,8 +367,12 @@ class VideoGenerationService : Service() {
         val startedAtMs = SystemClock.elapsedRealtime()
         var stageTimings = SdStageTimings()
         val binaryRepo = BinaryRepository(applicationContext)
-        var sdBinary = config.sdBinaryPathOverride?.let(::File) ?: binaryRepo.getSdBinary()
+        var sdBinary = (if (config.forceCpuEngine) binaryRepo.getCpuSdBinary() else null)
+            ?: config.sdBinaryPathOverride?.let(::File) ?: binaryRepo.getSdBinary()
             ?: throw IllegalStateException(getString(R.string.video_gen_error_sd_binary_missing))
+        if (config.forceCpuEngine) {
+            DebugLog.log("[VIDEO-GEN] One-run CPU engine override (user-approved Retry on CPU): ${sdBinary.name}")
+        }
         var binaryCapabilities = probeSdBinaryCapabilities(applicationContext, sdBinary, binaryRepo)
         val missingDistributedFlags = missingSdDistributedFlags(config.distributedRuntime, binaryCapabilities)
         if (missingDistributedFlags.isNotEmpty()) {
@@ -408,30 +414,39 @@ class VideoGenerationService : Service() {
         // keeps every adapter in its original directory and still gives the
         // builder one singular --lora-model-dir value.
         val loraStaging = VideoLoraStagingPlan.nativeAbsolute(activeVideoLoras)
+        // R38 B5: latent checkpoint so a failed accelerator VAE decode can be redone on the CPU.
+        val latentFile = File(cacheDir, "sd_latents/${File(config.metadataPath).nameWithoutExtension}.npy")
         try {
 
+        val cpuFallbackStatus = if (config.forceCpuEngine || config.sdBinaryPathOverride != null) null else {
+            binaryRepo.sdCpuFallbackReason(sdBinary)?.let { reason ->
+                sdCpuFallbackStatus(this@VideoGenerationService, reason).also { DebugLog.log("[SdCpuFallback] $it") }
+            }
+        }
         holder.updateState(
             VideoGenerationState.Generating(
                 0f,
-                getString(R.string.gen_status_calculating_eta),
+                cpuFallbackStatus ?: getString(R.string.video_gen_status_starting),
                 currentStep = 0,
                 totalSteps = config.steps.coerceAtLeast(1)
             )
         )
-        updateNotification(getString(R.string.gen_status_calculating_eta), 0f)
+        updateNotification(getString(R.string.video_gen_status_starting), 0f)
         markActivity(config.mode, "starting")
 
         var helperWatchdogLost = false
+        var decodeRetryNote: String? = null
         suspend fun runSamplingWithBinary(
             candidateBinary: File,
-            candidateCapabilities: SdBinaryCapabilities?
+            candidateCapabilities: SdBinaryCapabilities?,
+            decodeRetry: SdDecodeRetryPlan? = null
         ): File {
             if (outputAvi.exists()) outputAvi.delete()
             if (config.mode == VideoGenerationMode.IMG2VID && config.resolvedVideoInputs().initImagePath.isNullOrBlank()) {
                 throw IllegalArgumentException(getString(R.string.video_gen_error_input_image_required))
             }
-            val args = try {
-                buildVideoCommandArgs(
+            val launchPlan = try {
+                planVideoLaunch(
                     config = config.copy(nativeOutputPath = outputAvi.absolutePath),
                     executablePath = candidateBinary.absolutePath,
                     binaryCapabilities = candidateCapabilities,
@@ -439,7 +454,37 @@ class VideoGenerationService : Service() {
                 )
             } catch (error: SdDisallowedDistributedFlagException) {
                 throw IllegalStateException(getString(R.string.sd_dist_error_row_split_not_supported))
+            } catch (error: SdDglUnsupportedException) {
+                throw IllegalStateException(sdDglUnsupportedMessage(this@VideoGenerationService, error))
             }
+            val plannedArgs = listOf(candidateBinary.absolutePath) + launchPlan.prepare(File(cacheDir, "sd-dgl"))
+            val baseArgs = decodeRetry?.argv ?: if (launchPlan.dglJob == null &&
+                SdDecodeRetry.shouldCheckpoint(plannedArgs, candidateCapabilities?.supports(SdDecodeRetry.LATENT_OUT) == true)
+            ) {
+                latentFile.parentFile?.mkdirs()
+                latentFile.delete()
+                SdDecodeRetry.withLatentOut(plannedArgs, latentFile.absolutePath)
+            } else plannedArgs
+            val vaeDevice = SdDecodeRetry.vaeDevice(baseArgs) ?: SdPlacementPolicy.CPU
+            val untiledMib = SdVaeMemoryEstimate.untiledWanDecodeMib(config.videoFrames, config.width, config.height)
+            val availableMib = (getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+                ?.let { am -> android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo).availMem / (1024L * 1024L) }
+                ?.takeIf { it > 0L }
+            val autoTile = candidateCapabilities?.supports(SdVaeMemoryEstimate.VAE_TILING_FLAG) == true &&
+                SdVaeMemoryEstimate.shouldAutoTile(
+                    config.vaeTiling || SdVaeMemoryEstimate.VAE_TILING_FLAG in baseArgs,
+                    vaeDevice.equals(SdPlacementPolicy.CPU, ignoreCase = true),
+                    config.videoFamily == SdVideoFamily.WAN, untiledMib, availableMib
+                )
+            val args = if (autoTile) SdVaeMemoryEstimate.withTiling(baseArgs) else baseArgs
+            if (autoTile) {
+                val note = getString(R.string.video_vae_auto_tiling, String.format(java.util.Locale.US, "%.1f", untiledMib / 1024.0))
+                DebugLog.log("[VIDEO-GEN] $note (available=${availableMib}MiB)")
+                updateNotification(note, 0f)
+            }
+            val decodeTracker = SdDecodeTileTracker()
+            val checkpointSeen = java.util.concurrent.atomic.AtomicBoolean(false)
+            var pendingDecodeRetry: SdDecodeRetryPlan? = null
 
             DebugLog.log("[VIDEO-GEN] Running command: ${args.joinToString(" ")}")
 
@@ -450,9 +495,11 @@ class VideoGenerationService : Service() {
                 .directory(candidateBinary.parentFile)
             processBuilder.environment()["LD_LIBRARY_PATH"] = sdProcessLibraryPath(binaryRepo, candidateBinary, libDir)
             processBuilder.environment().putAll(sdRpcClientEnvironment(config.distributedRuntime))
+            HexagonLaunchSupport.applyEnvironment(processBuilder.environment(), candidateBinary, filesDir)
 
+            runSdDglPreflight(this@VideoGenerationService, launchPlan, candidateBinary, processBuilder.environment())
             val lane = laneFor(config.mode, useDistributedStateHolder)
-            modeProcesses[lane] = processBuilder.start()
+            modeProcesses[lane] = processBuilder.start().also { ThermalGuard.watch(applicationContext, it) }
             val sdProcess = modeProcesses[lane]!!
             val processLogFile = File(
                 outputAvi.parentFile,
@@ -463,7 +510,9 @@ class VideoGenerationService : Service() {
             }
             val progressTracker = SdProgressTracker(
                 totalStepsHint = config.steps.coerceAtLeast(1),
-                startedAtMs = SystemClock.elapsedRealtime()
+                startedAtMs = SystemClock.elapsedRealtime(),
+                isDgl = launchPlan.dglJob != null,
+                expectedSamplingPasses = launchPlan.dglJob?.expectedSamplingPasses ?: 1
             )
             val nativeOutputBuffer = SdNativeOutputBuffer()
             val nativePhaseTracker = VideoNativePhaseTracker()
@@ -522,12 +571,28 @@ class VideoGenerationService : Service() {
                 if (appendToLog) {
                     DebugLog.log("[VIDEO-GEN] $text")
                 }
+                if (SdDecodeRetry.isCheckpointLine(text)) checkpointSeen.set(true)
+                decodeTracker.update(text, SystemClock.elapsedRealtime())?.let { decode ->
+                    markActivity(config.mode, "decoding")
+                    val status = sdDecodeStatus(this@VideoGenerationService, decode, vaeDevice)
+                    val weighted = 0.72f + 0.08f * decode.fraction
+                    holder.updateState(
+                        VideoGenerationState.Generating(weighted, status, config.steps, config.steps, decode.etaSeconds)
+                    )
+                    updateNotification(status, weighted)
+                }
+                if (decodeTracker.started) return
                 progressTracker.update(text, SystemClock.elapsedRealtime())?.let { snapshot ->
                     progressPublishMutex.withLock {
                         pendingSamplingSnapshot = snapshot
                     }
                     publishPendingSamplingSnapshot()
                 }
+            }
+            if (decodeRetry != null) {
+                val status = getString(R.string.sd_decode_retry_cpu)
+                holder.updateState(VideoGenerationState.Generating(0.72f, status, config.steps, config.steps))
+                updateNotification(status, 0.72f)
             }
             val etaTickerJob = launch {
                 while (isActive) {
@@ -570,7 +635,17 @@ class VideoGenerationService : Service() {
                         helperWatchdogLost = true
                         throw IllegalStateException(it)
                     }
-                    if (sdExitCode != 0) {
+                    val failureTail = if (sdExitCode != 0) nativeOutputBuffer.snapshot() else emptyList()
+                    if (sdExitCode != 0 && decodeRetry == null && SdDecodeRetry.shouldRetry(
+                            sdExitCode, !currentCoroutineContext().isActive, checkpointSeen.get(), latentFile, failureTail
+                        )
+                    ) {
+                        pendingDecodeRetry = SdDecodeRetryPlan(
+                            SdDecodeRetry.rewriteForCpuDecode(args, latentFile.absolutePath),
+                            failureTail.takeLast(8).joinToString(" | ")
+                        )
+                        DebugLog.log("[VIDEO-GEN] Accelerator VAE decode failed (exit $sdExitCode); retrying decode on CPU")
+                    } else if (sdExitCode != 0) {
                         val acceleratorBinary = DeviceAcceleration.isAcceleratorBinary(candidateBinary)
                         throw videoNativeFailureException(
                             classifyVideoNativeFailure(
@@ -589,6 +664,11 @@ class VideoGenerationService : Service() {
                 watchdog?.stop()
             }
 
+            pendingDecodeRetry?.let { plan ->
+                val retried = runCatching { runSamplingWithBinary(candidateBinary, candidateCapabilities, plan) }
+                decodeRetryNote = SdDecodeRetry.retryNote(plan, retried.isSuccess)
+                return retried.getOrThrow()
+            }
             return resolveGeneratedNativeOutput(outputAvi)
         }
 
@@ -596,21 +676,31 @@ class VideoGenerationService : Service() {
         val generatedAvi = runCatching {
             runSamplingWithBinary(sdBinary, binaryCapabilities)
         }.getOrElse { error ->
+            // Never rerun the whole job on CPU silently: offer it to the user (decode-only CPU retry stays automatic).
             val cpuBinary = binaryRepo.getCpuSdBinary()
-            if (!helperWatchdogLost &&
-                DeviceAcceleration.isAcceleratorBinary(sdBinary) &&
+            val eligible = DeviceAcceleration.isAcceleratorBinary(sdBinary) &&
                 shouldRetrySdGenerationOnCpu(sdBinary, cpuBinary, config.distributedRuntime, error)
-            ) {
+            val action = SdCpuRerunEstimator.decide(
+                cancelledOrInactive = error is CancellationException || !currentCoroutineContext().isActive,
+                decodeRetryAttempted = decodeRetryNote != null,
+                helperWatchdogLost = helperWatchdogLost,
+                acceleratorBinary = DeviceAcceleration.isAcceleratorBinary(sdBinary),
+                cpuRerunEligible = eligible
+            )
+            if (action == VideoAcceleratorFailureAction.OFFER_CPU_RERUN) {
                 val detail = "Stable Diffusion video accelerator ${sdBinary.name} failed: ${error.message.orEmpty().take(180)}"
                 DebugLog.log("[VIDEO-GEN] $detail")
                 DeviceAcceleration.reportRuntimeFailure(AccelerationWorkload.STABLE_DIFFUSION, detail)
-                DebugLog.log("[VIDEO-GEN] Retrying video generation with CPU SD binary.")
-                sdBinary = requireNotNull(cpuBinary)
-                binaryCapabilities = probeSdBinaryCapabilities(applicationContext, sdBinary, binaryRepo)
-                runSamplingWithBinary(sdBinary, binaryCapabilities)
-            } else {
-                throw error
+                val availableMiB = (getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+                    ?.let { am -> android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo).availMem / (1024L * 1024L) }
+                val offer = SdCpuRerunEstimator.buildOffer(config, availableMiB, cpuRetryAvailable = true)
+                DebugLog.log(
+                    "[VIDEO-GEN] No automatic whole-job CPU rerun; offering Retry on CPU (estimate ${offer.cpuRetryEstimate.peakMiB} MiB, " +
+                        "available ${availableMiB ?: -1} MiB, fits=${offer.cpuRetryFits}) reason=accelerator_failure"
+                )
+                throw SdCpuRerunOfferException(localizeVideoRuntimeError(error), offer, error)
             }
+            throw error
         }
         markActivity(config.mode, "converting")
         val conversionStatus = getString(
@@ -671,6 +761,8 @@ class VideoGenerationService : Service() {
             sdParamsBackendMode = config.sdParamsBackendMode,
             sdParamsBackendSpec = config.sdParamsBackendSpec,
             sdRuntimeBackendMode = config.sdRuntimeBackendMode,
+            sdEngineBinary = sdBinary.name,
+            sdEffectiveRuntimeBackend = effectiveSdRuntimeBackendModeForBinary(sdBinary, config.sdRuntimeBackendMode),
             maxVramCpuGiB = config.maxVramCpuGiB,
             customFlags = config.customFlags,
             distributedRuntime = config.distributedRuntime,
@@ -712,7 +804,8 @@ class VideoGenerationService : Service() {
             conversionAttempted = conversion.attempted,
             conversionRecoveredNative = conversion.recoveredNative,
             conversionWarning = conversion.warning,
-            audioSidecarPath = audioSidecar?.absolutePath
+            audioSidecarPath = audioSidecar?.absolutePath,
+            decodeRetryNote = decodeRetryNote
         )
         metadata.writeToFile(metadataFile)
 
@@ -737,6 +830,7 @@ class VideoGenerationService : Service() {
         metadata to warning
         } finally {
             loraStaging.close()
+            latentFile.delete()
         }
     }
 
@@ -753,19 +847,15 @@ class VideoGenerationService : Service() {
     }
 
     private fun buildVideoSamplingStatus(snapshot: SdProgressSnapshot): String {
-        return if (snapshot.etaSeconds == null) {
-            getString(R.string.gen_status_calculating_eta)
-        } else {
-            getString(
-                if (snapshot.phase.isVae) {
-                    R.string.video_gen_status_vae_eta
-                } else {
-                    R.string.video_gen_status_diffusion_eta
-                },
-                SdProgressTracker.progressPercent(snapshot),
-                formatEtaShort(snapshot.etaSeconds)
-            )
+        if (snapshot.etaSeconds == null) {
+            return sdStageStatusResId(snapshot.phase, video = true)?.let { getString(it) }
+                ?: getString(R.string.video_gen_status_generating_progress, SdProgressTracker.progressPercent(snapshot))
         }
+        return getString(
+            if (snapshot.phase.isVae) R.string.video_gen_status_vae_eta else R.string.video_gen_status_diffusion_eta,
+            SdProgressTracker.progressPercent(snapshot),
+            formatEtaShort(snapshot.etaSeconds)
+        )
     }
 
     private fun formatEtaShort(etaSeconds: Double): String {
@@ -788,6 +878,7 @@ class VideoGenerationService : Service() {
     private fun formatStageDuration(durationMs: Long): String = "${durationMs / 1_000.0}s"
 
     private fun localizeVideoRuntimeError(error: Throwable): String = when (error) {
+        is SdCpuRerunOfferException -> error.message.orEmpty()
         is SdUnsupportedFlagsException -> getString(
             R.string.imagegen_error_binary_missing_flags,
             error.flags.joinToString(", ")
@@ -1478,7 +1569,7 @@ class VideoGenerationService : Service() {
 
     override fun onDestroy() {
         recordServiceBreadcrumb("service_destroyed")
-        modeProcesses.values.forEach { it.destroy() }
+        modeProcesses.values.forEach { ThermalGuard.resume(it); it.destroy() }
         modeProcesses.clear()
         modeJobs.values.forEach { it.cancel() }
         modeJobs.clear()

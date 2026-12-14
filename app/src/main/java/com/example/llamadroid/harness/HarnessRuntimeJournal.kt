@@ -216,7 +216,8 @@ class HarnessRuntimeJournal(
         private val UUID_PATTERN = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
         private val STATES = setOf("STOPPED", "STARTING", "RUNNING", "STOP_REQUESTED", "FORCE_STOPPING", "FAILED", "INTERRUPTED")
         internal val EVENTS = setOf(
-            "app_start_requested", "app_start_failed", "app_operation_failed", "start_requested", "phase",
+            "app_start_requested", "app_start_failed", "app_operation_failed", "app_background_failed", "app_error_cleared",
+            "start_requested", "phase",
             "environment_preparing", "environment_ready", "payload_preparing", "payload_ready",
             "bridge_preparing", "process_launching", "process_launched", "readiness_waiting",
             "startup_output", "process_exited", "started", "start_failed", "recovered",

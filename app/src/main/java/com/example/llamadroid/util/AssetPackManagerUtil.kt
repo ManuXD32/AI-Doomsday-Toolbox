@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.llamadroid.BuildConfig
 import com.example.llamadroid.R
 import com.google.android.play.core.assetpacks.AssetPackManager
+import com.google.android.play.core.assetpacks.AssetPackException
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory
 import com.google.android.play.core.assetpacks.AssetPackState
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener
@@ -52,7 +53,10 @@ object AssetPackManagerUtil {
         data class Downloading(val progress: Int) : InstallState()
         data object Extracting : InstallState()
         data object Completed : InstallState()
-        data class Failed(val error: String) : InstallState()
+        data class Failed(
+            val error: String,
+            val kind: AssetDownloadErrors.Kind? = null
+        ) : InstallState()
     }
     
     private fun getAssetPackManager(context: Context): AssetPackManager {
@@ -253,7 +257,13 @@ object AssetPackManagerUtil {
             // Check if any pack failed
             val failedPack = packStates.values.find { it.status() == AssetPackStatus.FAILED }
             if (failedPack != null) {
-                trySend(InstallState.Failed("Pack ${failedPack.name()} failed with error: ${failedPack.errorCode()}"))
+                trySend(
+                    InstallState.Failed(
+                        "Pack ${failedPack.name()} failed with error: ${failedPack.errorCode()}",
+                        AssetDownloadErrors.fromAssetPackCode(failedPack.errorCode())
+                    )
+                )
+                close()
                 return@AssetPackStateUpdateListener
             }
             
@@ -286,6 +296,17 @@ object AssetPackManagerUtil {
         try {
             // Start fetch for all packs
             manager.fetch(allPackNames.toList())
+            .addOnFailureListener { e ->
+                Log.e(TAG, "fetch() failed", e)
+                val code = (e as? AssetPackException)?.errorCode
+                trySend(
+                    InstallState.Failed(
+                        "Failed to start download: ${e.message}",
+                        code?.let { AssetDownloadErrors.fromAssetPackCode(it) }
+                    )
+                )
+                close()
+            }
         } catch (e: Exception) {
             trySend(InstallState.Failed("Failed to start download: ${e.message}"))
             close()
@@ -348,7 +369,13 @@ object AssetPackManagerUtil {
             
             val failedPack = packStates.values.find { it.status() == AssetPackStatus.FAILED }
             if (failedPack != null) {
-                trySend(InstallState.Failed("Pack ${failedPack.name()} failed: ${failedPack.errorCode()}"))
+                trySend(
+                    InstallState.Failed(
+                        "Pack ${failedPack.name()} failed: ${failedPack.errorCode()}",
+                        AssetDownloadErrors.fromAssetPackCode(failedPack.errorCode())
+                    )
+                )
+                close()
                 return@AssetPackStateUpdateListener
             }
             
@@ -378,6 +405,17 @@ object AssetPackManagerUtil {
         
         try {
             manager.fetch(packNames.toList())
+            .addOnFailureListener { e ->
+                Log.e(TAG, "fetch() failed", e)
+                val code = (e as? AssetPackException)?.errorCode
+                trySend(
+                    InstallState.Failed(
+                        "Failed to start download: ${e.message}",
+                        code?.let { AssetDownloadErrors.fromAssetPackCode(it) }
+                    )
+                )
+                close()
+            }
         } catch (e: Exception) {
             trySend(InstallState.Failed("Failed to start download: ${e.message}"))
             close()

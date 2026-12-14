@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_decode_status">Decoding %1$d/%2$d · VAE on %3$s</string>
+    <string name="sd_decode_status_eta">Decoding %1$d/%2$d · VAE on %3$s · %4$s left</string>
+    <string name="sd_decode_retry_cpu">Decoding on CPU (the accelerator decode failed)</string>
+    <string name="sd_device_gpu_short">GPU</string>
+</resources>

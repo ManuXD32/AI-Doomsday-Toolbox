@@ -221,7 +221,7 @@ fun OnnxBackgroundRemovalScreen(navController: NavController) {
                                 OnnxBackgroundRemovalStateStore.updateState(
                                     OnnxBackgroundRemovalState.Running(
                                         progress = runtimeState.progress,
-                                        status = runtimeState.status,
+                                        status = localizedBgrStatus(resources, runtimeState),
                                         completed = runtimeState.completed,
                                         total = runtimeState.total
                                     )
@@ -750,4 +750,26 @@ private fun queryBgrDisplayName(context: android.content.Context, uri: Uri): Str
         val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
         if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
     } ?: File(uri.path.orEmpty()).name.ifBlank { "image.png" }
+}
+
+/** Rebuilds the progress line in the UI's locale; the worker process may have persisted text in another one. */
+internal fun localizedBgrStatus(
+    resources: android.content.res.Resources,
+    state: com.example.llamadroid.onnx.OnnxBackgroundRemovalRuntimeState
+): String {
+    val name = state.sourceName
+    if (name == null || state.itemNumber <= 0) return state.status
+    val label = resources.getString(R.string.bgr_status_processing_item, state.itemNumber, state.total, name)
+    val stageRes = when (state.stage) {
+        "DECODING_IMAGE" -> R.string.bgr_phase_decoding_image
+        "LOADING_MODEL" -> R.string.bgr_phase_loading_model
+        "PREPARING_TENSOR" -> R.string.bgr_phase_preparing_tensor
+        "RUNNING_MODEL" -> R.string.bgr_phase_running_model
+        "READING_MASK" -> R.string.bgr_phase_reading_mask
+        "POSTPROCESSING_MASK" -> R.string.bgr_phase_postprocessing_mask
+        "SAVING_OUTPUT" -> R.string.bgr_phase_saving_output
+        "COMPLETE" -> R.string.bgr_phase_complete
+        else -> null
+    }
+    return if (stageRes == null) label else label + " - " + resources.getString(stageRes)
 }

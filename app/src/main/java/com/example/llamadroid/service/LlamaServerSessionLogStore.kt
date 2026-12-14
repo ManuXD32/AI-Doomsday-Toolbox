@@ -24,6 +24,7 @@ class LlamaServerSessionLogStore(context: Context) {
 
     private val directory = File(context.applicationContext.filesDir, "llama_server_session_logs")
     private val lock = Any()
+    private val pinned = LlamaSessionPinnedLines(context)
     private val states = mutableMapOf<String, SessionState>()
 
     init {
@@ -47,6 +48,7 @@ class LlamaServerSessionLogStore(context: Context) {
         val state = stateFor(file)
         val cleanLines = lines.mapNotNull(::sanitizeLine)
         if (cleanLines.isEmpty()) return@synchronized
+        pinned.capture(sessionId, cleanLines)
 
         FileOutputStream(file, true).bufferedWriter(StandardCharsets.UTF_8).use { writer ->
             cleanLines.forEach { line ->
@@ -72,6 +74,7 @@ class LlamaServerSessionLogStore(context: Context) {
             val file = fileFor(sessionId)
             file.delete()
             states.remove(file.path)
+            pinned.clear(sessionId)
         }
     }
 

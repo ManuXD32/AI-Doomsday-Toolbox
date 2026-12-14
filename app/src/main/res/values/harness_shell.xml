@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_shell_tab_files_count">%1$s · %2$d</string>
+    <string name="harness_shell_open_drawer">Open chats</string>
+    <string name="harness_shell_plan">Plan</string>
+    <string name="harness_shell_plan_with_count">Plan: %1$d</string>
+    <string name="harness_shell_details">Chat details</string>
+    <string name="harness_shell_status_idle">Idle</string>
+    <string name="harness_shell_status_working">Working</string>
+    <string name="harness_shell_status_needs_you">Needs you</string>
+    <string name="harness_shell_status_stopping">Stopping</string>
+    <string name="harness_shell_untitled_session">New chat</string>
+</resources>

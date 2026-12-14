@@ -86,6 +86,7 @@ private data class ModelManagerCategory(
 private val MODEL_MANAGER_CATEGORIES = listOf(
     ModelManagerCategory(R.string.models_category_llm, setOf(ModelType.LLM, ModelType.VISION)),
     ModelManagerCategory(R.string.models_category_mtp, setOf(ModelType.LLM_DRAFT)),
+    ModelManagerCategory(R.string.models_category_engram, setOf(ModelType.LLM_ENGRAM)),
     ModelManagerCategory(R.string.models_category_lora, setOf(ModelType.LORA)),
     ModelManagerCategory(R.string.models_category_embeddings, setOf(ModelType.EMBEDDING)),
     ModelManagerCategory(
@@ -373,6 +374,7 @@ fun InstalledTab(
                     val modelTypes = listOf(
                         ModelType.LLM to stringResource(R.string.models_type_llm),
                         ModelType.LLM_DRAFT to stringResource(R.string.models_type_mtp),
+                        ModelType.LLM_ENGRAM to stringResource(R.string.models_type_engram),
                         ModelType.LORA to stringResource(R.string.models_type_lora),
                         ModelType.EMBEDDING to stringResource(R.string.models_type_embedding),
                         ModelType.VISION_PROJECTOR to stringResource(R.string.models_type_vision_projector),
@@ -705,6 +707,7 @@ fun InstalledTab(
                             val group = when {
                                 ModelType.LLM in category.modelTypes -> "llm:base"
                                 ModelType.LLM_DRAFT in category.modelTypes -> "llm:draft"
+                                ModelType.LLM_ENGRAM in category.modelTypes -> "llm:engram"
                                 ModelType.LORA in category.modelTypes -> "llm:lora"
                                 ModelType.EMBEDDING in category.modelTypes -> "llm:embedding"
                                 else -> "llm:projector"

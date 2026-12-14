@@ -28,6 +28,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import com.example.llamadroid.ui.LlamaApp
 import com.example.llamadroid.ui.theme.AppThemeFromSettings
@@ -42,6 +44,8 @@ sealed interface ShotTap {
     data class Text(val text: String, val substring: Boolean = true) : ShotTap
     data class Tag(val tag: String) : ShotTap
     data class Description(val text: String) : ShotTap
+    /** Drags the node with [tag] downwards (scrolls a list towards its start). */
+    data class SwipeDown(val tag: String) : ShotTap
 }
 
 /**
@@ -134,7 +138,10 @@ class ShotHarness(private val rule: ComposeTestRule, private val environment: Fa
         var settled = settle(spec.ready)
         for (tap in spec.taps) {
             try {
-                tap.matcher().let { rule.onAllNodes(it, useUnmergedTree = true).onFirst().performClick() }
+                tap.matcher().let { m ->
+                    val node = rule.onAllNodes(m, useUnmergedTree = true).onFirst()
+                    if (tap is ShotTap.SwipeDown) node.performTouchInput { swipeDown() } else node.performClick()
+                }
             } catch (error: AssertionError) {
                 println("SHOT tap $tap failed; visible texts: ${visibleTexts(rule)}")
                 throw error
@@ -231,6 +238,7 @@ class ShotHarness(private val rule: ComposeTestRule, private val environment: Fa
         is ShotTap.Text -> hasText(text, substring = substring, ignoreCase = true)
         is ShotTap.Tag -> hasTestTag(tag)
         is ShotTap.Description -> hasContentDescription(text, substring = true)
+        is ShotTap.SwipeDown -> hasTestTag(tag)
     }
 
     /** Texts currently in the unmerged semantics tree (diagnostic output for a tap that found nothing). */

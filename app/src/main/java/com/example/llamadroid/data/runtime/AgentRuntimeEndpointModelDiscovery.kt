@@ -1,11 +1,11 @@
 package com.example.llamadroid.data.runtime
 
+import com.example.llamadroid.service.asLlamaHttp
 import com.example.llamadroid.data.HttpEndpointUrlSupport
 import com.example.llamadroid.data.db.AgentRuntimeBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
 
 /**
@@ -34,7 +34,7 @@ object AgentRuntimeEndpointModelDiscovery {
             }
             val requestUrl = HttpEndpointUrlSupport.appendPath(normalizedBaseUrl, path)
                 ?: error("Remote endpoint URL must use HTTP(S)")
-            val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+            val connection = (URL(requestUrl).openConnection().asLlamaHttp()).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS

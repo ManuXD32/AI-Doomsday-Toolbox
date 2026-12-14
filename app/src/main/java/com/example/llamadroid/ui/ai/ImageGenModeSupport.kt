@@ -1,6 +1,14 @@
 package com.example.llamadroid.ui.ai
 
 import com.example.llamadroid.data.db.ModelEntity
+import com.example.llamadroid.sd.SdMainLayout
+import com.example.llamadroid.sd.SdModelFamily
+import com.example.llamadroid.sd.dgl.SdDglFeature
+import com.example.llamadroid.sd.dgl.sdDglFeatureCombinationBlock
+import com.example.llamadroid.sd.dgl.sdDglFeatureFamilyBlock
+import com.example.llamadroid.sd.dgl.sdDglPhotoMakerInputBlock
+import com.example.llamadroid.sd.dgl.sdDglPhotoMakerModeBlocked
+import com.example.llamadroid.sd.dgl.sdDglRefImageBlock
 
 internal const val IMAGE_GEN_MODE_TXT2IMG = 0
 internal const val IMAGE_GEN_MODE_IMG2IMG = 1
@@ -54,11 +62,19 @@ internal enum class ImageGenReadinessIssue {
     MASK,
     DETECTOR,
     FAMILY_SUPPORT,
-    REQUIRED_COMPONENTS
+    REQUIRED_COMPONENTS,
+    /** Two or more DGL-only features are on at once (docs/sd-dgl.md "Not expressible"). */
+    FEATURE_COMBINATION,
+    /** PhotoMaker is v1 or lacks its ID embedding / ID images folder. */
+    PHOTOMAKER_INPUTS,
+    /** Reference-image options need a standalone diffusion model and at most 10 references. */
+    REF_IMAGE_LAYOUT
 }
 
 internal data class ImageGenReadiness(
-    val issues: Set<ImageGenReadinessIssue>
+    val issues: Set<ImageGenReadinessIssue>,
+    /** True when a DGL-only feature other than skip-layer guidance is already selected (SLG cannot join it). */
+    val otherDglFeatureActive: Boolean = false
 ) {
     val isReady: Boolean get() = issues.isEmpty()
 }
@@ -73,8 +89,50 @@ internal data class ImageGenReadinessInput(
     val hasReadableDetector: Boolean,
     val supportsTxt2Img: Boolean,
     val supportsImg2Img: Boolean,
-    val hasRequiredComponents: Boolean
+    val hasRequiredComponents: Boolean,
+    /** DGL-only features the request would use; each is checked against the model family. */
+    val dglFeatures: Set<SdDglFeature> = emptySet(),
+    val family: SdModelFamily? = null,
+    val variant: String? = null,
+    val mainLayout: SdMainLayout? = null,
+    /** Raw option state the DGL gates are derived from; null keeps only [dglFeatures] (tests, legacy callers). */
+    val dglGates: ImageGenDglGateInput? = null
 )
+
+/** Raw UI state behind the DGL "not expressible" gates, resolved with the operation in [resolveImageGenReadiness]. */
+internal data class ImageGenDglGateInput(
+    val ipAdapterEnabled: Boolean,
+    val photoMakerPath: String?,
+    val options: SdDglImageOptions,
+    /** Source image plus reference images currently selected. */
+    val referenceCount: Int
+)
+
+/** PhotoMaker has only a text-to-image DGL script, so its picker and inputs exist only in that mode. */
+internal fun imageGenPhotoMakerAllowed(selectedMode: Int, controlNetEnabled: Boolean): Boolean =
+    !sdDglPhotoMakerModeBlocked(
+        hasInitImage = selectedMode == IMAGE_GEN_MODE_IMG2IMG || selectedMode == IMAGE_GEN_MODE_ADETAILER,
+        hasMask = selectedMode == IMAGE_GEN_MODE_INPAINT,
+        hasControl = controlNetEnabled && selectedMode == IMAGE_GEN_MODE_IMG2IMG
+    )
+
+/** DGL features implied by the current operation and option toggles. */
+internal fun imageGenDglFeatures(
+    operation: ImageGenOperation,
+    ipAdapterEnabled: Boolean,
+    photoMakerSelected: Boolean,
+    slgEnabled: Boolean,
+    refOptionsActive: Boolean = false
+): Set<SdDglFeature> = buildSet {
+    if (operation == ImageGenOperation.UPSCALE) return@buildSet
+    val detail = operation == ImageGenOperation.ADETAILER_EXISTING || operation == ImageGenOperation.ADETAILER_GENERATED
+    if (detail) add(SdDglFeature.ADETAILER)
+    // The IP-Adapter card is hidden (and its config dropped) in inpaint and ADetailer.
+    if (ipAdapterEnabled && !detail && operation != ImageGenOperation.INPAINT) add(SdDglFeature.IP_ADAPTER)
+    if (refOptionsActive) add(SdDglFeature.REF_IMAGE)
+    if (photoMakerSelected) add(SdDglFeature.PHOTOMAKER)
+    if (slgEnabled) add(SdDglFeature.SLG)
+}
 
 internal fun resolveImageGenReadiness(input: ImageGenReadinessInput): ImageGenReadiness {
     val issues = linkedSetOf<ImageGenReadinessIssue>()
@@ -112,7 +170,25 @@ internal fun resolveImageGenReadiness(input: ImageGenReadinessInput): ImageGenRe
             if (!input.supportsTxt2Img) issues += ImageGenReadinessIssue.FAMILY_SUPPORT
         }
     }
-    return ImageGenReadiness(issues)
+    val gates = input.dglGates
+    val features = if (gates == null) input.dglFeatures else input.dglFeatures + imageGenDglFeatures(
+        input.operation, gates.ipAdapterEnabled, gates.photoMakerPath != null, gates.options.slgEnabled,
+        refOptionsActive = input.family in sdDglReferenceEditFamilies && gates.options.hasRefImageOptions()
+    )
+    if (sdDglFeatureCombinationBlock(features) != null) issues += ImageGenReadinessIssue.FEATURE_COMBINATION
+    if (gates != null && SdDglFeature.PHOTOMAKER in features &&
+        sdDglPhotoMakerInputBlock(gates.photoMakerPath, gates.options.embeddingPath, gates.options.idImagesDir) != null
+    ) issues += ImageGenReadinessIssue.PHOTOMAKER_INPUTS
+    if (SdDglFeature.REF_IMAGE in features &&
+        sdDglRefImageBlock(input.mainLayout, gates?.referenceCount ?: 0) != null
+    ) issues += ImageGenReadinessIssue.REF_IMAGE_LAYOUT
+    if (input.hasReadableModel && features.any {
+            sdDglFeatureFamilyBlock(it, input.family, input.variant, input.mainLayout) != null
+        }
+    ) {
+        issues += ImageGenReadinessIssue.FAMILY_SUPPORT
+    }
+    return ImageGenReadiness(issues, features.any { it != SdDglFeature.SLG })
 }
 
 internal fun resolveInitialImageGenMode(targetScreen: String?): Int {

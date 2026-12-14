@@ -56,9 +56,7 @@ object WorldPageBuilder {
         RegexOption.IGNORE_CASE,
     )
     private val hasImportStatement = Regex("""(?m)^\s*(import\s|import\{|export\s)""")
-    /** Pages written for three r160 (the 3D coder models' trained version) get the bundled r160 build. */
-    private val r160Ref = Regex("""three[^"'\s]{0,20}(?<![0-9])(?:0\.160\.\d+|r160)(?![0-9])""")
-    private val r160Version = Regex("""(?<![0-9])(?:0\.160\.\d+|r160)(?![0-9])""")
+    private val threeVersionRef = Regex("""three[^"'\s]{0,20}?[@/](?:v)?(0\.\d{2,3}\.\d+|r\d{2,3})(?![0-9])""")
     private val pageMarkup = Regex("""<html\b|<body\b""", RegexOption.IGNORE_CASE)
     private val domUse = Regex("""\bdocument\.|getElementById|querySelector|addEventListener|createElement""")
     private val usesCanvasLookup = Regex("""getElementById|querySelector""")
@@ -166,7 +164,7 @@ object WorldPageBuilder {
         var doc = source.html ?: shellDocument(source)
         if (source.html != null) doc = addSiblings(doc, source)
 
-        val r160 = r160Ref.containsMatchIn(doc)
+        val r160 = moduleBundleFor(pageThreeVersion(doc)) == "r160"
         // Merge any import map the model wrote with ours (ours wins for three).
         val imports = LinkedHashMap<String, String>()
         importMapTag.findAll(doc).forEach { tag ->
@@ -262,6 +260,10 @@ object WorldPageBuilder {
         return "<html><head>$head</head><body>$doc</body></html>"
     }
 
+    /** Version the page asks for (import map or script URL), or null when it names none. */
+    private fun pageThreeVersion(doc: String): Int? =
+        threeVersionRef.find(doc)?.let { versionOf(it.groupValues[1]) }
+
     private fun escapeScript(js: String): String = js.replace("</script", "<\\/script", ignoreCase = true)
 
     private fun importMapJson(imports: Map<String, String>): String =
@@ -291,7 +293,8 @@ object WorldPageBuilder {
 
     private val cdnHosts = setOf(
         "unpkg.com", "cdn.jsdelivr.net", "cdnjs.cloudflare.com", "threejs.org", "esm.sh",
-        "cdn.skypack.dev", "ajax.googleapis.com",
+        "cdn.skypack.dev", "ajax.googleapis.com", "raw.githubusercontent.com", "rawcdn.githack.com",
+        "raw.githack.com", "cdn.statically.io", "cdn.rawgit.com", "ga.jspm.io", "cdn.jsdelivr.net.cn",
     )
     private val urlParts = Regex("""^https?://([^/:?#]+)(?::\d+)?([^?#]*)""", RegexOption.IGNORE_CASE)
     private val threeSegment = Regex("""(?:^|/)three(?:\.js)?(?:@[^/]*)?(?:/|$)""")
@@ -300,12 +303,36 @@ object WorldPageBuilder {
     private val fontPath = Regex("""/examples/fonts/(.+)$""")
     private val buildFile = Regex("""/(?:build/)?three(\.module)?(\.min)?\.m?js$""")
     private val packageRoot = Regex("""^/(?:v\d+/|stable/)?three(?:@[^/]*)?(?:/(?:es\d+|node|deno)/three(?:\.\w+)?\.m?js|/)?$""")
+    /** Three release number (e.g. 160) written as `0.160.0` or `r160` after a path/version delimiter. */
+    private val versionRef = Regex("""(?<![0-9A-Za-z])(?:0\.(\d{2,3})\.\d+|r(\d{2,3}))(?![0-9])""")
+
+    /** Release number found in [text] (URL path or page source around a three reference), or null. */
+    internal fun versionOf(text: String): Int? =
+        versionRef.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).toIntOrNull() }
+
+    /**
+     * Nearest bundled build for a three release: r147 below 150, r160 for 150..165, r170 otherwise
+     * (also for an unknown version). r147 only ships the classic global build and `examples/js`.
+     */
+    internal fun bundleFor(version: Int?): String = when {
+        version == null -> "r170"
+        version < 150 -> "r147"
+        version <= 165 -> "r160"
+        else -> "r170"
+    }
+
+    /** ES-module requests cannot use r147 (no module build); they fall back to the nearest module bundle r160. */
+    private fun moduleBundleFor(version: Int?): String = bundleFor(version).let { if (it == "r147") "r160" else it }
+
+    private fun wrapperFor(bundle: String) = if (bundle == "r160") "/three/adt-three-r160.js" else "/three/adt-three.js"
 
     /**
      * Maps a CDN URL to a path under the bundled `assets/worlds/` tree (starting with "/"), or null.
-     * Module builds map to the wrapper (shared classes + render hook); legacy builds to r147.
+     * Module builds map to the wrapper (shared classes + render hook); legacy builds to r147. A three
+     * version that is not bundled is mapped to the nearest bundled build ([bundleFor]); `addons` /
+     * `examples/jsm` paths of any known CDN map to the bundled addon tree when [exists] confirms the file.
      */
-    fun rewriteUrl(url: String): String? {
+    fun rewriteUrl(url: String, exists: (String) -> Boolean = { true }): String? {
         val m = urlParts.find(url.trim()) ?: return null
         val host = m.groupValues[1].lowercase()
         if (host !in cdnHosts) return null
@@ -313,20 +340,21 @@ object WorldPageBuilder {
         val isBuild = buildFile.find(path)
         if (host != "threejs.org" && !threeSegment.containsMatchIn(path) && isBuild == null) return null
 
-        val r160 = r160Version.containsMatchIn(path)
+        val version = versionOf(path)
+        val module = moduleBundleFor(version)
         jsmPath.find(path)?.let {
-            val name = it.groupValues[1]
-            return (if (r160) ADDONS_PATH_R160 else ADDONS_PATH) + if (name.endsWith(".mjs")) name.dropLast(4) + ".js" else name
+            val raw = it.groupValues[1]
+            val name = if (raw.endsWith(".mjs")) raw.dropLast(4) + ".js" else raw
+            val other = if (module == "r160") "r170" else "r160"
+            return listOf(module, other).map { b -> "/three/$b/jsm/$name" }.firstOrNull(exists)
         }
         legacyExamples.find(path)?.let { return "/three/r147/js/" + it.groupValues[1] }
         fontPath.find(path)?.let { return "/three/fonts/" + it.groupValues[1] }
         if (isBuild != null) {
             val isModule = isBuild.groupValues[1].isNotEmpty() || path.endsWith(".mjs")
-            return if (isModule) (if (r160) "/three/adt-three-r160.js" else "/three/adt-three.js") else "/three/r147/three.min.js"
+            return if (isModule) wrapperFor(module) else "/three/r147/three.min.js"
         }
-        if ((host == "esm.sh" || host == "cdn.skypack.dev") && packageRoot.matches(path)) {
-            return if (r160) "/three/adt-three-r160.js" else "/three/adt-three.js"
-        }
+        if ((host == "esm.sh" || host == "cdn.skypack.dev") && packageRoot.matches(path)) return wrapperFor(module)
         return null
     }
 }

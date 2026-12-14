@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_row_label">Motor</string>
+    <string name="sd_engine_row_current">%1$s: %2$s</string>
+    <string name="sd_engine_row_auto_format">Automático → %1$s</string>
+    <string name="sd_engine_row_hint">Se aplica a la generación de imágenes y vídeo. Es el mismo ajuste que en Ajustes → General.</string>
+    <string name="sd_engine_row_locked">El motor se puede cambiar cuando termine la generación actual.</string>
+    <string name="sd_engine_row_manage">Instalar o gestionar motores en Ajustes</string>
+</resources>

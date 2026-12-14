@@ -16,4 +16,7 @@
     <string name="worlds_runtime_three_missing">three.js no se cargó. La página puede necesitar una librería que no está incluida, o el código está incompleto.</string>
     <string name="worlds_runtime_hint">Arrastra para mirar alrededor · Usa el joystick para moverte</string>
     <string name="worlds_runtime_help">Ayuda de controles</string>
+    <string name="worlds_runtime_failed_urls">Archivos que la página intentó cargar y no están incluidos (los mundos no usan red):</string>
+    <string name="worlds_runtime_console_errors">Errores de consola:</string>
+    <string name="worlds_runtime_cdn_hint">La página usa librerías que no están incluidas. Pide al modelo que use three.js r160 con los complementos incluidos, o que ponga todo en un solo archivo.</string>
 </resources>

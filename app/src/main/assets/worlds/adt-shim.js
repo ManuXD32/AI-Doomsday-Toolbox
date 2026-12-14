@@ -14,12 +14,18 @@
     errorTitle: 'This world had a problem',
     truncatedHint: 'The code looks cut off. Ask the model to continue or regenerate it.',
     blankHint: 'Nothing was drawn. The code may be incomplete or never calls renderer.render(scene, camera).',
+    failedUrls: 'Files the page tried to load that are not bundled (worlds have no network):',
+    consoleErrors: 'Console errors:',
+    cdnHint: 'The page uses libraries that are not bundled. Ask the model to use three.js r160 with the bundled addons, or to inline everything in one file.',
     closePanel: 'Close', touchControls: 'Touch controls', hideUi: 'Hide controls', showUi: 'Show controls', diagnostics: 'Diagnostics',
     threeMissing: 'three.js did not load. The page may need a library that is not bundled, or the code is incomplete.'
   };
   var DEFAULTS_ES = {
     joystick: 'Mover', fly: 'Volar', walk: 'Caminar', up: 'Subir', down: 'Bajar', reset: 'Restablecer vista', goTo: 'Lugares',
     hint: 'Arrastra para mirar alrededor \u00b7 Usa el joystick para moverte', help: 'Ayuda de controles',
+    failedUrls: 'Archivos que la p\u00e1gina intent\u00f3 cargar y no est\u00e1n incluidos (los mundos no usan red):',
+    consoleErrors: 'Errores de consola:',
+    cdnHint: 'La p\u00e1gina usa librer\u00edas que no est\u00e1n incluidas. Pide al modelo que use three.js r160 con los complementos incluidos, o que ponga todo en un solo archivo.',
     closePanel: 'Cerrar', touchControls: 'Controles t\u00e1ctiles', hideUi: 'Ocultar controles', showUi: 'Mostrar controles', diagnostics: 'Diagn\u00f3stico',
     threeMissing: 'three.js no se cargó. La página puede necesitar una librería que no está incluida, o el código está incompleto.'
   };
@@ -196,6 +202,19 @@
   }
   W.addEventListener('resize', function () { try { W.requestAnimationFrame(fixSize); } catch (e) {} }, true);
   W.addEventListener('orientationchange', function () { try { W.requestAnimationFrame(fixSize); } catch (e) {} }, true);
+  // A page that boots while the view is 0x0 builds its camera from innerWidth / innerHeight (NaN or Infinity
+  // aspect) and only repairs it in a resize listener. If the WebView grows without firing `resize`, send one
+  // when the document first gets a real size so those listeners run.
+  try {
+    if (W.ResizeObserver) {
+      var wasEmpty = !(W.innerWidth > 0 && W.innerHeight > 0);
+      new W.ResizeObserver(function () {
+        var empty = !(W.innerWidth > 0 && W.innerHeight > 0);
+        if (wasEmpty && !empty) { try { W.dispatchEvent(new W.Event('resize')); } catch (e) {} }
+        wasEmpty = empty;
+      }).observe(D.documentElement);
+    }
+  } catch (e) { logErr(e); }
 
   // WebGLRenderer#render is an instance property (set in the constructor), so the renderer class is
   // wrapped with a subclass whose constructor hooks the instance's render.
@@ -231,17 +250,142 @@
     return Wrapped;
   }
 
+  // Drops triangles whose indices point past the position attribute. Android WebView (strict GL validation)
+  // rejects those draws; model-written pages hit this often (e.g. a leaf with 4 vertices and index 4).
+  // Runs before computeVertexNormals (an out-of-range index would write NaN normals into real vertices) and
+  // from Object3D#onBeforeRender, which the renderer calls before every draw. One warning per geometry.
+  function sanitizeGeometry(g) {
+    try {
+      var idx = g && g.index, pos = g && g.attributes && g.attributes.position;
+      if (!idx || !pos || !idx.array || !(pos.count > 0)) { return; }
+      var sig = g.__adtSig;
+      if (sig && sig.i === idx && sig.v === idx.version && sig.p === pos && sig.n === pos.count && sig.c === idx.count) { return; }
+      var arr = idx.array, n = pos.count, len = idx.count, bad = false, i;
+      for (i = 0; i < len; i++) { if (arr[i] >= n) { bad = true; break; } }
+      if (!bad) { g.__adtSig = { i: idx, v: idx.version, p: pos, n: n, c: len }; return; }
+      var out = new arr.constructor(len), o = 0, dropped = 0, groups = g.groups || [], gi = 0, keptInGroup = [];
+      for (i = 0; i + 2 < len; i += 3) {
+        while (gi < groups.length && i >= groups[gi].start + groups[gi].count) { gi++; }
+        if (arr[i] >= n || arr[i + 1] >= n || arr[i + 2] >= n) { dropped++; continue; }
+        out[o++] = arr[i]; out[o++] = arr[i + 1]; out[o++] = arr[i + 2];
+        if (gi < groups.length) { keptInGroup[gi] = (keptInGroup[gi] || 0) + 3; }
+      }
+      var fixed = new idx.constructor(out.slice(0, o), 1, idx.normalized);
+      g.index = fixed;
+      if (groups.length) {
+        var start = 0;
+        for (var k = 0; k < groups.length; k++) { var c = keptInGroup[k] || 0; groups[k].start = start; groups[k].count = c; start += c; }
+      }
+      if (g.drawRange && g.drawRange.count !== Infinity) { g.drawRange.count = Math.min(g.drawRange.count, o); }
+      g.__adtSig = { i: fixed, v: fixed.version, p: pos, n: n, c: o };
+      if (dropped > 0 && W.console && W.console.warn) {
+        adt.dropWarns = (adt.dropWarns || 0) + 1;
+        if (adt.dropWarns <= 5) { W.console.warn('[ADT] dropped ' + dropped + ' triangles with out-of-range vertex indices'); }
+        else if (adt.dropWarns === 6) { W.console.warn('[ADT] more geometries with out-of-range vertex indices; further warnings suppressed'); }
+      }
+    } catch (e) { logErr(e); }
+  }
+
+  function patchGeometry(T) {
+    try {
+      var BG = T.BufferGeometry && T.BufferGeometry.prototype, O3 = T.Object3D && T.Object3D.prototype;
+      if (BG && !BG.__adtPatched) {
+        BG.__adtPatched = true;
+        var cvn = BG.computeVertexNormals;
+        BG.computeVertexNormals = function () { sanitizeGeometry(this); return cvn.apply(this, arguments); };
+        // The shadow pass skips onBeforeRender; its frustum test computes the bounding sphere first.
+        var cbs = BG.computeBoundingSphere;
+        BG.computeBoundingSphere = function () { sanitizeGeometry(this); return cbs.apply(this, arguments); };
+      }
+      if (O3 && !O3.__adtPatched) {
+        O3.__adtPatched = true;
+        var obf = O3.onBeforeRender;
+        O3.onBeforeRender = function () {
+          if (this.geometry && this.isMesh) { sanitizeGeometry(this.geometry); }
+          return obf.apply(this, arguments);
+        };
+        var obs = O3.onBeforeShadow;
+        if (typeof obs === 'function') {
+          O3.onBeforeShadow = function () {
+            if (this.geometry && this.isMesh) { sanitizeGeometry(this.geometry); }
+            return obs.apply(this, arguments);
+          };
+        }
+      }
+    } catch (e) { logErr(e); }
+  }
+
   // Registers the three namespace (math classes for the controls). Returns true when usable.
   function patchThree(T) {
     try {
       adt.threeSeen = true;
       if (!T || !T.Vector3 || !T.Quaternion) { return false; }
+      patchGeometry(T);
       adt.T = T; initMath(T);
       return true;
     } catch (e) { logErr(e); return false; }
   }
   W.__adtPatchThree = patchThree;
   W.__adtWrapRenderer = wrapRenderer;
+
+  // One-shot WebGL diagnostics: ~2 s after the first webgl/webgl2 context is created, one console.info line
+  // ([ADT] webgl-diag ...) with renderer, context state, canvas geometry/style, hit test, draw calls in the last
+  // second and the getError() != 0 count (sampled at most once per frame during those 2 s). Never throws.
+  (function () {
+    try {
+      var proto = W.HTMLCanvasElement && W.HTMLCanvasElement.prototype;
+      if (!proto || !proto.getContext) { return; }
+      var origGet = proto.getContext, diag = null, draws = 0;
+      ['WebGLRenderingContext', 'WebGL2RenderingContext'].forEach(function (name) {
+        var P = W[name] && W[name].prototype;
+        ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'].forEach(function (fn) {
+          if (!P || typeof P[fn] !== 'function') { return; }
+          var o = P[fn];
+          P[fn] = function () { if (diag && this === diag.gl) { draws++; } return o.apply(this, arguments); };
+        });
+      });
+      proto.getContext = function (type) {
+        var ctx = origGet.apply(this, arguments);
+        try {
+          if (ctx && !diag && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) {
+            startDiag(this, ctx, type);
+          }
+        } catch (e) {}
+        return ctx;
+      };
+      var startDiag = function (canvas, gl, type) {
+        diag = { gl: gl };
+        var t0 = Date.now(), errs = 0, snap = 0, snapDone = false;
+        var tick = function () {
+          try {
+            if (gl.getError() !== 0) { errs++; }
+            if (!snapDone && Date.now() - t0 >= 1000) { snap = draws; snapDone = true; }
+            if (Date.now() - t0 < 2000) { W.requestAnimationFrame(tick); }
+          } catch (e) {}
+        };
+        try { W.requestAnimationFrame(tick); } catch (e) {}
+        W.setTimeout(function () {
+          try {
+            var renderer = '?';
+            try {
+              var ext = gl.getExtension('WEBGL_debug_renderer_info');
+              if (ext) { renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)); }
+            } catch (e) {}
+            var r = canvas.getBoundingClientRect(), cs = W.getComputedStyle(canvas), hit = '-';
+            try {
+              var h = D.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              if (h) { hit = h.tagName + (h.id ? '#' + h.id : ''); }
+            } catch (e) {}
+            W.console.info('[ADT] webgl-diag type=' + type + ' renderer="' + renderer + '" lost=' + gl.isContextLost() +
+              ' canvas=' + canvas.width + 'x' + canvas.height + ' rect=' + Math.round(r.left) + ',' + Math.round(r.top) + ',' +
+              Math.round(r.width) + 'x' + Math.round(r.height) + ' display=' + cs.display + ' visibility=' + cs.visibility +
+              ' opacity=' + cs.opacity + ' zIndex=' + cs.zIndex + ' connected=' + canvas.isConnected + ' hit=' + hit +
+              ' drawsLastSec=' + (draws - snap) + ' glErrors=' + errs);
+          } catch (e) {}
+        }, 2000);
+      };
+    } catch (e) { logErr(e); }
+  })();
 
   // legacy pages: THREE is assigned as a global by three.min.js (the UMD fills it afterwards)
   (function () {
@@ -308,7 +452,7 @@
       'background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.55)}' +
       '.adt-knob{position:absolute;left:36px;top:36px;width:44px;height:44px;border-radius:22px;background:rgba(255,255,255,.65)}' +
       '.adt-col{display:flex;flex-direction:column;gap:8px;align-items:flex-end}' +
-      '.adt-top{right:12px;top:12px;gap:6px;padding:6px;border-radius:22px;background:rgba(0,0,0,.4);align-items:stretch}' +
+      '.adt-top{right:max(12px,env(safe-area-inset-right,0px));top:calc(64px + env(safe-area-inset-top,0px));gap:6px;padding:6px;border-radius:22px;background:rgba(0,0,0,.4);align-items:stretch}' +
       '.adt-top .adt-btn{max-width:56vw}' +
       '.adt-seg{display:flex;border-radius:22px;overflow:hidden;border:1px solid rgba(255,255,255,.55)}' +
       '.adt-seg .adt-btn{flex:1 1 0;border:0;border-radius:0;min-width:64px}' +
@@ -326,12 +470,12 @@
       '.adt-panel.adt-err{border-color:#ff6b6b}.adt-panel h3{margin:0 0 8px;font-size:15px}' +
       '.adt-panel p{margin:0 0 8px;color:#ddd}.adt-msg{font:12px/1.35 monospace;white-space:pre-wrap;word-break:break-word;' +
       'margin:0 0 6px;color:#ffb4b4}' +
-      '.adt-eye{position:fixed;z-index:2147483000;left:12px;top:12px;width:44px;height:44px;min-width:44px;padding:0;font-size:20px;line-height:1;' +
+      '.adt-eye{position:fixed;z-index:2147483000;right:max(12px,env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));width:44px;height:44px;min-width:44px;padding:0;font-size:20px;line-height:1;' +
       'text-align:center;border-radius:22px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.55);color:#fff}' +
       '.adt-pill{position:fixed;z-index:2147483000;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);' +
       'display:none;min-height:44px;padding:0 18px;border-radius:22px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.4);' +
       'color:#fff;font:13px system-ui,sans-serif;white-space:nowrap}' +
-      '.adt-hidden .adt-hud,.adt-hidden .adt-eye{display:none!important}.adt-hidden .adt-pill{display:block}' +
+      '.adt-collapsed .adt-top,.adt-collapsed .adt-tg{display:none!important}.adt-collapsed .adt-eye{width:30px;height:30px;min-width:30px;font-size:14px;opacity:.4;top:calc(8px + env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px))}.adt-tg{flex-direction:row;align-items:center;gap:6px;right:calc(64px + max(0px,env(safe-area-inset-right,0px)));top:calc(12px + env(safe-area-inset-top,0px))}.adt-hidden .adt-hud,.adt-hidden .adt-eye{display:none!important}.adt-hidden .adt-pill{display:block}' +
       '.adt-item{display:block;width:100%;max-width:none;text-align:left;margin:0 0 6px;border-radius:8px}';
     (D.head || D.documentElement).appendChild(s);
     ui.style = s;
@@ -350,6 +494,23 @@
     try { D.documentElement.classList.toggle('adt-hidden', !!hide); } catch (e) {}
     try { var h = host(); if (h && h.setChromeHidden) { h.setChromeHidden(!!hide); } } catch (e) {}
   }
+
+  // Top-right button cluster collapses to the eye after 4 s without interaction; the eye expands it again.
+  var collapseTimer = 0;
+  function isCollapsed() { return D.documentElement.classList.contains('adt-collapsed'); }
+  function armCollapse() {
+    try { W.clearTimeout(collapseTimer); } catch (e) {}
+    collapseTimer = W.setTimeout(safe(function () { D.documentElement.classList.add('adt-collapsed'); }), 4000);
+  }
+  function expandChrome() { D.documentElement.classList.remove('adt-collapsed'); armCollapse(); }
+  function onEye() {
+    if (isCollapsed()) { expandChrome(); return; }
+    closePanels(); setChromeHidden(true);
+  }
+  ['pointerdown', 'keydown', 'wheel'].forEach(function (t) {
+    W.addEventListener(t, safe(function () { if (!isCollapsed()) { armCollapse(); } }), true);
+  });
+  when(armCollapse);
 
   function closePanels() {
     if (ui.spots && ui.spots.parentNode) { ui.spots.parentNode.removeChild(ui.spots); }
@@ -429,13 +590,12 @@
 
   // Plain HTML pages (no 3D): only the eye, a "?" for diagnostics and the show-UI pill.
   function buildPlainUI(root) {
-    var tg = el('div', 'adt-hud adt-col');
-    tg.style.left = '60px'; tg.style.top = '12px';
+    var tg = el('div', 'adt-hud adt-col adt-tg');
     var helpBtn = button('', '?', function () { showHelp(); });
     helpBtn.setAttribute('aria-label', str('help'));
     tg.appendChild(helpBtn);
     root.appendChild(tg);
-    var eye = button('adt-eye', '\uD83D\uDC41', function () { closePanels(); setChromeHidden(true); });
+    var eye = button('adt-eye', '\uD83D\uDC41', onEye);
     eye.className = 'adt-eye'; eye.id = 'adt-eye';
     eye.setAttribute('aria-label', str('hideUi'));
     var pill = button('adt-pill', str('showUi'), function () { setChromeHidden(false); });
@@ -498,8 +658,7 @@
       if (W.__adtPageControls) {
         ctl.visible = false;
         overlay.style.display = 'none';
-        var tg = el('div', 'adt-hud adt-col');
-        tg.style.left = '60px'; tg.style.top = '12px';
+        var tg = el('div', 'adt-hud adt-col adt-tg');
         tg.appendChild(button('', str('touchControls'), function (b) {
           ctl.visible = !ctl.visible;
           overlay.style.display = ctl.visible ? '' : 'none';
@@ -511,7 +670,7 @@
         tg.appendChild(tgHelp);
         root.appendChild(tg);
       }
-      var eye = button('adt-eye', '\uD83D\uDC41', function () { closePanels(); setChromeHidden(true); });
+      var eye = button('adt-eye', '\uD83D\uDC41', onEye);
       eye.className = 'adt-eye'; eye.id = 'adt-eye';
       eye.setAttribute('aria-label', str('hideUi'));
       var pill = button('adt-pill', str('showUi'), function () { setChromeHidden(false); });
@@ -545,6 +704,14 @@
   })();
 
   // ---------------------------------------------------------------- error panel
+  // URLs the host blocked or 404'd (host-side list; ADTHost is absent in a plain browser)
+  function failedUrls() {
+    try {
+      var raw = W.ADTHost && W.ADTHost.getFailedUrls ? String(W.ADTHost.getFailedUrls() || '') : '';
+      return raw.split('\n').filter(function (l) { return l; }).map(function (l) { return l.slice(0, 300); });
+    } catch (e) { return []; }
+  }
+
   function showErrors() {
     when(function () {
       injectStyle();
@@ -555,7 +722,17 @@
       p.appendChild(el('h3', null, str('errorTitle')));
       if (W.__adtTruncated) { p.appendChild(el('p', null, str('truncatedHint'))); }
       if (!adt.renderCalls && !W.__adtPlainHtml) { p.appendChild(el('p', null, str('blankHint'))); }
-      adt.errors.forEach(function (m) { p.appendChild(el('div', 'adt-msg', m)); });
+      var blank = !adt.renderCalls && !W.__adtPlainHtml;
+      var failed = blank ? failedUrls() : [];
+      if (failed.length) {
+        p.appendChild(el('p', null, str('cdnHint')));
+        p.appendChild(el('p', null, str('failedUrls')));
+        failed.slice(0, 8).forEach(function (u) { p.appendChild(el('div', 'adt-msg', u)); });
+      }
+      if (adt.errors.length) {
+        if (blank) { p.appendChild(el('p', null, str('consoleErrors'))); }
+        adt.errors.slice(0, blank ? 5 : 20).forEach(function (m) { p.appendChild(el('div', 'adt-msg', m)); });
+      }
       p.appendChild(button('adt-item', str('closePanel'), function () { p.parentNode && p.parentNode.removeChild(p); ui.errorsClosed = true; }));
       D.body.appendChild(p);
     });

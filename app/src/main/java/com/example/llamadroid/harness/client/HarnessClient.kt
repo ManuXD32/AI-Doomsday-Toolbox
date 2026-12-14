@@ -42,6 +42,19 @@ interface HarnessClient : AutoCloseable {
         policy: HarnessStreamPolicy = HarnessStreamPolicy.Default
     ): Flow<kotlinx.serialization.json.JsonElement>
 
+    /**
+     * Follow a bidirectional DSH stream (0.2.2 `RemoteStreamHandle<Out, In>`). Client items go through
+     * [uplink], which is bound while the returned flow is collected. There is no transparent reconnect.
+     */
+    fun duplexStream(
+        namespace: String,
+        method: String,
+        args: JsonObject = kotlinx.serialization.json.buildJsonObject {},
+        uplink: HarnessStreamUplink,
+    ): Flow<kotlinx.serialization.json.JsonElement> = kotlinx.coroutines.flow.flow {
+        throw UnsupportedOperationException("Harness client does not support bidirectional streams")
+    }
+
     suspend fun listSessions(cursor: String? = null): HarnessRpcResult = call(
         namespace = "session",
         method = "list",
@@ -51,15 +64,6 @@ interface HarnessClient : AutoCloseable {
             })
         },
         policy = HarnessCallPolicy.SafeRead
-    )
-
-    suspend fun searchSessions(query: String): HarnessRpcResult = call(
-        "session",
-        "search",
-        kotlinx.serialization.json.buildJsonObject {
-            put("request", kotlinx.serialization.json.buildJsonObject { put("query", query) })
-        },
-        HarnessCallPolicy.SafeRead
     )
 
     suspend fun createSession(args: JsonObject): HarnessRpcResult = call(
@@ -74,11 +78,25 @@ interface HarnessClient : AutoCloseable {
         "session", "prompt", kotlinx.serialization.json.buildJsonObject { put("request", args) }, HarnessCallPolicy.NoRetry
     )
 
+    /**
+     * `session/follow`. DSH 0.2.2 follows passively by default; pass [activate] = true to resume a cold
+     * Agent (interactive native chat). One-shot readers (digests, transcript peeks) keep the default.
+     */
     fun followSession(
         args: JsonObject,
-        policy: HarnessStreamPolicy = HarnessStreamPolicy.SessionFollow
+        policy: HarnessStreamPolicy = HarnessStreamPolicy.SessionFollow,
+        activate: Boolean = false,
     ): Flow<kotlinx.serialization.json.JsonElement> = stream(
-        "session", "follow", kotlinx.serialization.json.buildJsonObject { put("request", args) }, policy
+        "session", "follow",
+        kotlinx.serialization.json.buildJsonObject {
+            put("request", if (activate && !args.containsKey("activate")) {
+                kotlinx.serialization.json.buildJsonObject {
+                    args.forEach { (key, value) -> put(key, value) }
+                    put("activate", true)
+                }
+            } else args)
+        },
+        policy
     )
 
     /**

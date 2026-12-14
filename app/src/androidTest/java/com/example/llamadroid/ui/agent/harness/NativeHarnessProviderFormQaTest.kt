@@ -13,12 +13,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,9 +34,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Compact, large-text coverage for the custom-provider form through the production screen.
- * The Settings/provider surface owns the panel, so this exercises the parent settings scroll
- * container that keeps the full form reachable on a compact viewport.
+ * Compact, large-text coverage of the Models page "Add provider" flow through the production
+ * screen: the whole form (type, address, key, Connect) must stay reachable on a 320 dp viewport
+ * at 2x font scale, and Connect must dispatch one exact ConnectProvider request.
  */
 @RunWith(AndroidJUnit4::class)
 class NativeHarnessProviderFormQaTest {
@@ -45,64 +44,12 @@ class NativeHarnessProviderFormQaTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun englishProviderFormStaysReachableAndDispatchesExactRequest() =
-        verifyProviderForm("en")
+    fun englishAddProviderStaysReachableAndDispatchesConnect() = verifyAddProvider("en")
 
     @Test
-    fun spanishProviderFormStaysReachableAndDispatchesExactRequest() =
-        verifyProviderForm("es")
+    fun spanishAddProviderStaysReachableAndDispatchesConnect() = verifyAddProvider("es")
 
-    @Test
-    fun productionSettingsRouteStartsDraftDiscoveryWithoutFakeModelOrKey() {
-        val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val actions = mutableListOf<NativeHarnessUiAction>()
-        val state = NativeHarnessUiState(
-            managementLoads = mapOf(
-                HarnessManagementArea.SETTINGS to HarnessManagementLoadUi(loaded = true)
-            ),
-            provider = HarnessProviderUiState(
-                canCreateProvider = true,
-                customProviderProtocols = listOf("openai-completions"),
-            ),
-        )
-
-        composeRule.setContent {
-            MaterialTheme {
-                Box(Modifier.size(width = 320.dp, height = 460.dp)) {
-                    NativeHarnessScreen(
-                        state = state,
-                        onAction = { action ->
-                            if (action !is NativeHarnessUiAction.LoadManagement) actions += action
-                        },
-                    )
-                }
-            }
-        }
-
-        openSecondaryDestination(resources.getString(R.string.harness_tab_settings))
-        composeRule.onNodeWithTag("harness_settings_section_providers")
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithTag("harness_provider_add")
-            .performScrollTo()
-            .performClick()
-        labeledField(resources.getString(R.string.harness_custom_provider_base_url))
-            .performScrollTo()
-            .performTextInput("http://127.0.0.1:8123/v1")
-        composeRule.onNodeWithText(resources.getString(R.string.harness_discover_models))
-            .performScrollTo()
-            .assertIsEnabled()
-            .performClick()
-
-        composeRule.runOnIdle {
-            val discovery = actions.single() as NativeHarnessUiAction.DiscoverCustomProviderModels
-            assertEquals("http://127.0.0.1:8123/v1", discovery.request.baseUrl)
-            assertEquals("", discovery.request.apiKey)
-            assertEquals(emptyList<NativeHarnessCustomProviderModel>(), discovery.request.models)
-        }
-    }
-
-    private fun verifyProviderForm(language: String) {
+    private fun verifyAddProvider(language: String) {
         val baseContext = InstrumentationRegistry.getInstrumentation().targetContext
         val localizedContext = localizedContext(baseContext, language)
         val resources = localizedContext.resources
@@ -111,8 +58,8 @@ class NativeHarnessProviderFormQaTest {
             runtime = HarnessRuntimeUiState(canStart = true),
             provider = HarnessProviderUiState(
                 canCreateProvider = true,
-                customProviderProtocols = listOf("openai-completions")
-            )
+                customProviderProtocols = listOf("openai-completions", "anthropic-messages"),
+            ),
         )
 
         composeRule.setContent {
@@ -128,9 +75,7 @@ class NativeHarnessProviderFormQaTest {
                         NativeHarnessScreen(
                             state = state,
                             onAction = { action ->
-                                if (action !is NativeHarnessUiAction.LoadManagement) {
-                                    actions += action
-                                }
+                                if (action !is NativeHarnessUiAction.LoadManagement) actions += action
                             }
                         )
                     }
@@ -138,113 +83,48 @@ class NativeHarnessProviderFormQaTest {
             }
         }
 
-        // Providers are a focused destination; the add-provider form is
-        // opened explicitly so the directory never composes every editor.
         openSecondaryDestination(resources.getString(R.string.harness_tab_settings))
-        composeRule.onNodeWithTag("harness_settings_section_providers")
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithTag("harness_provider_add")
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithText(resources.getString(R.string.harness_custom_provider_title))
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("harness_custom_provider_advanced")
-            .performScrollTo()
-        composeRule.onNodeWithText(resources.getString(R.string.harness_custom_provider_advanced))
-            .assertIsDisplayed()
-            .performClick()
-        composeRule.onNodeWithText(resources.getString(R.string.harness_custom_provider_api_protocol))
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText(
-            resources.getString(R.string.harness_custom_provider_api_openai_completions)
-        ).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(resources.getString(R.string.harness_custom_provider_add_model))
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
-
-        labeledField(resources.getString(R.string.harness_custom_provider_route))
-            .performScrollTo().performTextInput("qa-provider")
-        labeledFields(resources.getString(R.string.harness_custom_provider_display_name))
-            .assertCountEquals(2)
-        labeledField(resources.getString(R.string.harness_custom_provider_display_name), occurrence = 0)
-            .performScrollTo().performTextInput("QA provider")
-        labeledField(resources.getString(R.string.harness_custom_provider_base_url))
+        composeRule.onNodeWithTag("harness_settings_section_models").performScrollTo().performClick()
+        composeRule.onNodeWithTag("harness_models_add_provider").performScrollTo().performClick()
+        // llama-swap is preselected: address + Connect is the whole flow.
+        // The type tags live in the dropdown menu: open it, check both entries, then re-pick llama-swap.
+        composeRule.onNodeWithTag("harness_models_type").performScrollTo().performClick()
+        composeRule.onNodeWithTag("harness_models_type_cloud").assertIsDisplayed()
+        composeRule.onNodeWithTag("harness_models_type_llama_swap").assertIsDisplayed().performClick()
+        labeledField(resources.getString(R.string.harness_models_add_url))
             .performScrollTo().performTextInput("http://127.0.0.1:8123/v1")
-        labeledField(resources.getString(R.string.harness_custom_provider_api_key))
+        labeledField(resources.getString(R.string.harness_models_add_key))
             .performScrollTo().performTextInput("qa-secret")
-        labeledField(resources.getString(R.string.harness_custom_provider_model_id))
-            .performScrollTo().performTextInput("qa-model")
-        labeledField(resources.getString(R.string.harness_custom_provider_model_name))
-            .performScrollTo().performTextInput("QA model")
-        labeledField(resources.getString(R.string.harness_custom_provider_context_window))
-            .performScrollTo().performTextInput("4096")
-        labeledField(resources.getString(R.string.harness_custom_provider_max_tokens))
-            .performScrollTo().performTextInput("256")
-
-        assertReachable(resources.getString(R.string.harness_custom_provider_route))
-        assertReachable(resources.getString(R.string.harness_custom_provider_base_url))
-        assertReachable(resources.getString(R.string.harness_custom_provider_api_key))
-        assertReachable(resources.getString(R.string.harness_custom_provider_models))
-        assertReachable(resources.getString(R.string.harness_custom_provider_model_id))
-        assertReachable(resources.getString(R.string.harness_custom_provider_context_window))
-        assertReachable(resources.getString(R.string.harness_custom_provider_max_tokens))
-        composeRule.onAllNodesWithText(
-            resources.getString(R.string.harness_custom_provider_display_name),
-            useUnmergedTree = true
-        ).assertCountEquals(2)
-
-        composeRule.onNodeWithText(resources.getString(R.string.harness_custom_provider_create))
+        composeRule.onNodeWithTag("harness_models_add_connect")
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
 
-        val expected = NativeHarnessCustomProviderRequest(
-            route = "qa-provider",
-            displayName = "QA provider",
-            api = "openai-completions",
-            baseUrl = "http://127.0.0.1:8123/v1",
-            apiKey = "qa-secret",
-            models = listOf(
-                NativeHarnessCustomProviderModel(
-                    id = "qa-model",
-                    name = "QA model",
-                    contextWindow = 4096,
-                    maxTokens = 256
-                )
-            )
-        )
         composeRule.runOnIdle {
-            assertEquals(
-                listOf(NativeHarnessUiAction.CreateCustomProvider(expected)),
-                actions
-            )
+            val connect = actions.filterIsInstance<NativeHarnessUiAction.ConnectProvider>().single()
+            assertEquals(false, connect.saveWithoutModels)
+            assertEquals("http://127.0.0.1:8123/v1", connect.request.baseUrl)
+            assertEquals("qa-secret", connect.request.apiKey)
+            assertEquals("openai-completions", connect.request.api)
+            assertEquals(emptyList<NativeHarnessCustomProviderModel>(), connect.request.models)
         }
     }
 
-    private fun assertReachable(text: String) {
-        composeRule.onNodeWithText(text, useUnmergedTree = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-    }
-
     private fun openSecondaryDestination(label: String) {
+        // On the chat surface the app-level menu lives in the session drawer.
+        if (composeRule.onAllNodesWithTag("harness_drawer_button").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("harness_drawer_button").performClick()
+        }
         composeRule.onNodeWithTag("harness_secondary_menu").performClick()
         composeRule.onNodeWithText(label).performClick()
     }
 
-    private fun labeledFields(label: String) =
+    private fun labeledField(label: String) =
         composeRule.onAllNodes(
             hasSetTextAction() and hasAnyDescendant(hasText(label)),
             useUnmergedTree = true
-        )
-
-    private fun labeledField(label: String, occurrence: Int = 0) =
-        labeledFields(label)[occurrence]
+        )[0]
 
     private fun localizedContext(base: Context, language: String): Context =
         Configuration(base.resources.configuration).let { configuration ->

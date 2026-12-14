@@ -75,10 +75,14 @@ internal object ModelArtifactDiscardPolicy {
             }
             buildList {
                 add(canonical)
-                if (!canonical.name.endsWith(".part", ignoreCase = true)) {
-                    val partPath = File(canonical.parentFile ?: canonical, "${canonical.name}.part")
+                val base = if (canonical.name.endsWith(".part", ignoreCase = true)) canonical.name.dropLast(5) else canonical.name
+                // Downloader companions: partial bytes plus the resume sidecar and its temp file.
+                val suffixes = (if (base == canonical.name) listOf(".part") else emptyList()) +
+                    listOf(".part.resume", ".part.resume.tmp")
+                suffixes.forEach { suffix ->
+                    val companion = File(canonical.parentFile ?: canonical, "$base$suffix")
                     add(
-                        canonicalManagedFile(partPath.path, roots)
+                        canonicalManagedFile(companion.path, roots)
                             ?: throw ModelLibraryException(
                                 ModelLibraryErrorCode.ARTIFACT_DISCARD_UNSAFE_PATH,
                                 "The pending partial path is outside managed model storage"
@@ -171,6 +175,8 @@ internal object ModelArtifactDiscardPolicy {
                 )
             }
         }
+        // Remove now-empty per-download folders under custom/ and custom-repository/.
+        ModelArtifactDiscardFailures.pruneEmptyParents(candidates)
     }
 
     private fun managedRoots(context: Context): List<File> = listOfNotNull(

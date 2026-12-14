@@ -141,7 +141,6 @@ internal fun resolveVideoModelSelection(
             val model = installedLookup(bundle, file, installed)
             if (model == null) missing += role else components = components.withRole(role, model.path)
         }
-        if (bundle.id == SdCuratedPresets.LingBotPhone.BUNDLE_ID) components = components.copy(vaePath = null)
         return VideoModelSelection(mainPath, bundleFamily, bundleVariant, components, missing.distinct(), bundle.id)
     }
 
@@ -197,13 +196,62 @@ fun VideoRuntimeOptions.withSelection(selection: VideoModelSelection): VideoRunt
                 videoComponents.mergedWith(selection, replaceAll = true),
                 this
             )
-        else -> copy(
-            videoFamily = selection.family,
-            videoVariant = selection.variant,
-            videoComponents = videoComponents.mergedWith(selection, replaceAll = selection.bundleId != null)
-        )
+        else -> {
+            val mergedComponents = videoComponents.mergedWith(selection, replaceAll = selection.bundleId != null)
+            copy(
+                videoFamily = selection.family,
+                videoVariant = selection.variant,
+                videoComponents = mergedComponents,
+                // A newly picked model never inherits a stale TAE flag when its full VAE is present.
+                useTae = VideoDecoderDefaults.resolveUseTae(
+                    selection.family, mergedComponents, requested = useTae, explicit = false
+                )
+            ).sanitizedForFamily()
+        }
     }
     return if (next == this) this else next
+}
+
+/** Input roles the family's workflows can consume; control images stay available for any ControlNet. */
+private fun SdVideoFamilyProfile.acceptedInputRoles(): Set<SdVideoInputRole> = buildSet {
+    add(SdVideoInputRole.CONTROL_IMAGE)
+    if (SdVideoWorkflow.IMAGE_TO_VIDEO in supportedWorkflows) add(SdVideoInputRole.INIT_IMAGE)
+    for (workflow in supportedWorkflows) {
+        requiredInputRoles[workflow]?.let(::addAll)
+        requiredInputGroups[workflow]?.forEach(::addAll)
+    }
+}
+
+/**
+ * Drops values the selected family cannot use so a model switch or a restored draft never carries
+ * them into the next run: the LingBot caption prompt format and JSON outside LingBot, a workflow the
+ * profile does not support, and inputs no workflow of the profile consumes. Idempotent.
+ */
+fun VideoRuntimeOptions.sanitizedForFamily(): VideoRuntimeOptions {
+    var next = this
+    if (videoFamily != SdVideoFamily.LINGBOT_VIDEO) {
+        if (promptFormat == SdVideoPromptFormat.LINGBOT_CAPTION_JSON) next = next.copy(promptFormat = SdVideoPromptFormat.PLAIN)
+        if (lingBotPromptJson != null) next = next.copy(lingBotPromptJson = null)
+    }
+    val family = videoFamily ?: return next
+    val profile = SdVideoFamilyProfiles.resolve(family, videoVariant)
+    val currentWorkflow = next.workflow
+    if (currentWorkflow != null && !profile.supports(currentWorkflow)) {
+        next = next.copy(workflow = profile.supportedWorkflows.firstOrNull())
+    }
+    val accepted = profile.acceptedInputRoles()
+    val inputs = next.videoInputs
+    val kept = inputs.copy(
+        initImagePath = inputs.initImagePath.takeIf { SdVideoInputRole.INIT_IMAGE in accepted },
+        endImagePath = inputs.endImagePath.takeIf { SdVideoInputRole.END_IMAGE in accepted },
+        controlVideoPath = inputs.controlVideoPath.takeIf { SdVideoInputRole.CONTROL_VIDEO in accepted },
+        referenceImages = inputs.referenceImages.takeIf { SdVideoInputRole.REFERENCE_IMAGE in accepted }.orEmpty(),
+        referenceVideos = inputs.referenceVideos.takeIf { SdVideoInputRole.REFERENCE_VIDEO in accepted }.orEmpty(),
+        referenceVideoAudios = inputs.referenceVideoAudios.takeIf { SdVideoInputRole.REFERENCE_VIDEO_AUDIO in accepted }.orEmpty(),
+        referenceAudios = inputs.referenceAudios.takeIf { SdVideoInputRole.REFERENCE_AUDIO in accepted }.orEmpty()
+    )
+    if (kept != inputs) next = next.copy(videoInputs = kept)
+    return next
 }
 
 private fun SdVideoComponentPaths.mergedWith(

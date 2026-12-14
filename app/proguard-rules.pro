@@ -51,6 +51,8 @@
 -keep class com.example.llamadroid.service.DistributedDeviceRef { *; }
 -keep class com.example.llamadroid.service.HelperTransfer { *; }
 -keep class com.example.llamadroid.service.LlamaConfig { *; }
+-keep class com.example.llamadroid.service.LlamaMoeOptions { *; }
+-keep class com.example.llamadroid.service.LlamaExtraOptions { *; }
 -keep class com.example.llamadroid.service.LlamaLoraSpec { *; }
 -keep class com.example.llamadroid.service.LlamaSpeculativeMode { *; }
 -keep class com.example.llamadroid.service.LlamaServerLaunchProfile { *; }

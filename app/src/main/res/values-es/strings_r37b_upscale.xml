@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upscaler_error_gpu_fault_retry_failed">El escalador en GPU falló y el reintento en CPU también falló: %1$s</string>
+    <string name="upscaler_error_blank_frames">El escalador generó fotogramas negros o vacíos (%1$s). No se codificó nada.</string>
+    <string name="upscaler_error_wrong_size">El fotograma escalado %1$s mide %2$dx%3$d y se esperaba %4$dx%5$d. No se codificó nada.</string>
+    <string name="upscaler_error_frame_count">Fotogramas escalados escritos: %2$d, esperados: %1$d. No se codificó nada.</string>
+    <string name="upscaler_error_unreadable_frame">No se pudo leer el fotograma escalado %1$s. No se codificó nada.</string>
+    <string name="upscaler_progress_detail">%1$d%% · fotogramas %2$d/%3$d</string>
+    <string name="upscaler_eta_estimating">ETA: se estimará tras el primer fotograma</string>
+</resources>

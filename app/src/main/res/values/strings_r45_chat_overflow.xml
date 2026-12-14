@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_chat_overflow_title">When the chat is longer than the context</string>
+    <string name="native_chat_overflow_compact">Compact</string>
+    <string name="native_chat_overflow_trim">Trim oldest</string>
+    <string name="native_chat_overflow_ask">Ask</string>
+    <string name="native_chat_overflow_hint">Compact summarizes older messages. Trim oldest drops the oldest messages and keeps the system prompt and the latest turns that fit. Ask lets you choose each time. Also applies when the server rejects a prompt that is too long.</string>
+    <string name="native_chat_overflow_dialog_title">The chat is longer than the context</string>
+    <string name="native_chat_overflow_dialog_body">Prompt size (tokens, approx.): %1$d. Context window: %2$d. Compact summarizes older messages; Trim oldest drops them.</string>
+    <string name="native_chat_overflow_cancelled">Sending was cancelled: the chat is longer than the context window.</string>
+</resources>

@@ -119,3 +119,8 @@ feature_media_snapdragon_vulkan/src/main/jniLibs/arm64-v8a/libsd_snapdragon_vulk
 .claude/
 CLAUDE.md
 /tama-world-assets-archive/
+
+# Qualcomm QAIRT runtime (AI Stack License: object code only inside the app, never standalone).
+# tools/build_sd_qnn.sh copies these from the local QAIRT SDK before a release build.
+feature_media_snapdragon_qnn/src/main/jniLibs/arm64-v8a/libQnn*.so
+feature_media_snapdragon_qnn/licenses/

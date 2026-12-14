@@ -95,7 +95,7 @@ class EasyContextSizer(context: Context) {
         val shape = GgufModelShapeReader.read(file)
         val info = GGUFParser.readModelInfo(modelPath)
         val trained = info?.takeIf { it.contextLengthDetected }?.contextLength
-        val size = file.length()
+        val size = com.example.llamadroid.data.model.GgufSplitFiles.totalBytes(modelPath)
         val estimator: (Int) -> Long = { ctx ->
             val inputs = LlamaRamInputs(
                 modelFileBytes = size,

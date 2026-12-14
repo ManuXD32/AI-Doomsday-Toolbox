@@ -167,7 +167,8 @@ internal fun DraftIntTextField(
     label: @Composable (() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     valueRange: IntRange? = null,
-    singleLine: Boolean = true
+    singleLine: Boolean = true,
+    enabled: Boolean = true
 ) {
     var draft by remember(value) { mutableStateOf(value.toString()) }
     OutlinedTextField(
@@ -181,7 +182,8 @@ internal fun DraftIntTextField(
         modifier = modifier,
         label = label,
         placeholder = placeholder,
-        singleLine = singleLine
+        singleLine = singleLine,
+        enabled = enabled
     )
 }
 

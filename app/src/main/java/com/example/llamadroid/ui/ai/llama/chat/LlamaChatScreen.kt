@@ -1507,6 +1507,7 @@ fun LlamaChatScreen(
                 onDismiss = { messagePendingRetry = null }
             )
         }
+        ChatContextOverflowDialog(chatId)
         if (showClearChatConfirm) {
             LlamaClearChatDialog(
                 onConfirm = {

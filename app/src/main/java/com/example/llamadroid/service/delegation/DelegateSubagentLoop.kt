@@ -392,7 +392,8 @@ internal class DelegateSubagentLoop(
         messages: List<ChatMessage>,
         tools: List<com.example.llamadroid.service.AgentTool>,
         toolChoice: String? = null,
-        maxTokens: Int = server.maxOutputTokens
+        maxTokens: Int = server.maxOutputTokens,
+        thinkingOn: Boolean = thinkingEnabled
     ): OllamaService.ChatResponse {
         val content = StringBuilder()
         val thinking = StringBuilder()
@@ -406,14 +407,14 @@ internal class DelegateSubagentLoop(
         var lastProgressMs = 0L
         val response = try { NativeChatKvCacheCoordinator(context).withSlot(server.baseUrl, server.row, spec) { lease ->
             // Shared base (system + tools) only where this task's own cache persists too.
-            val base = if (spec.persist) DelegateSubagentBase.hint(server.baseUrl, server.row.modelName, thinkingEnabled) else null
+            val base = if (spec.persist) DelegateSubagentBase.hint(server.baseUrl, server.row.modelName, thinkingOn) else null
             lease.request(base) { slot ->
                 chatService.chatWithToolsStreaming(
                     baseUrl = server.baseUrl,
                     messages = messages,
                     tools = tools,
                     modelLabel = server.row.modelName?.takeIf { it.isNotBlank() },
-                    thinkingEnabled = thinkingEnabled,
+                    thinkingEnabled = thinkingOn,
                     maxTokens = maxTokens,
                     samplingParams = sampling,
                     // 0 = no read deadline: slow phones may take minutes to process the prompt.
@@ -460,11 +461,9 @@ internal class DelegateSubagentLoop(
     private fun shouldCompact(system: ChatMessage, modelRows: List<NativeChatDelegateMessageEntity>,
                               tools: List<com.example.llamadroid.service.AgentTool>): Boolean {
         val estimator = TokenEstimator.calibrated(server.baseUrl)
-        val estimate = estimator.estimateMessages(listOf(system) + DelegateSubagentMessages.toChatMessages(modelRows)) +
-            estimator.estimateTools(tools)
-        return ConversationCompactor.shouldCompact(
-            estimate, server.contextTokens, ConversationCompactor.outputReserve(server.contextTokens, server.maxOutputTokens)
-        )
+        val fixed = estimator.estimateMessages(listOf(system)) + estimator.estimateTools(tools)
+        val conversation = estimator.estimateMessages(DelegateSubagentMessages.toChatMessages(modelRows))
+        return DelegateSubagentCompaction.shouldCompact(conversation, fixed, server.contextTokens, server.maxOutputTokens)
     }
 
     /** Summarizes older rows into one summary row. Returns false when there is nothing to compact. */
@@ -486,7 +485,10 @@ internal class DelegateSubagentLoop(
         val generated = try {
             // llama-server only accepts auto/required here; same tools keep the warm prefix and the
             // instruction forbids tool calls (an invalid reply falls back to the deterministic summary).
-            callModel(request, tools, toolChoice = null, maxTokens = ConversationCompactor.summaryMaxTokens(server.contextTokens))
+            callModel(
+                request, tools, toolChoice = null, maxTokens = ConversationCompactor.summaryMaxTokens(server.contextTokens),
+                thinkingOn = false
+            )
                 .message.content.trim()
         } catch (e: CancellationException) {
             throw e

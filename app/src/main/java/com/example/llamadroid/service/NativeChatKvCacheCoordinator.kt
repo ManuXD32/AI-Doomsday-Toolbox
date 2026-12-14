@@ -883,7 +883,9 @@ class NativeChatKvCacheCoordinator(context: Context) {
                 profile = LlamaServerLaunchProfile.decode(server?.localLaunchProfileJson),
                 propsModelPath = facts.modelPath,
                 slotNCtx = facts.slotNCtx,
-                chatTemplate = facts.chatTemplate
+                chatTemplate = facts.chatTemplate,
+                globalBinarySelection = com.example.llamadroid.data.SettingsRepository(appContext)
+                    .llmNativeBinarySelection.value
             )
         )
 
@@ -931,7 +933,7 @@ class NativeChatKvCacheCoordinator(context: Context) {
     }
 
     private fun httpGet(url: String): String? {
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val conn = URL(url).openConnection().asLlamaHttp()
         return try {
             conn.requestMethod = "GET"
             conn.connectTimeout = 5_000
@@ -960,7 +962,7 @@ class NativeChatKvCacheCoordinator(context: Context) {
         if (validateName && !NativeChatKvCacheStore.isValidSlotFilename(filename)) {
             return SlotActionResult(code = 400, ok = false, notSupported = false, json = null)
         }
-        val conn = URL("${baseUrl.trimEnd('/')}/slots/$slotId?action=$action").openConnection() as HttpURLConnection
+        val conn = URL("${baseUrl.trimEnd('/')}/slots/$slotId?action=$action").openConnection().asLlamaHttp()
         return try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 5_000

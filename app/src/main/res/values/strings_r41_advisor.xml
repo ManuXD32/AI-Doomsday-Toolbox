@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_advisor_title">Large mixture-of-experts model</string>
+    <string name="llm_advisor_verdict">This model\'s experts do not fit in free RAM; every token reads them from storage. Expect very slow generation.</string>
+    <string name="llm_advisor_numbers">Experts: %1$s GB. Free RAM: %2$s GB.</string>
+    <string name="llm_advisor_per_token">Estimated read needed per token: %1$s GB (experts x used / total).</string>
+    <string name="llm_advisor_recommend">Recommended: keep experts on the CPU (cpu-moe), weight repacking Off, KV cache q8_0 or f16 on the NPU, parallel 1 and a small context. Keep Model file access on Normal.</string>
+    <string name="llm_advisor_apply">Apply recommended</string>
+</resources>

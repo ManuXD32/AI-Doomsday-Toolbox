@@ -80,4 +80,22 @@ class DeviceAccelerationTest {
         )
     }
 
+    @Test
+    fun qnnSd15EngineIsOnlySupportedOnSm8650() {
+        assertEquals(true, DeviceAcceleration.isSnapdragonQnnSd15Supported(setOf("sm8650")))
+        assertEquals(false, DeviceAcceleration.isSnapdragonQnnSd15Supported(setOf("sm8550")))
+        assertEquals(false, DeviceAcceleration.isSnapdragonQnnSd15Supported(emptySet()))
+        assertEquals("feature_media_snapdragon_qnn", DeviceAcceleration.MODULE_MEDIA_SNAPDRAGON_QNN)
+    }
+
+    @Test
+    fun hexagonHtpArchMapsSupportedSocsOnly() {
+        assertEquals("v73", DeviceAcceleration.hexagonHtpArch(setOf("sm8550")))
+        assertEquals("v75", DeviceAcceleration.hexagonHtpArch(setOf("sm8650")))
+        assertEquals("v79", DeviceAcceleration.hexagonHtpArch(setOf("sm8750")))
+        assertEquals("v81", DeviceAcceleration.hexagonHtpArch(setOf("sm8850")))
+        assertEquals(null, DeviceAcceleration.hexagonHtpArch(setOf("sm8450")))
+        assertEquals(null, DeviceAcceleration.hexagonHtpArch(setOf("sm8475")))
+        assertEquals(null, DeviceAcceleration.hexagonHtpArch(emptySet()))
+    }
 }

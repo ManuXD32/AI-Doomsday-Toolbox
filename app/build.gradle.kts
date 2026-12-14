@@ -215,6 +215,8 @@ android {
     }
     lint {
         baseline = file("lint-baseline.xml")
+        // These compare against the newest version published online, so lint failed with no code change.
+        disable += listOf("GradleDependency", "AndroidGradlePluginVersion")
         abortOnError = true
         checkReleaseBuilds = true
         warningsAsErrors = true
@@ -274,10 +276,11 @@ android {
     // Dynamic Features for native binaries execution (Install-Time/On-Demand)
     dynamicFeatures += setOf(
         ":feature_llm_baseline", ":feature_llm_dotprod", ":feature_llm_armv9", ":feature_llm_i8mm",
-        ":feature_llm_snapdragon_opencl",
+        ":feature_llm_snapdragon_opencl", ":feature_llm_snapdragon_hexagon",
         ":feature_kiwix_baseline", ":feature_kiwix_dotprod", ":feature_kiwix_armv9",
         ":feature_media_baseline", ":feature_media_dotprod", ":feature_media_armv9", ":feature_media_i8mm",
         ":feature_media_snapdragon_vulkan", ":feature_media_snapdragon_opencl",
+        ":feature_media_snapdragon_qnn", ":feature_media_snapdragon_hexagon",
         ":feature_upscaler"
     )
 }
@@ -559,6 +562,7 @@ val releaseFeatureModules = listOf(
     ":feature_llm_armv9",
     ":feature_llm_i8mm",
     ":feature_llm_snapdragon_opencl",
+    ":feature_llm_snapdragon_hexagon",
     ":feature_kiwix_baseline",
     ":feature_kiwix_dotprod",
     ":feature_kiwix_armv9",
@@ -568,6 +572,8 @@ val releaseFeatureModules = listOf(
     ":feature_media_i8mm",
     ":feature_media_snapdragon_vulkan",
     ":feature_media_snapdragon_opencl",
+    ":feature_media_snapdragon_qnn",
+    ":feature_media_snapdragon_hexagon",
     ":feature_upscaler"
 )
 

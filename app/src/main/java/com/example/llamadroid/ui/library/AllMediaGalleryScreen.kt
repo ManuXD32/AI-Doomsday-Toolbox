@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,7 +67,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -91,6 +88,9 @@ import com.example.llamadroid.media.MediaGalleryTypeFilter
 import com.example.llamadroid.ui.ai.VideoGalleryDetail
 import com.example.llamadroid.ui.components.AppScreenScaffold
 import com.example.llamadroid.ui.components.AppSectionCard
+import com.example.llamadroid.ui.components.VideoInlinePlayer
+import com.example.llamadroid.ui.components.loadVideoThumbnail
+import com.example.llamadroid.ui.components.openVideoWithChooser
 import com.example.llamadroid.ui.navigation.Screen
 import com.example.llamadroid.ui.walkthrough.LocalWalkthroughTargets
 import com.example.llamadroid.ui.walkthrough.walkthroughTarget
@@ -294,7 +294,7 @@ fun AllMediaGalleryScreen(
                             playing = audioPlayer.playingId == item.identity.value,
                             metaLine = stringResource(
                                 R.string.media_gallery_item_meta,
-                                sourceLabel(item.source),
+                                sourceLabel(item),
                                 formatMediaGalleryDate(item.createdAt) + " · " +
                                     com.example.llamadroid.util.FormatUtils.Display.formatBytes(context, item.sizeBytes)
                             ),
@@ -415,7 +415,7 @@ private fun MediaGalleryCard(
     onShare: () -> Unit
 ) {
     val bitmap by produceState<Bitmap?>(initialValue = null, item.identity.value, item.file.lastModified()) {
-        value = withContext(Dispatchers.IO) { loadMediaGalleryThumbnail(item) }
+        value = loadMediaGalleryThumbnail(item)
     }
     ElevatedCard(
         modifier = Modifier
@@ -478,7 +478,7 @@ private fun MediaGalleryCard(
             Text(
                 text = stringResource(
                     R.string.media_gallery_item_meta,
-                    sourceLabel(item.source),
+                    sourceLabel(item),
                     formatMediaGalleryDate(item.createdAt)
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -514,6 +514,9 @@ private fun MediaGalleryDetailDialog(
     val context = LocalContext.current
     val detailLines by produceState(initialValue = emptyList<Pair<String, String>>(), item.identity.value) {
         value = withContext(Dispatchers.Default) {
+            item.processingMetadata?.let {
+                return@withContext com.example.llamadroid.media.buildVideoProcessingDetailLines(context, item.file, it)
+            }
             buildGeneratedMediaDetailLines(
                 context = context,
                 file = item.file,
@@ -550,9 +553,9 @@ private fun MediaGalleryDetailDialog(
                 )
                 MediaGalleryDetailLine(
                     stringResource(R.string.media_gallery_source_label),
-                    sourceLabel(item.source)
+                    sourceLabel(item)
                 )
-                if (item.imageMetadata != null || item.videoMetadata != null) {
+                if (item.imageMetadata != null || item.videoMetadata != null || item.processingMetadata != null) {
                     // Shared formatter: summary (time + distributed), created date, prompt, models, LoRAs and settings.
                     detailLines.forEach { (label, value) -> MediaGalleryDetailLine(label, value) }
                 } else {
@@ -594,7 +597,7 @@ private fun MediaGalleryDetailDialog(
 @Composable
 private fun MediaGalleryPreview(item: MediaGalleryItem) {
     val bitmap by produceState<Bitmap?>(initialValue = null, item.identity.value, item.file.lastModified()) {
-        value = withContext(Dispatchers.IO) { loadMediaGalleryThumbnail(item) }
+        value = loadMediaGalleryThumbnail(item)
     }
     Box(
         modifier = Modifier
@@ -610,18 +613,8 @@ private fun MediaGalleryPreview(item: MediaGalleryItem) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit
             )
-            item.type == MediaGalleryType.VIDEO && item.file.isFile -> AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    android.widget.VideoView(context).apply {
-                        setVideoURI(Uri.fromFile(item.file))
-                        setOnPreparedListener { player ->
-                            player.isLooping = true
-                            start()
-                        }
-                    }
-                }
-            )
+            item.type == MediaGalleryType.VIDEO && item.file.isFile ->
+                VideoInlinePlayer(item.file, Modifier.fillMaxSize())
             else -> Icon(
                 imageVector = if (item.type == MediaGalleryType.VIDEO) Icons.Default.Movie else Icons.Default.Image,
                 contentDescription = null,
@@ -651,27 +644,14 @@ private fun MediaGalleryDetailLine(label: String, value: String) {
     }
 }
 
-private fun loadMediaGalleryThumbnail(item: MediaGalleryItem): Bitmap? = runCatching {
-    val preview = item.previewFile?.takeIf { it.isFile } ?: item.file.takeIf { it.isFile } ?: return@runCatching null
-    when (item.type) {
+private suspend fun loadMediaGalleryThumbnail(item: MediaGalleryItem): Bitmap? {
+    val preview = item.previewFile?.takeIf { it.isFile } ?: item.file.takeIf { it.isFile } ?: return null
+    return when (item.type) {
         MediaGalleryType.AUDIO -> null
-        MediaGalleryType.IMAGE -> decodeMediaGalleryImage(preview)
-        MediaGalleryType.VIDEO -> when {
-            preview.extension.equals("webp", ignoreCase = true) -> decodeMediaGalleryImage(preview)
-            android.os.Build.VERSION.SDK_INT >= 27 -> {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(preview.absolutePath)
-                    retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 768, 768)
-                } finally {
-                    retriever.release()
-                }
-            }
-            else -> android.media.ThumbnailUtils.createVideoThumbnail(preview.absolutePath,
-                android.provider.MediaStore.Video.Thumbnails.MINI_KIND)
-        }
+        MediaGalleryType.IMAGE -> withContext(Dispatchers.IO) { runCatching { decodeMediaGalleryImage(preview) }.getOrNull() }
+        MediaGalleryType.VIDEO -> loadVideoThumbnail(preview)
     }
-}.getOrNull()
+}
 
 private fun decodeMediaGalleryImage(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -679,6 +659,21 @@ private fun decodeMediaGalleryImage(file: File): Bitmap? {
     val maxDimension = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
     val sampleSize = generateSequence(1) { it * 2 }.first { maxDimension / it <= 768 }
     return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+}
+
+@Composable
+private fun sourceLabel(item: MediaGalleryItem): String {
+    val toolLabel = when (item.mode) {
+        "interpolation" -> R.string.media_gallery_tool_interpolation
+        "upscale" -> R.string.media_gallery_tool_upscale
+        "subtitles" -> R.string.media_gallery_tool_subtitles
+        else -> null
+    }
+    return if (item.source == MediaGallerySource.VIDEO_PROCESSING && toolLabel != null) {
+        stringResource(toolLabel)
+    } else {
+        sourceLabel(item.source)
+    }
 }
 
 @Composable
@@ -707,6 +702,10 @@ private fun formatMediaGalleryDate(timestamp: Long): String =
 
 private fun openMedia(context: Context, item: MediaGalleryItem) {
     if (item.remotePath != null || !item.file.isFile) return
+    if (item.type == MediaGalleryType.VIDEO && !item.file.extension.equals("webp", true)) {
+        openVideoWithChooser(context, item.file)
+        return
+    }
     runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", item.file)
         val intent = Intent(Intent.ACTION_VIEW).apply {

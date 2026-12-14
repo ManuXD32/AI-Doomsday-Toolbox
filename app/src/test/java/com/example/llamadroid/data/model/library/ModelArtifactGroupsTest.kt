@@ -63,6 +63,20 @@ class ModelArtifactGroupsTest {
         assertEquals("model-00001-of-00003.gguf", result.entry.name)
     }
 
+    @Test fun splitGgufRowsFormOneGroupFromEitherShard() = runBlocking {
+        val one = temporary.newFile("m-00001-of-00002.gguf").apply { writeText("a") }
+        val two = temporary.newFile("m-00002-of-00002.gguf").apply { writeText("b") }
+        val rows = listOf(one, two).map { PendingModelArtifactEntity(filename = it.name, stagingPath = it.path) }
+        val dao = mockk<ModelLibraryDao>()
+        coEvery { dao.observePendingArtifacts() } returns kotlinx.coroutines.flow.flowOf(rows)
+        listOf(rows[0] to one, rows[1] to two).forEach { (row, file) ->
+            val group = resolvePendingArtifactGroup(dao, row, file)
+            assertEquals(one.name, group.entry.name)
+            assertEquals(rows[0].id, group.primary.id)
+            assertEquals(rows.map { it.id }.toSet(), group.members.map { it.id }.toSet())
+        }
+    }
+
     @Test fun liteRtPackageKeepsEngineAndTokenizerUnderOneRuntimeDirectory() = runBlocking {
         val definitions = listOf(item(0, "package/model.litertlm"), item(1, "package/tokenizer.json"))
             .map { it.copy(family = "LITERT") }

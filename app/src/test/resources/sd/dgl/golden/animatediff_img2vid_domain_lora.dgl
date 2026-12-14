@@ -1,0 +1,51 @@
+# version: 0.0.0
+# AnimateDiff (image to video)
+
+var {
+    weights = "/models/realisticVision.safetensors"
+    model_path = "/models/mm_sd15_v3.safetensors"
+    input_path = "/in/init.png"
+    output_path = "/out/clip.avi"
+    prompt = "photo of coastline, rocks, storm weather"
+    negative_prompt = ""
+    seed = 42
+    rng_type = "cuda"
+    steps = 20
+    cfg_scale = 8.0
+    method = "euler"
+    scheduler = "discrete"
+    width = 384
+    height = 384
+    frames = 16
+    fps = 8
+    strength = 0.75
+    lora_0_path = "/loras/v3_sd15_adapter.safetensors"
+}
+
+fn main() {
+    base_unet_unpatched = load_unet(weights, params_backend = "cpu")
+    lora_0 = load_lora(lora_0_path)
+    base_unet = apply_lora(base_unet_unpatched, lora_0, weight = 1.0)
+    motion = animatediff::load(model_path, params_backend = "cpu")
+    unet = animatediff::apply(base_unet, motion)
+    text = load_text_encoder(weights, params_backend = "cpu")
+    vae = load_vae(weights, params_backend = "cpu")
+    source = tensor::interpolate(image::load(input_path), size = [width, height], axes = [1, 2])
+    encode_rng = make_rng(rng_type, seed = seed)
+    encoded = vae_to_unet_latents(vae, vae_encode(vae, image::to_f32(source), rng = encode_rng))
+    base = tensor::broadcast_to(encoded, latent_shape(vae, width = width, height = height, batch = frames))
+    rng = make_rng(rng_type, seed = seed)
+    positive_condition = encode_prompt(text, prompt)
+    negative_condition = encode_prompt(text, negative_prompt)
+    pos = predictor(unet, positive_condition)
+    neg = predictor(unet, negative_condition)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    full_sigmas = make_sigmas(guided, latent = base, scheduler = scheduler, steps = steps)
+    retained = math::min(math::floor(steps * strength) + 1, steps)
+    sigmas = full_sigmas[tensor::numel(full_sigmas) - 1 - retained:]
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = guided, method = method, rng = rng)
+    video = vae_decode(vae, unet_to_vae_latents(vae, latent), tiling = tiling(tile_size_w = 192, tile_size_h = 192, target_overlap = 0.5, temporal_tiling = true))
+    video::save(output_path, {frames = video, fps_num = fps, fps_den = 1})
+    return { video = video, latent = latent }
+}

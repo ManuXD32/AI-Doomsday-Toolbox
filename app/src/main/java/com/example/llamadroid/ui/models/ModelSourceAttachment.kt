@@ -540,6 +540,7 @@ internal fun installedAssetForModel(model: ModelEntity): InstalledModelAsset {
     val role = when (model.type.name) {
         "LLM", "VISION" -> "llm"
         "LLM_DRAFT" -> "draft"
+        "LLM_ENGRAM" -> "engram_table"
         "LORA" -> "lora"
         "EMBEDDING" -> "embedding"
         "VISION_PROJECTOR", "MMPROJ" -> "llm_vision"

@@ -566,7 +566,9 @@ private fun ModelLibraryMessageBanner(message: ModelLibraryMessage) {
             Icon(if (message.success) Icons.Default.CheckCircle else Icons.Default.WarningAmber, null, tint = content)
             Text(
                 text = if (message.success) {
-                    androidx.compose.ui.res.stringResource(R.string.model_library_operation_complete)
+                    androidx.compose.ui.res.stringResource(
+                        message.successTextRes ?: R.string.model_library_operation_complete
+                    )
                 } else {
                     modelLibraryErrorText(message.code)
                 },
@@ -617,6 +619,7 @@ internal fun modelLibraryErrorResource(code: ModelLibraryErrorCode): Int = when 
     ModelLibraryErrorCode.ARTIFACT_DISCARD_PROTECTED -> R.string.model_library_error_artifact_discard_protected
     ModelLibraryErrorCode.ARTIFACT_DISCARD_PROMOTED -> R.string.model_library_error_artifact_discard_promoted
     ModelLibraryErrorCode.ARTIFACT_DISCARD_FAILED -> R.string.model_library_error_artifact_discard_failed
+    ModelLibraryErrorCode.ARTIFACT_DISCARD_LEFTOVERS -> R.string.model_library_error_artifact_discard_leftovers
     ModelLibraryErrorCode.DELETION_BLOCKED -> R.string.model_library_error_deletion_blocked
     ModelLibraryErrorCode.DELETION_RECOVERABLE -> R.string.model_library_error_deletion_recoverable
     ModelLibraryErrorCode.DELETION_FAILED -> R.string.model_library_error_deletion_failed

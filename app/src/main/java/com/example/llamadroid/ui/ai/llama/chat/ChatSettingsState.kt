@@ -57,6 +57,7 @@ internal class ChatSettingsState {
     /** DeepSeek delegation settings; the whole config is rewritten by [buildApiParamsJson]. */
     var delegation by mutableStateOf(NativeChatDelegationConfig())
     var autoCompactEnabled by mutableStateOf(true)
+    var overflowPolicy by mutableStateOf(NativeChatCompactionParams.overflowPolicy(emptyMap()))
     var toolsEnabled by mutableStateOf(parseParam(null, NativeChatToolConfig.KEY_TOOLS_ENABLED, false))
     var webSearchEnabled by mutableStateOf(parseParam(null, NativeChatToolConfig.KEY_WEB_SEARCH_ENABLED, false))
     var webSearchMaxPages by mutableIntStateOf(parseParam(null, NativeChatToolConfig.KEY_WEB_SEARCH_MAX_PAGES, NativeChatToolConfig.DEFAULT_SEARCH_PAGES))
@@ -103,6 +104,7 @@ internal class ChatSettingsState {
     var maxToolRounds by mutableIntStateOf(parseParam(null, NativeChatToolConfig.KEY_MAX_TOOL_ROUNDS, NativeChatToolConfig.DEFAULT_TOOL_ROUNDS))
     var imageToolModel by mutableStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.model.orEmpty())
     var imageToolEngine by mutableStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.engine)
+    var imageToolOnnxEngine by mutableStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.onnxEngine)
     var imageToolWidth by mutableIntStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.width)
     var imageToolHeight by mutableIntStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.height)
     var imageToolSteps by mutableIntStateOf(NativeChatToolConfig.fromApiParams(null).imageParams.steps)
@@ -284,6 +286,7 @@ internal class ChatSettingsState {
         }
         delegation = NativeChatDelegationConfig.fromParams(parseParamMap(params))
         autoCompactEnabled = NativeChatCompactionParams.autoCompactEnabled(parseParamMap(params))
+        overflowPolicy = NativeChatCompactionParams.overflowPolicy(parseParamMap(params))
         toolsEnabled = parseParam(params, NativeChatToolConfig.KEY_TOOLS_ENABLED, false)
         webSearchEnabled = parseParam(params, NativeChatToolConfig.KEY_WEB_SEARCH_ENABLED, false)
         webSearchMaxPages = parseParam(params, NativeChatToolConfig.KEY_WEB_SEARCH_MAX_PAGES, NativeChatToolConfig.DEFAULT_SEARCH_PAGES)
@@ -328,6 +331,7 @@ internal class ChatSettingsState {
         maxToolRounds = parseParam(params, NativeChatToolConfig.KEY_MAX_TOOL_ROUNDS, NativeChatToolConfig.DEFAULT_TOOL_ROUNDS)
         val imageParams = NativeChatToolConfig.fromApiParams(params).imageParams
         imageToolEngine = imageParams.engine
+        imageToolOnnxEngine = imageParams.onnxEngine
         imageToolModel = imageParams.model.orEmpty()
         imageToolWidth = imageParams.width
         imageToolHeight = imageParams.height
@@ -523,6 +527,7 @@ internal class ChatSettingsState {
             callNoSpeechTimeoutSeconds = callNoSpeechTimeoutSeconds,
             imageParams = NativeChatImageToolParams(
                 engine = imageToolEngine,
+                onnxEngine = imageToolOnnxEngine,
                 model = imageToolModel.takeIf { it.isNotBlank() },
                 width = imageToolWidth,
                 height = imageToolHeight,
@@ -631,6 +636,7 @@ internal class ChatSettingsState {
         // Delegation keys last: KEY_ENABLED is shared with the tool config and must not be stale.
         map.putAll(delegation.toParamMap())
         map[NativeChatCompactionParams.KEY_AUTO_COMPACT] = autoCompactEnabled
+        map[NativeChatCompactionParams.KEY_OVERFLOW_POLICY] = overflowPolicy.param
         return Gson().toJson(map)
     }
 

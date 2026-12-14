@@ -58,8 +58,10 @@ internal class HarnessInlineDocumentReader(private val client: HarnessClient, pr
         while (true) {
             currentCoroutineContext().ensureActive()
             val offset = output.size()
+            // 0.2.2: the window lives under `options`; `data` arrives as a binary attachment that the
+            // transport (parseBinaryRpcResponse) re-encodes as Base64 here.
             val row = call("workspaceFiles", "readBytes", arguments(path) {
-                putJsonObject("range") { put("offset", offset); put("length", BYTE_PAGE) }
+                putJsonObject("options") { putJsonObject("range") { put("offset", offset); put("length", BYTE_PAGE) } }
             }) as? JsonObject ?: error("INLINE_FILE_INVALID")
             val nextVersion = row.string("version") ?: error("INLINE_FILE_INVALID")
             val nextPath = row.string("absolutePath") ?: error("INLINE_FILE_INVALID")

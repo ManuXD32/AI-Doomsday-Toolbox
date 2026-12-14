@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llama_exit_low_memory_kill">Android detuvo llama-server tras %1$s, probablemente por falta de memoria. Prueba un modelo más pequeño, un contexto más corto o menos capas de GPU.</string>
+    <string name="llama_exit_abort">llama-server se abortó (SIGABRT) tras %1$s: %2$s</string>
+    <string name="llama_exit_segfault">llama-server falló (SIGSEGV) tras %1$s. %2$s</string>
+    <string name="llama_exit_error_line">llama-server terminó tras %2$s (código %1$d): %3$s</string>
+</resources>

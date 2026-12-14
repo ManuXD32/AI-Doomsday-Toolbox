@@ -109,21 +109,32 @@ import com.example.llamadroid.onnx.OnnxExecutionMode
 import com.example.llamadroid.onnx.OnnxGraphOptimizationLevel
 import com.example.llamadroid.onnx.OnnxImageGenConfig
 import com.example.llamadroid.onnx.OnnxImageGenMode
+import com.example.llamadroid.onnx.OnnxImageGenPrefs
+import com.example.llamadroid.onnx.OnnxNnapiDevices
 import com.example.llamadroid.onnx.OnnxRamProfile
 import com.example.llamadroid.onnx.OnnxRuntimeBackend
+import com.example.llamadroid.onnx.qnn.QnnGenerationRequest
+import com.example.llamadroid.onnx.qnn.toOnnxConfig
+import com.example.llamadroid.onnx.qnn.QnnDeviceArch
+import com.example.llamadroid.onnx.qnn.qnnModelNameRes
 import com.example.llamadroid.onnx.OnnxRuntimeOptions
 import com.example.llamadroid.onnx.ONNX_IMAGE_GEN_DEFAULT_STRENGTH
 import com.example.llamadroid.onnx.ONNX_IMG2IMG_CANVAS_SIZE
 import com.example.llamadroid.onnx.OnnxStorage
 import com.example.llamadroid.onnx.computeOnnxImg2ImgEffectiveSteps
 import com.example.llamadroid.onnx.detectOnnxRuntimeFeatureSupport
+import com.example.llamadroid.onnx.qnn.QnnCpuRetry
+import com.example.llamadroid.onnx.shouldOfferXnnpackSwitch
 import com.example.llamadroid.onnx.estimateOnnxRamProfile
 import com.example.llamadroid.onnx.isOnnxTxt2ImgBundle
 import com.example.llamadroid.onnx.normalizeOnnxCanvasSize
 import com.example.llamadroid.onnx.resolveOnnxCatalogEntry
 import com.example.llamadroid.onnx.toDisplayLines
 import com.example.llamadroid.service.AiServerArtifactTypes
+import com.example.llamadroid.prompt.rewrite.PromptRewriteTarget
 import com.example.llamadroid.service.OnnxImageGenerationService
+import com.example.llamadroid.ui.ai.promptrewrite.PromptRewriteRow
+import com.example.llamadroid.ui.ai.promptrewrite.onnxRewriteContext
 import com.example.llamadroid.service.OnnxImageGenerationState
 import com.example.llamadroid.service.OnnxImageGenerationStateStore
 import com.example.llamadroid.ui.navigation.Screen
@@ -161,6 +172,14 @@ fun OnnxImageGenScreen(navController: NavController) {
     val serverImagePathSet = remember(serverImagePaths) { serverImagePaths.toSet() }
     val onnxModels = remember(installedModels) { installedModels.filter { it.isOnnxTxt2ImgBundle() } }
     val holder = remember { OnnxImageGenerationStateStore.txt2img }
+    val qnnSupported = remember { QnnDeviceArch.runnerSupported() }
+    val qnnSelection = rememberQnnSelection(installedModels)
+    val qnnModel = qnnSelection.selected
+    var useNpu by rememberSaveable { mutableStateOf(false) }
+    val npuActive = qnnSupported && useNpu
+    val qnnCpuModel by produceState<com.example.llamadroid.data.db.ModelEntity?>(null, onnxModels) {
+        value = withContext(Dispatchers.IO) { QnnCpuRetry.firstCpuModel(onnxModels) }
+    }
     val rawGenerationState by holder.state.collectAsState()
     val easyOriginState by holder.easyOrigin.collectAsState()
     // Easy-mode runs share this holder; the advanced screen must not show them.
@@ -181,7 +200,9 @@ fun OnnxImageGenScreen(navController: NavController) {
     var initImagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var initImageName by rememberSaveable { mutableStateOf("") }
     var strength by rememberSaveable { mutableStateOf(ONNX_IMAGE_GEN_DEFAULT_STRENGTH) }
-    var backend by rememberSaveable { mutableStateOf(OnnxRuntimeBackend.CPU) }
+    var backend by rememberSaveable { mutableStateOf(OnnxImageGenPrefs.backend(context)) }
+    var qnnPendingAction by remember { mutableStateOf(0) } // 1 = open model manager, 2 = start run
+    val qnnForm = rememberQnnFormState()
     var showAdvancedEssentials by rememberSaveable { mutableStateOf(false) }
     var showExpertPanel by rememberSaveable { mutableStateOf(false) }
     var runtimeThreadCountText by rememberSaveable { mutableStateOf("") }
@@ -196,6 +217,7 @@ fun OnnxImageGenScreen(navController: NavController) {
     var cpuArenaAllocator by rememberSaveable { mutableStateOf(true) }
     var nnapiCpuDisabled by rememberSaveable { mutableStateOf(true) }
     var nnapiUseFp16 by rememberSaveable { mutableStateOf(false) }
+    var xnnpackEnabled by rememberSaveable { mutableStateOf(OnnxImageGenPrefs.xnnpackEnabled(context)) }
     var diskImages by remember { mutableStateOf<List<File>>(emptyList()) }
     var showModelMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
@@ -400,7 +422,8 @@ fun OnnxImageGenScreen(navController: NavController) {
                 memoryPatternOptimization = memoryPatternOptimization,
                 cpuArenaAllocator = cpuArenaAllocator,
                 nnapiCpuDisabled = nnapiCpuDisabled,
-                nnapiUseFp16 = nnapiUseFp16
+                nnapiUseFp16 = nnapiUseFp16,
+                xnnpackEnabled = xnnpackEnabled && runtimeFeatureSupport.xnnpack
             ),
             outputPath = outputFile.absolutePath
         )
@@ -423,6 +446,52 @@ fun OnnxImageGenScreen(navController: NavController) {
 
     fun cancelGeneration() {
         context.startService(OnnxImageGenerationService.createCancelIntent(context))
+    }
+
+    fun startNpuGeneration() {
+        if (isBusy) return
+        formError = null
+        val model = qnnModel ?: return
+        val options = qnnForm.toOptions()
+        when {
+            options == null -> formError = resources.getString(R.string.onnx_qnn_error_invalid_options)
+            options.prompt.isBlank() -> formError = resources.getString(R.string.onnx_image_gen_error_empty_prompt)
+            !QnnLicensePrefs.isAccepted(context) -> qnnPendingAction = 2
+            else -> {
+                val request = QnnGenerationRequest(
+                    modelDir = File(model.path),
+                    modelName = resources.getString(model.qnnModelNameRes()),
+                    options = options,
+                    outputFile = OnnxStorage.buildOutputFile(context, prefix = OnnxImageGenMode.TXT2IMG.storageToken)
+                )
+                holder.easyOrigin.value = false
+                holder.updateState(OnnxImageGenerationState.Preparing(resources.getString(R.string.onnx_qnn_status_preparing)))
+                startupGuard.run("onnx_qnn_generation_start") {
+                    context.startForegroundService(OnnxImageGenerationService.createStartIntent(context, request.toOnnxConfig()))
+                }
+            }
+        }
+    }
+
+    fun retryNpuOnCpu() {
+        if (isBusy) return
+        formError = null
+        val cpuModel = qnnCpuModel ?: return
+        val options = qnnForm.toOptions() ?: run {
+            formError = resources.getString(R.string.onnx_qnn_error_invalid_options)
+            return
+        }
+        val config = QnnCpuRetry.cpuRetryConfig(
+            modelPath = cpuModel.path,
+            modelName = cpuModel.filename,
+            options = options,
+            outputPath = OnnxStorage.buildOutputFile(context, prefix = OnnxImageGenMode.TXT2IMG.storageToken).absolutePath
+        )
+        holder.easyOrigin.value = false
+        holder.updateState(OnnxImageGenerationState.Preparing(resources.getString(R.string.onnx_image_gen_status_preparing)))
+        startupGuard.run("onnx_qnn_cpu_retry_start") {
+            context.startForegroundService(OnnxImageGenerationService.createStartIntent(context, config))
+        }
     }
 
     fun shareImage(imageFile: File) {
@@ -484,6 +553,18 @@ fun OnnxImageGenScreen(navController: NavController) {
             refreshGallery()
             mainTab = 1
         }
+    }
+
+    if (qnnPendingAction != 0) {
+        QnnLicenseDialog(
+            onAccept = {
+                QnnLicensePrefs.accept(context)
+                val action = qnnPendingAction
+                qnnPendingAction = 0
+                if (action == 1) navController.navigate(Screen.QnnModels.route) else startNpuGeneration()
+            },
+            onDismiss = { qnnPendingAction = 0 }
+        )
     }
 
     WalkthroughScrollOwner(setOf("image.onnx.input")) { target ->
@@ -550,7 +631,26 @@ fun OnnxImageGenScreen(navController: NavController) {
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (onnxModels.isEmpty()) {
+                if (qnnSupported) {
+                    OnnxEngineSelector(npuSelected = useNpu, enabled = !isBusy, onSelect = { useNpu = it })
+                }
+                if (npuActive) {
+                    OnnxQnnGenerateContent(
+                        form = qnnForm,
+                        selection = qnnSelection,
+                        generationState = generationState,
+                        formError = formError,
+                        cpuRetryAvailable = qnnCpuModel != null,
+                        onRetryOnCpu = ::retryNpuOnCpu,
+                        onOpenModels = {
+                            if (QnnLicensePrefs.isAccepted(context)) {
+                                navController.navigate(Screen.QnnModels.route)
+                            } else {
+                                qnnPendingAction = 1
+                            }
+                        }
+                    )
+                } else if (onnxModels.isEmpty()) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         shape = RoundedCornerShape(18.dp)
@@ -814,6 +914,10 @@ fun OnnxImageGenScreen(navController: NavController) {
                             label = { Text(stringResource(R.string.onnx_image_gen_prompt_label)) },
                             shape = RoundedCornerShape(14.dp)
                         )
+                        PromptRewriteRow(PromptRewriteTarget.POSITIVE, prompt, onnxRewriteContext(selectedModelDisplayName, selectedMode == OnnxImageGenMode.IMG2IMG, cfgScaleText), {
+                            prompt = it
+                            holder.updatePrompt(it)
+                        }, enabled = !isBusy)
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedTextField(
                             value = negativePrompt,
@@ -823,6 +927,8 @@ fun OnnxImageGenScreen(navController: NavController) {
                             label = { Text(stringResource(R.string.onnx_image_gen_negative_prompt_label)) },
                             shape = RoundedCornerShape(14.dp)
                         )
+                        PromptRewriteRow(PromptRewriteTarget.NEGATIVE, negativePrompt, onnxRewriteContext(selectedModelDisplayName, selectedMode == OnnxImageGenMode.IMG2IMG, cfgScaleText), { negativePrompt = it },
+                            positiveForReference = prompt, enabled = !isBusy)
                     }
 
                     OnnxCollapsibleSectionCard(
@@ -997,7 +1103,10 @@ fun OnnxImageGenScreen(navController: NavController) {
                             OnnxRuntimeBackend.entries.forEachIndexed { index, option ->
                                 SegmentedButton(
                                     selected = backend == option,
-                                    onClick = { backend = option },
+                                    onClick = {
+                                        backend = option
+                                        OnnxImageGenPrefs.setBackend(context, option)
+                                    },
                                     shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index, OnnxRuntimeBackend.entries.size)
                                 ) {
                                     Text(
@@ -1143,6 +1252,22 @@ fun OnnxImageGenScreen(navController: NavController) {
                                 enabled = runtimeFeatureSupport.nnapiUseFp16
                             )
                         }
+                        if (shouldOfferXnnpackSwitch(runtimeFeatureSupport)) {
+                            OnnxSwitchRow(
+                                label = stringResource(R.string.onnx_image_gen_xnnpack_label),
+                                checked = xnnpackEnabled,
+                                onCheckedChange = {
+                                    xnnpackEnabled = it
+                                    OnnxImageGenPrefs.setXnnpackEnabled(context, it)
+                                },
+                                enabled = true
+                            )
+                            Text(
+                                stringResource(R.string.onnx_image_gen_xnnpack_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     when (val state = generationState) {
@@ -1200,7 +1325,7 @@ fun OnnxImageGenScreen(navController: NavController) {
                                     if (!state.warningMessage.isNullOrBlank()) {
                                         Spacer(modifier = Modifier.height(12.dp))
                                         Text(
-                                            state.warningMessage,
+                                            OnnxNnapiDevices.localizeWarning(LocalContext.current, state.warningMessage),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
@@ -1286,11 +1411,15 @@ fun OnnxImageGenScreen(navController: NavController) {
                     }
                 } else {
                     Button(
-                        onClick = { startGeneration() },
-                        enabled = selectedModel != null &&
-                            prompt.isNotBlank() &&
-                            (selectedMode != OnnxImageGenMode.IMG2IMG ||
-                                (selectedModelSupportsImg2Img && !initImagePath.isNullOrBlank())),
+                        onClick = { if (npuActive) startNpuGeneration() else startGeneration() },
+                        enabled = if (npuActive) {
+                            qnnModel != null && qnnForm.prompt.value.isNotBlank()
+                        } else {
+                            selectedModel != null &&
+                                prompt.isNotBlank() &&
+                                (selectedMode != OnnxImageGenMode.IMG2IMG ||
+                                    (selectedModelSupportsImg2Img && !initImagePath.isNullOrBlank()))
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp),
@@ -1470,835 +1599,5 @@ fun OnnxImageGenScreen(navController: NavController) {
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun OnnxSectionCard(
-    title: String,
-    description: String,
-    content: @Composable () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun OnnxCollapsibleSectionCard(
-    title: String,
-    description: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null
-                )
-            }
-            if (expanded) {
-                Spacer(modifier = Modifier.height(14.dp))
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnnxNumericField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        label = { Text(label) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp)
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OnnxBackendOverrideSelector(
-    title: String,
-    selected: OnnxBackendOverride,
-    onSelected: (OnnxBackendOverride) -> Unit
-) {
-    Column {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OnnxBackendOverride.entries.forEach { option ->
-                OnnxQuickValueChip(
-                    label = option.name,
-                    selected = selected == option,
-                    onClick = { onSelected(option) }
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.onnx_image_gen_backend_override_selected, selected.name),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun OnnxSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled
-        )
-    }
-}
-
-@Composable
-private fun OnnxRamProfileCard(
-    ramProfile: OnnxRamProfile?,
-    normalizedCanvas: com.example.llamadroid.onnx.OnnxNormalizedCanvasSize?,
-    backendHint: String
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(14.dp)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                stringResource(R.string.onnx_image_gen_ram_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                stringResource(
-                    R.string.onnx_image_gen_ram_profile_value,
-                    when (ramProfile ?: OnnxRamProfile.LOW) {
-                        OnnxRamProfile.LOW -> stringResource(R.string.onnx_image_gen_ram_profile_low)
-                        OnnxRamProfile.MEDIUM -> stringResource(R.string.onnx_image_gen_ram_profile_medium)
-                        OnnxRamProfile.HIGH -> stringResource(R.string.onnx_image_gen_ram_profile_high)
-                        OnnxRamProfile.EXTREME -> stringResource(R.string.onnx_image_gen_ram_profile_extreme)
-                    }
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            normalizedCanvas?.let {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    stringResource(
-                        R.string.onnx_image_gen_ram_canvas_value,
-                        it.normalizedWidth,
-                        it.normalizedHeight
-                    ),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                backendHint,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OnnxHeroCard(
-    modeLabel: String,
-    modelName: String,
-    backend: String,
-    width: String,
-    height: String,
-    steps: String
-) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(18.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    stringResource(R.string.onnx_image_gen_hero_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    modelName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OnnxHeroPill(label = modeLabel)
-                    OnnxHeroPill(label = backend)
-                    OnnxHeroPill(label = "${width} x ${height}")
-                    OnnxHeroPill(label = stringResource(R.string.onnx_image_gen_steps_value, steps))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnnxHeroPill(label: String) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun OnnxQuickValueChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        border = BorderStroke(
-            1.dp,
-            if (selected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
-        leadingIcon = if (selected) {
-            {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
-        } else {
-            null
-        }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OnnxProgressCard(
-    status: String,
-    progress: Float,
-    elapsedMs: Long,
-    etaMs: Long?
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                status,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OnnxHeroPill(
-                    label = stringResource(
-                        R.string.onnx_image_gen_elapsed_value,
-                        formatOnnxDuration(elapsedMs)
-                    )
-                )
-                etaMs?.let {
-                    OnnxHeroPill(
-                        label = stringResource(
-                            R.string.onnx_image_gen_eta_value,
-                            formatOnnxDuration(it)
-                        )
-                    )
-                }
-                OnnxHeroPill(
-                    label = stringResource(
-                        R.string.onnx_image_gen_progress_value,
-                        (progress.coerceIn(0f, 1f) * 100f).toInt()
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-}
-
-@Composable
-private fun OnnxFullscreenImageDialog(
-    imageFile: File,
-    metadata: OnnxGeneratedImageMetadata?,
-    onDismiss: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, imageFile.absolutePath) {
-        value = withContext(Dispatchers.IO) {
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
-                var sample = 1
-                var longest = maxOf(bounds.outWidth, bounds.outHeight)
-                while (longest > 2048) {
-                    sample *= 2
-                    longest /= 2
-                }
-                BitmapFactory.decodeFile(
-                    imageFile.absolutePath,
-                    BitmapFactory.Options().apply { inSampleSize = sample }
-                )?.asImageBitmap()
-            } catch (_: Throwable) {
-                null
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.94f)
-                .padding(12.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            metadata?.modelName ?: imageFile.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            formatOnnxGalleryTimestamp(metadata?.createdAtEpochMs ?: imageFile.lastModified()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row {
-                        IconButton(onClick = onShare) {
-                            Icon(Icons.Default.Share, contentDescription = stringResource(R.string.action_share))
-                        }
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Card(shape = RoundedCornerShape(18.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        bitmap?.let {
-                            Image(
-                                bitmap = it,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(R.string.onnx_image_gen_metadata_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_mode),
-                            metadataLabelForMode(metadata?.mode, LocalContext.current)
-                        )
-                        OnnxMetadataRow(stringResource(R.string.onnx_image_gen_metadata_model), metadata?.modelName ?: imageFile.name)
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_prompt),
-                            metadata?.prompt?.ifBlank { "-" } ?: "-"
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_negative_prompt),
-                            metadata?.negativePrompt?.ifBlank { "-" } ?: "-"
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_requested_size),
-                            metadata?.let { "${it.requestedWidth} x ${it.requestedHeight}" } ?: "-"
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_size),
-                            metadata?.let { "${it.width} x ${it.height}" } ?: "-"
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_steps),
-                            metadata?.steps?.toString() ?: "-"
-                        )
-                        metadata?.effectiveSteps?.let { effectiveSteps ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_effective_steps),
-                                effectiveSteps.toString()
-                            )
-                        }
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_cfg),
-                            metadata?.cfgScale?.toString() ?: "-"
-                        )
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_seed),
-                            metadata?.seed?.toString() ?: "-"
-                        )
-                        metadata?.initImagePath?.let { initImagePath ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_init_image),
-                                File(initImagePath).name
-                            )
-                        }
-                        if (metadata?.initImageOriginalWidth != null && metadata.initImageOriginalHeight != null) {
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_source_size),
-                                "${metadata.initImageOriginalWidth} x ${metadata.initImageOriginalHeight}"
-                            )
-                        }
-                        if (metadata?.initImageCanvasWidth != null && metadata.initImageCanvasHeight != null) {
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_padded_canvas),
-                                "${metadata.initImageCanvasWidth} x ${metadata.initImageCanvasHeight}"
-                            )
-                        }
-                        if (metadata?.initImageFittedWidth != null && metadata.initImageFittedHeight != null) {
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_fitted_source),
-                                "${metadata.initImageFittedWidth} x ${metadata.initImageFittedHeight}"
-                            )
-                        }
-                        if (metadata?.initImagePaddingLeft != null && metadata.initImagePaddingTop != null) {
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_padding),
-                                "${metadata.initImagePaddingLeft}, ${metadata.initImagePaddingTop}"
-                            )
-                        }
-                        metadata?.strength?.let { strengthValue ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_strength),
-                                FormatUtils.Technical.formatDecimal(strengthValue.toDouble(), 2)
-                            )
-                        }
-                        OnnxMetadataRow(
-                            stringResource(R.string.onnx_image_gen_metadata_backend),
-                            metadata?.backend ?: "-"
-                        )
-                        metadata?.resolvedBackendSummary?.let { summary ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_component_backends),
-                                buildList {
-                                    add("text_encoder=${summary.textEncoder.resolvedBackend}")
-                                    add("unet=${summary.unet.resolvedBackend}")
-                                    add("vae_decoder=${summary.vaeDecoder.resolvedBackend}")
-                                    summary.vaeEncoder?.let { add("vae_encoder=${it.resolvedBackend}") }
-                                }.joinToString("\n")
-                            )
-                        }
-                        metadata?.runtimeOptions?.toDisplayLines()?.takeIf { it.isNotEmpty() }?.let { lines ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_runtime_options),
-                                lines.joinToString("\n")
-                            )
-                        }
-                        metadata?.totalTimeMs?.let { totalTimeMs ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_total_time),
-                                formatOnnxDuration(totalTimeMs)
-                            )
-                        }
-                        metadata?.warningMessage?.takeIf { it.isNotBlank() }?.let { warning ->
-                            OnnxMetadataRow(
-                                stringResource(R.string.onnx_image_gen_metadata_warning),
-                                warning
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnnxMetadataRow(label: String, value: String) {
-    Column {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun buildOnnxImageGenerationHelpSections(): List<GenerationOptionHelpSection> {
-    return listOf(
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_bundles_title),
-            body = stringResource(R.string.onnx_image_gen_info_bundles_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_bundle_layout_label),
-                    description = stringResource(R.string.onnx_image_gen_info_bundle_layout_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_bundle_runtime_label),
-                    description = stringResource(R.string.onnx_image_gen_info_bundle_runtime_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_prompts_title),
-            body = stringResource(R.string.onnx_image_gen_info_prompts_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_prompt_label),
-                    description = stringResource(R.string.onnx_image_gen_info_prompt_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_negative_prompt_label),
-                    description = stringResource(R.string.onnx_image_gen_info_negative_prompt_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_canvas_title),
-            body = stringResource(R.string.onnx_image_gen_info_canvas_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_width_label),
-                    description = stringResource(R.string.onnx_image_gen_info_width_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_height_label),
-                    description = stringResource(R.string.onnx_image_gen_info_height_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_normalized_size_label),
-                    description = stringResource(R.string.onnx_image_gen_info_normalized_size_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_sampling_title),
-            body = stringResource(R.string.onnx_image_gen_info_sampling_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_steps_label),
-                    description = stringResource(R.string.onnx_image_gen_info_steps_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_effective_steps_label),
-                    description = stringResource(R.string.onnx_image_gen_info_effective_steps_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_cfg_label),
-                    description = stringResource(R.string.onnx_image_gen_info_cfg_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_seed_label),
-                    description = stringResource(R.string.onnx_image_gen_info_seed_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_img2img_title),
-            body = stringResource(R.string.onnx_image_gen_info_img2img_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_init_image_label),
-                    description = stringResource(R.string.onnx_image_gen_info_img2img_source_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_img2img_fixed_canvas_title),
-                    description = stringResource(R.string.onnx_image_gen_info_img2img_canvas_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.imagegen_strength),
-                    description = stringResource(R.string.onnx_image_gen_info_img2img_strength_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_strength_guidance_title),
-                    description = stringResource(R.string.onnx_image_gen_info_img2img_editing_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_backend_title),
-            body = stringResource(R.string.onnx_image_gen_info_backend_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_backend_label),
-                    description = stringResource(R.string.onnx_image_gen_info_backend_profile_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_runtime_threads_label),
-                    description = stringResource(R.string.onnx_image_gen_info_runtime_threads_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_runtime_title),
-            body = stringResource(R.string.onnx_image_gen_info_runtime_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_graph_opt_title),
-                    description = stringResource(R.string.onnx_image_gen_info_graph_opt_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_intra_threads_label),
-                    description = stringResource(R.string.onnx_image_gen_info_intra_threads_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_inter_threads_label),
-                    description = stringResource(R.string.onnx_image_gen_info_inter_threads_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_execution_mode_title),
-                    description = stringResource(R.string.onnx_image_gen_info_execution_mode_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_expert_title),
-            body = stringResource(R.string.onnx_image_gen_info_expert_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_component_backend_unet),
-                    description = stringResource(R.string.onnx_image_gen_info_unet_override_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_component_backend_vae_decoder),
-                    description = stringResource(R.string.onnx_image_gen_info_vae_decoder_override_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_component_backend_vae_encoder),
-                    description = stringResource(R.string.onnx_image_gen_info_vae_encoder_override_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_memory_pattern_label),
-                    description = stringResource(R.string.onnx_image_gen_info_memory_pattern_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_cpu_arena_label),
-                    description = stringResource(R.string.onnx_image_gen_info_cpu_arena_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_nnapi_title),
-            body = stringResource(R.string.onnx_image_gen_info_nnapi_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_nnapi_cpu_disabled_label),
-                    description = stringResource(R.string.onnx_image_gen_info_nnapi_cpu_disabled_item_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_nnapi_fp16_label),
-                    description = stringResource(R.string.onnx_image_gen_info_nnapi_fp16_item_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_ram_title),
-            body = stringResource(R.string.onnx_image_gen_info_ram_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_recommended_defaults_label),
-                    description = stringResource(R.string.onnx_image_gen_info_recommended_defaults_desc)
-                ),
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_stay_close_label),
-                    description = stringResource(R.string.onnx_image_gen_info_stay_close_desc)
-                )
-            )
-        ),
-        GenerationOptionHelpSection(
-            title = stringResource(R.string.onnx_image_gen_info_storage_title),
-            body = stringResource(R.string.onnx_image_gen_info_storage_body),
-            items = listOf(
-                GenerationOptionHelpItem(
-                    label = stringResource(R.string.onnx_image_gen_info_storage_outputs_label),
-                    description = stringResource(R.string.onnx_image_gen_info_storage_outputs_desc)
-                )
-            )
-        )
-    )
-}
-
-private fun formatOnnxGalleryTimestamp(epochMs: Long): String {
-    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
-}
-
-private fun formatOnnxDuration(durationMs: Long): String {
-    return FormatUtils.Display.formatDuration(durationMs / 1000.0)
-}
-
-private fun metadataLabelForMode(modeValue: String?, context: android.content.Context): String {
-    return when (OnnxImageGenMode.fromMetadataValue(modeValue) ?: OnnxImageGenMode.TXT2IMG) {
-        OnnxImageGenMode.TXT2IMG -> context.getString(R.string.imagegen_mode_txt2img)
-        OnnxImageGenMode.IMG2IMG -> context.getString(R.string.imagegen_mode_img2img)
-    }
-}
-
-private fun onnxProviderLabel(
-    provider: com.example.llamadroid.onnx.OnnxCatalogProvider,
-    context: android.content.Context
-): String {
-    return when (provider) {
-        com.example.llamadroid.onnx.OnnxCatalogProvider.SDAI ->
-            context.getString(R.string.onnx_models_provider_sdai)
-        com.example.llamadroid.onnx.OnnxCatalogProvider.MANUXD32 ->
-            context.getString(R.string.onnx_models_provider_manuxd32)
-        com.example.llamadroid.onnx.OnnxCatalogProvider.SUPERTONIC ->
-            context.getString(R.string.onnx_models_provider_supertonic)
-        com.example.llamadroid.onnx.OnnxCatalogProvider.BACKGROUND_REMOVAL ->
-            context.getString(R.string.onnx_models_provider_bgr)
-    }
-}
-
-private suspend fun copyOnnxInitImageToCache(
-    context: android.content.Context,
-    uri: android.net.Uri
-): File = withContext(Dispatchers.IO) {
-    val inputDir = File(context.cacheDir, "onnx_input_images").apply { mkdirs() }
-    val extension = DocumentFile.fromSingleUri(context, uri)
-        ?.name
-        ?.substringAfterLast('.', "")
-        ?.let { candidate -> candidate.takeIf(String::isNotBlank) }
-        ?: "png"
-    val target = File(inputDir, "init_${System.currentTimeMillis()}.$extension")
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(target).use { output ->
-            input.copyTo(output)
-        }
-    } ?: error("Unable to open the selected image")
-    target
-}
-
-private fun deleteManagedOnnxInitImage(path: String?) {
-    val file = path?.let(::File) ?: return
-    if (file.exists() && file.parentFile?.name == "onnx_input_images") {
-        file.delete()
     }
 }

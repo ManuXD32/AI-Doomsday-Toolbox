@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_error_blank_image">The %1$s engine produced a blank image. Switch the Stable Diffusion engine to Automatic or CPU in Settings → General and try again.</string>
+    <string name="sd_engine_error_exit">The %1$s engine reported an error and stopped (exit code %2$d). Switch the Stable Diffusion engine to Automatic or CPU in Settings → General and try again.</string>
+</resources>

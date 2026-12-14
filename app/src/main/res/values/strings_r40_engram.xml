@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="models_type_engram">Engram / PLE table</string>
+    <string name="models_category_engram">Engram / PLE tables (%d)</string>
+    <string name="llm_engram_label">Engram table</string>
+    <string name="llm_engram_own_table">Model\'s own table (default)</string>
+    <string name="llm_engram_help" tools:ignore="TypographyDashes">Replaces the model\'s bundled Engram / PLE table with a table from your models (flag --ple). Combine it with the lazy mode to read the table from storage instead of RAM.</string>
+    <string name="llm_engram_required_hint">This model\'s table file is missing: choose an Engram table to launch it.</string>
+    <string name="llm_engram_table_required">%1$s needs an Engram table: its table shard is missing. Choose one under Mixture-of-experts &amp; large tables, or download the missing shard.</string>
+    <string name="llm_engram_table_missing_file">The selected Engram table %1$s no longer exists. Choose another table or reset it to the model\'s own.</string>
+    <string name="llm_engram_model_no_table">%1$s has no Engram / PLE table, so an Engram table cannot be used with it. Reset the table to the model\'s own.</string>
+    <string name="llm_engram_table_mismatch">The Engram table %1$s does not match this model (different table shape or not a single-table file). Choose the table made for this model.</string>
+    <string name="llm_engram_missing_hint">The selected Engram table file no longer exists.</string>
+    <string name="llm_engram_no_table_hint">This model has no Engram table: reset to the model\'s own table.</string>
+    <string name="llm_engram_mismatch_hint">This Engram table does not match the model.</string>
+</resources>

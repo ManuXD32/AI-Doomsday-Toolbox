@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llama_exit_low_memory_kill">Android stopped llama-server after %1$s, most likely for low memory. Try a smaller model, a shorter context or fewer GPU layers.</string>
+    <string name="llama_exit_abort">llama-server aborted (SIGABRT) after %1$s: %2$s</string>
+    <string name="llama_exit_segfault">llama-server crashed (SIGSEGV) after %1$s. %2$s</string>
+    <string name="llama_exit_error_line">llama-server exited after %2$s (code %1$d): %3$s</string>
+</resources>

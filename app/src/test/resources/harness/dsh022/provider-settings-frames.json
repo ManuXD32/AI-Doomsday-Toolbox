@@ -1,0 +1,155 @@
+{
+ "describe": {
+  "type": "server-response",
+  "rpcId": "qa-9a2ba1e7-0778-4ef1-9a51-65ef0ef3a0dc",
+  "result": {
+   "ok": true,
+   "value": {
+    "writable": true,
+    "hasDocument": true,
+    "namespaces": [
+     {
+      "ns": "llm-pi-ai",
+      "autoGenerate": false,
+      "schema": {},
+      "value": {
+       "providers": {}
+      },
+      "base": {
+       "providers": {}
+      },
+      "user": {},
+      "applies": "live",
+      "secrets": [],
+      "revision": 0
+     }
+    ]
+   }
+  }
+ },
+ "mutateOk": {
+  "type": "server-response",
+  "rpcId": "qa-2d020cf6-edbb-48e1-96fe-dea363ff0261",
+  "result": {
+   "ok": true,
+   "value": {
+    "ns": "llm-pi-ai",
+    "autoGenerate": false,
+    "schema": {},
+    "value": {
+     "providers": {
+      "w1route": {
+       "displayName": "W1 route",
+       "api": "openai-completions",
+       "baseURL": "http://127.0.0.1:8080/v1",
+       "models": [
+        {
+         "id": "qwen",
+         "contextWindow": 32768,
+         "input": [],
+         "compat": {
+          "chatTemplateKwargs": {},
+          "chatTemplateArgs": {}
+         }
+        }
+       ],
+       "modelOverrides": {},
+       "compat": {
+        "chatTemplateKwargs": {},
+        "chatTemplateArgs": {}
+       },
+       "defaultContextWindow": 1000000,
+       "defaultMaxTokens": 128000,
+       "defaultInput": [
+        "text"
+       ],
+       "headers": {},
+       "thinkingBudgets": {},
+       "streamIdleTimeoutMs": 1800000,
+       "maxRequestImageBytes": 20971520,
+       "maxRequestImages": 50,
+       "requestImagePixelBudget": 4194304,
+       "requestImageMaxBytes": 1048576
+      }
+     }
+    },
+    "base": {
+     "providers": {}
+    },
+    "user": {
+     "providers": {
+      "w1route": {
+       "displayName": "W1 route",
+       "api": "openai-completions",
+       "baseURL": "http://127.0.0.1:8080/v1",
+       "models": [
+        {
+         "id": "qwen",
+         "contextWindow": 32768
+        }
+       ],
+       "streamIdleTimeoutMs": 1800000
+      }
+     }
+    },
+    "applies": "live",
+    "secrets": [],
+    "revision": 1
+   }
+  }
+ },
+ "mutateConflict": {
+  "type": "server-response",
+  "rpcId": "qa-0e9129ee-9009-44a7-ad48-cebca7eeb921",
+  "result": {
+   "ok": false,
+   "error": {
+    "code": "settings/conflict",
+    "message": "settings namespace \"llm-pi-ai\" changed since it was read (expected revision 0, now 1)",
+    "details": {
+     "ns": "llm-pi-ai",
+     "expected": 0,
+     "actual": 1
+    }
+   }
+  }
+ },
+ "credSet": {
+  "type": "server-response",
+  "rpcId": "qa-99f8a157-9c7a-4e40-ac71-55829a419ec5",
+  "result": {
+   "ok": true
+  }
+ },
+ "credUnset": {
+  "type": "server-response",
+  "rpcId": "qa-afeaa203-f9a1-43fb-8833-3f86e540c7c2",
+  "result": {
+   "ok": true
+  }
+ },
+ "unsetOk": {
+  "type": "server-response",
+  "rpcId": "qa-93e4bdf1-1c20-475f-ba2e-9bc826983325",
+  "result": {
+   "ok": true,
+   "value": {
+    "ns": "llm-pi-ai",
+    "autoGenerate": false,
+    "schema": {},
+    "value": {
+     "providers": {}
+    },
+    "base": {
+     "providers": {}
+    },
+    "user": {
+     "providers": {}
+    },
+    "applies": "live",
+    "secrets": [],
+    "revision": 2
+   }
+  }
+ }
+}

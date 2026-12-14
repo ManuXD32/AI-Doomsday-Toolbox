@@ -29,16 +29,24 @@ import com.example.llamadroid.data.db.savedCommandFromLaunchProfile
 import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.service.LlamaSpeculativeMode
 import com.example.llamadroid.ui.walkthrough.WalkthroughAlertDialog as AlertDialog
+import com.example.llamadroid.ui.ai.llama.servers.serverNamesUsingPreset
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private typealias SavedCommandEntity = SavedCommand
 
 /**
- * Global-only "Saved commands" card (Load / Save) with its dialogs. It is hidden in the per-server
- * editor, where the draft profile is saved with the server instead.
+ * "Saved commands" card (Load / Save) with its dialogs. Hosted by the per-server editor (R35), where
+ * [settingsRepo] is the draft: loading fills the draft and, with [preserveHost], keeps the draft's
+ * Remote access choice instead of the preset's. Overwriting or deleting names the servers that use the preset.
  */
 @Composable
-internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDraftModelPath: String?) {
+internal fun LlmSavedCommandsCard(
+    settingsRepo: SettingsRepository,
+    effectiveDraftModelPath: String?,
+    preserveHost: Boolean = false,
+    onProfileLoaded: (LlamaServerLaunchProfile) -> Unit = {}
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val db = remember { AppDatabase.getDatabase(context) }
@@ -56,6 +64,14 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
     var showOverwriteSavedCommandDialog by remember { mutableStateOf(false) }
     var showLoadCommandDialog by remember { mutableStateOf(false) }
     var showCommandPreview by remember { mutableStateOf<SavedCommandEntity?>(null) }
+    var deleteCandidate by remember { mutableStateOf<SavedCommandEntity?>(null) }
+    var overwriteUsers by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(showOverwriteSavedCommandDialog, selectedSaveCommandId) {
+        val id = selectedSaveCommandId
+        overwriteUsers = if (showOverwriteSavedCommandDialog && id != null) {
+            serverNamesUsingPreset(db.llamaServerCardDao().observeCards().first(), id)
+        } else emptyList()
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -158,8 +174,9 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
                             val existing = savedCommands.firstOrNull {
                                 it.name.equals(saveCommandName.trim(), ignoreCase = true)
                             }
-                            if (selectedSaveCommandId == null && existing != null) {
-                                selectedSaveCommandId = existing.id
+                            if (selectedSaveCommandId != null || existing != null) {
+                                // Replacing a preset always asks first (it may be used by servers).
+                                selectedSaveCommandId = selectedSaveCommandId ?: existing?.id
                                 showOverwriteSavedCommandDialog = true
                             } else {
                                 val cmd = savedCommandFromLaunchProfile(
@@ -201,12 +218,27 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
         AlertDialog(
             onDismissRequest = { showOverwriteSavedCommandDialog = false },
             title = { Text(stringResource(R.string.saved_command_overwrite_title)) },
-            text = { Text(stringResource(R.string.saved_command_overwrite_message, saveCommandName)) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(stringResource(R.string.saved_command_overwrite_message, saveCommandName))
+                    if (overwriteUsers.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.spe_preset_overwrite_users, overwriteUsers.joinToString(", ")),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 Button(onClick = {
                     val cmd = savedCommandFromLaunchProfile(
                         name = saveCommandName.trim(),
-                        profile = LlamaServerLaunchProfile.capture(settingsRepo),
+                        profile = LlamaServerLaunchProfile.capture(settingsRepo).copy(
+                            draftModelPath = effectiveDraftModelPath
+                        ),
                         id = selectedSaveCommandId ?: 0L
                     )
                     scope.launch { db.savedCommandDao().insertCommand(cmd) }
@@ -266,7 +298,11 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
                                         modifier = Modifier.weight(1f).clickable {
                                             // The versioned profile owns every launch-affecting setting.
                                             // launchProfile() converts historical rows when JSON is absent.
-                                            LlamaServerLaunchProfile.restore(cmd.launchProfile(), settingsRepo)
+                                            val keepRemote = settingsRepo.remoteAccess.value
+                                            val loadedProfile = cmd.launchProfile()
+                                            LlamaServerLaunchProfile.restore(loadedProfile, settingsRepo)
+                                            onProfileLoaded(loadedProfile)
+                                            if (preserveHost) settingsRepo.setRemoteAccess(keepRemote)
                                             
                                             settingsRepo.setLoadedCommandId(cmd.id)
                                             
@@ -282,14 +318,14 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
                                         IconButton(onClick = { showCommandPreview = cmd }) {
                                             Icon(Icons.Default.Edit, stringResource(R.string.dist_edit_command))
                                         }
-                                        IconButton(onClick = { 
+                                        IconButton(onClick = {
                                             scope.launch {
                                                 // A server card still points at this preset; deleting it would make that
                                                 // server's editor lose its saved options.
                                                 if (db.llamaServerCardDao().countOtherCardsUsingPreset(cmd.id, -1L) > 0) {
                                                     android.widget.Toast.makeText(context, resources.getString(R.string.saved_command_in_use_by_server), android.widget.Toast.LENGTH_LONG).show()
                                                 } else {
-                                                    db.savedCommandDao().deleteCommand(cmd)
+                                                    deleteCandidate = cmd
                                                 }
                                             }
                                         }) {
@@ -303,6 +339,23 @@ internal fun LlmSavedCommandsCard(settingsRepo: SettingsRepository, effectiveDra
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    deleteCandidate?.let { cmd ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text(stringResource(R.string.spe_preset_delete_title)) },
+            text = { Text(stringResource(R.string.spe_preset_delete_message, cmd.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { db.savedCommandDao().deleteCommand(cmd) }
+                    deleteCandidate = null
+                }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text(stringResource(R.string.action_cancel)) }
+            }
         )
     }
 

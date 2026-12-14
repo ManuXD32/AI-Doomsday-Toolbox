@@ -75,7 +75,7 @@ data class QuadtrixSystemSnapshot(
     val batteryPercent: Int? = null
 )
 
-class QuadtrixTrainingService : Service() {
+class QuadtrixTrainingService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var process: Process? = null
     private var mode: String = ""

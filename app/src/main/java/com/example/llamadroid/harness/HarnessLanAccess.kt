@@ -35,6 +35,13 @@ import java.security.SecureRandom
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+/** Outcome of [HarnessLanAccessManager.ensureBrowserUrl]. */
+sealed interface HarnessBrowserUrlResult {
+    data class Ready(val url: String) : HarnessBrowserUrlResult
+    data object NotReady : HarnessBrowserUrlResult
+    data object Failed : HarnessBrowserUrlResult
+}
+
 /** Presentation state for the optional app-owned LAN WebUI access server. */
 data class HarnessLanAccessState(
     val enabled: Boolean = false,
@@ -68,6 +75,8 @@ class HarnessLanAccessManager private constructor(context: Context) {
     )
     private val lifecycleMutex = Mutex()
     private var proxy: HarnessLanWebProxy? = null
+    private var proxyLoopbackOnly = false
+    private var proxyToken = ""
     private var endpointWatcher: Job
     private var runtimeWatcher: Job
 
@@ -106,7 +115,8 @@ class HarnessLanAccessManager private constructor(context: Context) {
     private suspend fun startProxyIfReady(endpoint: HarnessEndpoint) {
         if (!enabled() || runtime.status.value?.state != HarnessRuntimeState.RUNNING.name) return
         lifecycleMutex.withLock {
-            if (proxy?.isRunning == true) return
+            // A loopback-only proxy (started by "Open in browser") is replaced once LAN access is on.
+            if (proxy?.isRunning == true && !proxyLoopbackOnly) return
             proxy?.stop()
             proxy = null
             val token = createToken()
@@ -114,17 +124,60 @@ class HarnessLanAccessManager private constructor(context: Context) {
             try {
                 candidate.start()
                 proxy = candidate
-                val urls = AiServerNetwork.localIpv4Addresses()
-                    .map { (_, ip) -> HarnessLanAccessSupport.bootstrapUrl(ip, candidate.port, token) }
-                    .ifEmpty {
-                        listOf(HarnessLanAccessSupport.bootstrapUrl("127.0.0.1", candidate.port, token))
-                    }
+                proxyLoopbackOnly = false
+                proxyToken = token
+                val urls = HarnessLanAccessSupport.bootstrapUrls(
+                    ips = AiServerNetwork.localIpv4Addresses().map { (_, ip) -> ip },
+                    port = candidate.port,
+                    token = token,
+                    loopbackOnly = false
+                )
                 publish(enabled = true, running = true, urls = urls, errorCode = null)
                 record("STARTED")
             } catch (error: Exception) {
                 candidate.stop()
                 publish(enabled = true, running = false, urls = emptyList(), errorCode = classify(error))
                 record("FAILED", classify(error))
+            }
+        }
+    }
+
+    /**
+     * Returns the 127.0.0.1 bootstrap URL for the on-device browser. Reuses the running proxy
+     * (LAN or loopback-only); otherwise starts a loopback-only one without touching the LAN
+     * preference. It stops with the runtime through the same watchers as the LAN proxy.
+     */
+    suspend fun ensureBrowserUrl(): HarnessBrowserUrlResult {
+        val endpoint = runtime.endpoint.value
+        if (endpoint == null || runtime.status.value?.state != HarnessRuntimeState.RUNNING.name) {
+            return HarnessBrowserUrlResult.NotReady
+        }
+        return lifecycleMutex.withLock {
+            val current = proxy
+            if (current != null && current.isRunning) {
+                return@withLock HarnessBrowserUrlResult.Ready(
+                    HarnessLanAccessSupport.bootstrapUrl(
+                        HarnessLanAccessSupport.LOOPBACK_HOST, current.port, proxyToken
+                    )
+                )
+            }
+            val token = createToken()
+            val candidate = HarnessLanWebProxy(endpoint, token, loopbackOnly = true)
+            try {
+                candidate.start()
+                proxy = candidate
+                proxyLoopbackOnly = true
+                proxyToken = token
+                record("BROWSER_STARTED")
+                HarnessBrowserUrlResult.Ready(
+                    HarnessLanAccessSupport.browserUrl(
+                        HarnessLanAccessSupport.bootstrapUrls(emptyList(), candidate.port, token, loopbackOnly = true)
+                    ).orEmpty()
+                )
+            } catch (error: Exception) {
+                candidate.stop()
+                record("FAILED", classify(error))
+                HarnessBrowserUrlResult.Failed
             }
         }
     }
@@ -217,7 +270,8 @@ class HarnessLanAccessManager private constructor(context: Context) {
  */
 internal class HarnessLanWebProxy(
     private val endpoint: HarnessEndpoint,
-    private val accessToken: String
+    private val accessToken: String,
+    private val loopbackOnly: Boolean = false
 ) {
     @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
@@ -232,7 +286,7 @@ internal class HarnessLanWebProxy(
         check(!running) { "LAN proxy already running" }
         val socket = ServerSocket()
         socket.reuseAddress = true
-        socket.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), 0), 64)
+        socket.bind(InetSocketAddress(InetAddress.getByName(HarnessLanAccessSupport.bindHost(loopbackOnly)), 0), 64)
         serverSocket = socket
         workers = Executors.newCachedThreadPool { runnable ->
             Thread(runnable, "harness-lan-client").apply { isDaemon = true }

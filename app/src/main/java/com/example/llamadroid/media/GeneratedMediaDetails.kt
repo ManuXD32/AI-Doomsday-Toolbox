@@ -44,6 +44,10 @@ internal fun generatedMediaSummaryLine(
         context.getString(R.string.gallery_details_summary_value, time, distributed)
 }
 
+/** Joins the steps/CFG/sampler text with the optional LoRA fragment. */
+internal fun generatedMediaKeySettingsText(base: String, loraFragment: String?): String =
+    if (loraFragment.isNullOrBlank()) base else "$base · $loraFragment"
+
 internal fun addLoraLines(
     context: Context,
     lines: MutableList<Pair<String, String>>,
@@ -77,10 +81,36 @@ internal fun buildGeneratedMediaDetailLines(
     val runtime = imageMetadata?.distributedRuntime ?: videoMetadata?.distributedRuntime
     val durationMs = imageMetadata?.generationDurationMs ?: videoMetadata?.generationDurationMs
     lines += generatedMediaSummaryLine(context, durationMs, runtime)
+    imageMetadata?.let { metadata ->
+        val loraNames = (metadata.loras.map { it.filename } + listOfNotNull(metadata.loraName))
+            .filter { it.isNotBlank() }.distinct()
+        lines += context.getString(R.string.gallery_details_key_settings_label) to
+            generatedMediaKeySettingsText(
+                context.getString(R.string.gallery_details_key_settings_value, metadata.steps.toString(), metadata.cfgScale.toString(), metadata.samplingMethod.cliName),
+                loraNames.takeIf { it.isNotEmpty() }?.let { context.getString(R.string.gallery_details_key_settings_lora, it.joinToString(", ")) }
+            )
+    }
     lines += context.getString(R.string.sd_dist_gallery_file_label) to file.name
+    if (videoMetadata == null && file.isFile) {
+        lines += context.getString(R.string.gallery_details_size_label) to
+            android.text.format.Formatter.formatShortFileSize(context, file.length())
+    }
+    imageMetadata?.let { metadata ->
+        generatedImageEngineText(context, metadata)?.let {
+            lines += context.getString(R.string.gallery_details_engine_label) to it
+        }
+    }
+    if (videoMetadata != null) {
+        lines += generatedVideoFileEngineLines(context, videoMetadata).drop(1)
+    }
     lines += context.getString(R.string.sd_dist_gallery_mode_label) to modeLabel
     lines += context.getString(R.string.sd_dist_gallery_created_label) to formatGalleryDetailDate(createdAt)
-    resolution?.let { lines += context.getString(R.string.sd_dist_gallery_resolution_label) to it }
+    val shownResolution = resolution ?: imageMetadata?.let { metadata ->
+        val (w, h) = if (metadata.width > 0 && metadata.height > 0) metadata.width to metadata.height
+        else SdGeneratedImageMetadata.imageBounds(file)
+        if (w > 0 && h > 0) "$w x $h" else null
+    }
+    shownResolution?.let { lines += context.getString(R.string.sd_dist_gallery_resolution_label) to it }
 
     imageMetadata?.let { metadata ->
         metadata.generationDurationMs?.let {
@@ -93,6 +123,11 @@ internal fun buildGeneratedMediaDetailLines(
         addIfNotBlank(lines, context.getString(R.string.imagegen_negative_prompt_label), metadata.negativePrompt)
         addIfNotBlank(lines, context.getString(R.string.imagegen_sd_model), metadata.modelName)
         addIfNotBlank(lines, context.getString(R.string.imagegen_vae), metadata.vaeName)
+        addIfNotBlank(lines, context.getString(R.string.gallery_details_adetailer_detector), metadata.adetailerModelName)
+        if (metadata.adetailerModelName != null) {
+            metadata.adetailerDetectedCount?.let { lines += context.getString(R.string.gallery_details_adetailer_detected) to it.toString() }
+            metadata.adetailerDenoisingStrength?.let { lines += context.getString(R.string.gallery_details_adetailer_denoising) to it.toString() }
+        }
         addLoraLines(context, lines, metadata.loras, metadata.loraName)
         addIfNotBlank(lines, context.getString(R.string.imagegen_component_controlnet), metadata.controlNetName)
         addIfNotBlank(lines, context.getString(R.string.imagegen_component_tae), metadata.taeName)
@@ -104,25 +139,32 @@ internal fun buildGeneratedMediaDetailLines(
         addIfNotBlank(lines, context.getString(R.string.imagegen_component_photomaker), metadata.photoMakerName)
         if (metadata.width > 0) lines += context.getString(R.string.imagegen_width_label) to metadata.width.toString()
         if (metadata.height > 0) lines += context.getString(R.string.imagegen_height_label) to metadata.height.toString()
-        lines += context.getString(R.string.imagegen_steps_label) to metadata.steps.toString()
-        if (metadata.cfgScale > 0f) lines += context.getString(R.string.imagegen_cfg_label) to metadata.cfgScale.toString()
-        lines += context.getString(R.string.imagegen_seed_label) to metadata.seed.toString()
-        lines += context.getString(R.string.imagegen_sampler_label) to metadata.samplingMethod.cliName
-        metadata.scheduler?.let { lines += context.getString(R.string.imagegen_scheduler) to it.cliName }
+        val isUpscale = metadata.modeEnum == SDMode.UPSCALE
+        if (!isUpscale) {
+            lines += context.getString(R.string.imagegen_steps_label) to metadata.steps.toString()
+            if (metadata.cfgScale > 0f) lines += context.getString(R.string.imagegen_cfg_label) to metadata.cfgScale.toString()
+            if (metadata.seed >= 0L) lines += context.getString(R.string.imagegen_seed_label) to metadata.seed.toString()
+            lines += context.getString(R.string.imagegen_sampler_label) to metadata.samplingMethod.cliName
+            metadata.scheduler?.let { lines += context.getString(R.string.imagegen_scheduler) to it.cliName }
+        }
         metadata.flowShift?.let { lines += context.getString(R.string.video_gen_flow_shift_label) to it.toString() }
         metadata.cacheMode?.let { lines += context.getString(R.string.gen_cache_mode_label) to it.cliName }
         addIfNotBlank(lines, context.getString(R.string.gen_cache_option_label), metadata.cacheOption)
         metadata.scmPolicy?.let { lines += context.getString(R.string.gen_cache_scm_policy_label) to it.cliName }
         addIfNotBlank(lines, context.getString(R.string.gen_cache_scm_mask_label), metadata.scmMask)
         addIfNotBlank(lines, context.getString(R.string.imagegen_upscale_repeats), metadata.upscaleRepeats.takeIf { it > 0 }?.toString())
-        addIfNotBlank(lines, context.getString(R.string.video_gen_input_image_title), metadata.initImagePath?.let { File(it).name })
-        if (metadata.modeEnum == SDMode.IMG2IMG) {
+        addIfNotBlank(lines, context.getString(R.string.media_details_source_label), metadata.initImagePath?.let { File(it).name })
+        // "INPAINT" is matched by name: the repair mode may be recorded before the enum has it.
+        if (metadata.modeEnum == SDMode.IMG2IMG || metadata.mode == "INPAINT" ||
+            (metadata.modeEnum == SDMode.ADETAILER && metadata.initImagePath != null)
+        ) {
             lines += context.getString(R.string.imagegen_strength_label) to metadata.strength.toString()
         }
-        if (metadata.loraStrength != 0f) {
+        val usedLora = metadata.loras.isNotEmpty() || !metadata.loraName.isNullOrBlank()
+        if (usedLora && metadata.loraStrength != 0f) {
             lines += context.getString(R.string.imagegen_lora_strength_label) to metadata.loraStrength.toString()
         }
-        if (metadata.controlStrength != 0f) {
+        if (!metadata.controlNetName.isNullOrBlank() && metadata.controlStrength != 0f) {
             lines += context.getString(R.string.imagegen_control_strength_label) to metadata.controlStrength.toString()
         }
         lines += context.getString(R.string.imagegen_threads) to metadata.threads.toString()
@@ -174,6 +216,35 @@ internal fun buildGeneratedMediaDetailLines(
     return lines.distinctBy { it.first to it.second }
 }
 
+/** File name, path and size of the preferred video artifact plus the engine that really ran it (not just "auto"). */
+internal fun generatedVideoFileEngineLines(context: Context, metadata: GeneratedVideoMetadata): List<Pair<String, String>> {
+    val lines = mutableListOf<Pair<String, String>>()
+    val file = File(metadata.preferredArtifactPath)
+    lines += context.getString(R.string.sd_dist_gallery_file_label) to file.name
+    lines += context.getString(R.string.gallery_details_path_label) to file.absolutePath
+    if (file.isFile) {
+        lines += context.getString(R.string.gallery_details_size_label) to
+            android.text.format.Formatter.formatShortFileSize(context, file.length())
+    }
+    generatedSdEngineLabel(context, metadata.sdEngineBinary, metadata.sdEffectiveRuntimeBackend)?.let {
+        lines += context.getString(R.string.gallery_details_engine_label) to it
+    }
+    return lines
+}
+
+/** "Vulkan GPU (te=cpu,diffusion=vulkan0,vae=cpu)"; null for metadata written before the engine was recorded. */
+internal fun generatedSdEngineLabel(context: Context, binaryName: String?, effectiveBackend: String?): String? {
+    if (binaryName.isNullOrBlank()) return null
+    val name = when (binaryName) {
+        "libsd_snapdragon_vulkan.so" -> context.getString(R.string.gallery_engine_vulkan)
+        "libsd_snapdragon_opencl.so" -> context.getString(R.string.gallery_engine_opencl)
+        "libsd_snapdragon_hexagon.so" -> context.getString(R.string.gallery_engine_hexagon)
+        else -> context.getString(R.string.gallery_engine_cpu)
+    }
+    val detail = effectiveBackend?.takeIf { it.isNotBlank() && it != "auto" } ?: binaryName
+    return "$name ($detail)"
+}
+
 internal fun addDistributedRuntimeLines(
     context: Context,
     lines: MutableList<Pair<String, String>>,
@@ -215,4 +286,54 @@ internal fun formatSdGenerationDuration(durationMs: Long): String {
         minutes > 0L -> "${minutes}m ${seconds}s"
         else -> "${seconds}s"
     }
+}
+
+/** Engine line for an image: "Vulkan GPU (...)" or "CPU - CPU fallback (reason)"; null for old metadata. */
+internal fun generatedImageEngineText(context: Context, metadata: SdGeneratedImageMetadata): String? {
+    val label = generatedSdEngineLabel(context, metadata.sdEngineBinary, metadata.sdEffectiveRuntimeBackend) ?: return null
+    val reason = metadata.sdEngineFallbackReason ?: return label
+    return if (reason.isBlank()) label
+    else context.getString(R.string.media_details_engine_cpu_fallback, label, reason)
+}
+
+/** Details lines for an upscaled/interpolated/generated video that has a processing sidecar. */
+internal fun buildVideoProcessingDetailLines(
+    context: Context,
+    file: File,
+    metadata: VideoProcessingMetadata
+): List<Pair<String, String>> {
+    val lines = mutableListOf<Pair<String, String>>()
+    val opLabel = when (metadata.operation) {
+        "upscale" -> R.string.media_details_op_upscale
+        "interpolation" -> R.string.media_details_op_interpolation
+        "generation" -> R.string.media_details_op_generation
+        else -> null
+    }
+    opLabel?.let { lines += context.getString(R.string.media_details_operation_label) to context.getString(it) }
+    lines += context.getString(R.string.sd_dist_gallery_file_label) to file.name
+    metadata.sourceName?.let { lines += context.getString(R.string.media_details_source_video_label) to it }
+    metadata.resolutionText()?.let { lines += context.getString(R.string.sd_dist_gallery_resolution_label) to it }
+    metadata.fps?.let {
+        val text = if (it == it.toLong().toDouble()) it.toLong().toString() else String.format(Locale.US, "%.2f", it)
+        lines += context.getString(R.string.video_gen_fps_label) to context.getString(R.string.media_details_fps_value, text)
+    }
+    metadata.frames?.let { lines += context.getString(R.string.video_gen_frames_label) to it.toString() }
+    metadata.durationMs?.let { lines += context.getString(R.string.media_details_duration_label) to formatSdGenerationDuration(it) }
+    val size = metadata.sizeBytes ?: file.length().takeIf { file.isFile }
+    size?.let {
+        lines += context.getString(R.string.gallery_details_size_label) to android.text.format.Formatter.formatShortFileSize(context, it)
+    }
+    addIfNotBlank(lines, context.getString(R.string.media_details_model_label), metadata.modelName)
+    metadata.backend?.takeIf { it.isNotBlank() }?.let { backend ->
+        val text = metadata.fallbackReason?.let {
+            if (it.isBlank()) context.getString(R.string.media_details_engine_cpu_fallback_plain, backend)
+            else context.getString(R.string.media_details_engine_cpu_fallback, backend, it)
+        } ?: backend
+        lines += context.getString(R.string.media_details_backend_label) to text
+    }
+    metadata.processingTimeMs?.let {
+        lines += context.getString(R.string.media_details_processing_time_label) to formatSdGenerationDuration(it)
+    }
+    if (metadata.createdAt > 0L) lines += context.getString(R.string.sd_dist_gallery_created_label) to formatGalleryDetailDate(metadata.createdAt)
+    return lines
 }

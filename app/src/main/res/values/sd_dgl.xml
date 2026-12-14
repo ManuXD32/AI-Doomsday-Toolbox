@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stable Diffusion DGL (Diffusion Graph Language) scripts: IP-Adapter, PhotoMaker, ADetailer, SLG, AnimateDiff, Wan -->
+    <string name="sd_dgl_error_check_failed">The generation script was rejected before any model was loaded:\n%1$s</string>
+    <string name="sd_dgl_error_photomaker_v1">PhotoMaker v1 is not supported by this stable-diffusion.cpp build. Use PhotoMaker v2 with an ID embedding (.npy).</string>
+    <string name="sd_dgl_error_photomaker_embedding">PhotoMaker v2 needs an ID embedding file (.npy). Create it on a computer with InsightFace and pick it in the PhotoMaker section.</string>
+    <string name="sd_dgl_error_photomaker_images">PhotoMaker needs a folder with the ID photos.</string>
+    <string name="sd_dgl_error_adetailer_advanced">These advanced ADetailer arguments are not supported by the current engine: %1$s</string>
+    <string name="sd_dgl_error_family_feature">This feature is not available for this model family: %1$s</string>
+    <string name="sd_dgl_error_video_workflow">This video workflow cannot be combined with the selected feature: %1$s</string>
+    <string name="sd_dgl_error_ref_image_options">Reference-image index, forced timestep and resize options are only available for Qwen-Image-Edit models.</string>
+    <string name="sd_dgl_error_missing_input">Missing input: %1$s</string>
+    <string name="sd_dgl_error_combination">This combination of options is not supported (%1$s). Turn one of them off.</string>
+    <string name="sd_photomaker_section_title">PhotoMaker v2 identity</string>
+    <string name="sd_photomaker_embedding_help">PhotoMaker v2 needs a precomputed face-identity embedding (.npy). It is made on a computer with InsightFace; creating it on the phone is planned.</string>
+    <string name="sd_photomaker_embedding_label">ID embedding (.npy)</string>
+    <string name="sd_photomaker_images_label">ID photos folder</string>
+    <string name="sd_slg_title">Skip-layer guidance (SLG)</string>
+    <string name="sd_slg_scale">SLG scale</string>
+    <string name="sd_slg_layers">Skipped layers (for example 7,8,9)</string>
+    <string name="sd_slg_start">Start (step fraction)</string>
+    <string name="sd_slg_end">End (step fraction)</string>
+    <string name="sd_ref_options_title">Reference image options</string>
+    <string name="sd_ref_index_default">Model default</string>
+    <string name="sd_ref_index_fixed">Fixed index</string>
+    <string name="sd_ref_index_increase">Increasing index</string>
+    <string name="sd_ref_index_decrease">Decreasing index</string>
+    <string name="sd_ref_force_timestep_zero">Force reference timestep to zero</string>
+    <string name="sd_ref_resize_before_vae">Resize references before VAE encoding</string>
+    <string name="video_controls_ref_options_unavailable">Reference index, reference-argument and resize-before-VAE options are not available for video with this engine (they only exist for image-edit models). Use the image editor for those.</string>
+</resources>

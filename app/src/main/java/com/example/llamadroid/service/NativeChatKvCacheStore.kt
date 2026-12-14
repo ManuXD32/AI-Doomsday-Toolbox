@@ -3,6 +3,7 @@ package com.example.llamadroid.service
 import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
+import com.example.llamadroid.data.SettingsRepository
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -333,7 +334,9 @@ class NativeChatKvCacheStore internal constructor(
             profile: LlamaServerLaunchProfile?,
             propsModelPath: String?,
             slotNCtx: Int,
-            chatTemplate: String
+            chatTemplate: String,
+            /** Global engine selection; a profile without its own engine (null) launches with this one. */
+            globalBinarySelection: String? = null
         ): KvCacheFingerprintInput {
             val modelPath = propsModelPath?.takeIf { it.isNotBlank() } ?: profile?.modelPath.orEmpty()
             val modelFile = File(modelPath).takeIf { modelPath.isNotBlank() }
@@ -349,7 +352,9 @@ class NativeChatKvCacheStore internal constructor(
                 kvTypeV = profile?.kvCacheTypeV.orEmpty(),
                 mmprojPath = profile?.mmprojPath?.takeIf { it.isNotBlank() },
                 loras = loras,
-                binary = profile?.nativeBinarySelection.orEmpty(),
+                binary = SettingsRepository.normalizeLlmNativeBinarySelection(
+                    profile?.nativeBinarySelection ?: globalBinarySelection
+                ),
                 chatTemplate = chatTemplate
             )
         }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_moe_title">Mixture-of-experts &amp; large tables</string>
+    <string name="llm_moe_desc">Only affects models with expert layers (MoE) or large embedding tables. On a phone, expert placement chooses which processor computes the experts; it does not reduce total RAM use.</string>
+    <string name="llm_moe_placement">Expert placement</string>
+    <string name="llm_moe_placement_off">Off (engine default)</string>
+    <string name="llm_moe_placement_all">All experts on CPU</string>
+    <string name="llm_moe_placement_layers">First N layers on CPU</string>
+    <string name="llm_moe_layers">Layers with experts on CPU</string>
+    <string name="llm_moe_cache_mib">Expert cache on GPU/NPU (MiB, 0 = off)</string>
+    <string name="llm_moe_cache_share">CPU share of cache misses (0 to 1)</string>
+    <string name="llm_moe_cache_share_default">Blank = engine default</string>
+    <string name="llm_moe_cache_hint">The cache keeps recently used experts on the accelerator while the rest stay on the CPU. It only helps when experts are placed on the CPU. Ignored with the CPU engine.</string>
+    <string name="llm_lazy_label">Engram / PLE table</string>
+    <string name="llm_lazy_default">Default (auto, &gt;4 GiB)</string>
+    <string name="llm_lazy_on">Read from storage (on)</string>
+    <string name="llm_lazy_off">Keep in RAM (off)</string>
+    <string name="llm_lazy_auto">Auto</string>
+    <string name="llm_lazy_help">Embedding tables (Engram / PLE; Gemma 4, Qwen4, DeepSeek 4.1, Hunyuan v4 Flash): keep on storage and read on demand to save RAM; needs mmap load mode; only models with such tables are affected; slower first tokens on slow storage.</string>
+    <string name="llm_lazy_needs_mmap">The selected load mode is not mmap, so the lazy table option will not be passed to the server. Choose Auto or mmap load mode to use it.</string>
+    <string name="llm_moe_flags_summary">Launch flags: %1$s</string>
+    <string name="llm_moe_flags_none">No extra flags will be passed.</string>
+    <string name="llm_speculative_mode_dflash2">DFlash 2 (draft model)</string>
+    <string name="llm_moe_cache_cpu_off">The expert cache needs a GPU or NPU engine, so it is off with the CPU engine.</string>
+    <string name="llm_lazy_no_table">This model has no Engram / PLE table, so this option does nothing. Leave it on Default.</string>
+    <string name="llm_lazy_has_table">This model has an Engram / PLE table.</string>
+</resources>

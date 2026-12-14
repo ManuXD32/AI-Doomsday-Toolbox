@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Serialized, foreground, recoverable queue for all local Audio workspace jobs. */
-class AudioGenerationService : Service() {
+class AudioGenerationService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queueMutex = Mutex()
     @Volatile private var queueJob: Job? = null
@@ -197,7 +197,7 @@ class AudioGenerationService : Service() {
                             if (stopped) break
                             continue
                         }
-                        runJob(next)
+                        com.example.llamadroid.service.AiJobActivityTracker.track { runJob(next) }
                     }
                 }
             } catch (cancelled: CancellationException) {

@@ -6,23 +6,23 @@ import android.util.Log
 import com.example.llamadroid.data.HttpEndpointUrlSupport
 import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.service.LlamaServerLauncher
+import com.example.llamadroid.service.LlamaServerSessionLogStore
 import com.example.llamadroid.service.LlamaServerSessionOwnerStore
 import com.example.llamadroid.service.LlamaServerSessionStateStore
 import com.example.llamadroid.service.LlamaServerSessionStatus
 import com.example.llamadroid.service.LlamaServerUsageStore
+import com.example.llamadroid.service.LlamaSessionPinnedLines
 import com.example.llamadroid.service.ManagedLlamaServerHttp
+import com.example.llamadroid.service.RamStopNote
 import com.example.llamadroid.service.managedLlamaConnectHost
 import com.example.llamadroid.util.NativeProcessCleanup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-
-/** The model does not fit even after stopping every idle managed model. */
-class LocalModelRamRefusal(val neededBytes: Long, val availableBytes: Long) :
-    RuntimeException("Not enough free memory: need $neededBytes B, have $availableBytes B")
+import java.io.File
 
 /**
  * RAM step of a managed start: when the new model does not fit, stops idle managed models
- * (least recently active first, only enough) and re-checks once. Only `card:` sessions are
+ * (least recently active first) and then starts anyway. Only `card:` sessions are
  * candidates, so ephemeral helpers (title/vision) and legacy servers are never evicted.
  */
 internal class LocalModelRamStep(
@@ -32,15 +32,17 @@ internal class LocalModelRamStep(
 ) {
     private val app = context.applicationContext
     private val gate = LlamaRamGate(app)
+    private val pinned = LlamaSessionPinnedLines(app)
+    private val logs = LlamaServerSessionLogStore(app)
 
     /**
-     * Throws [LocalModelRamRefusal] when the model cannot fit (and [allowLowRam] is false).
-     * Any other failure of the measurement is logged and ignored: never block a start on a bug.
+     * Stops idle managed models when the estimate says the new one does not fit, then returns. It never
+     * refuses: the start always goes ahead. Any failure of the measurement is logged and ignored.
      */
     suspend fun ensureRoom(
         profile: LlamaServerLaunchProfile,
         ownSessionId: String,
-        allowLowRam: Boolean,
+        startingName: String? = null,
         onFreeing: () -> Unit
     ) {
         try {
@@ -48,27 +50,28 @@ internal class LocalModelRamStep(
             if (estimate.totalBytes <= 0L) return // unknown model size: nothing to reason about
             val needed = estimate.totalBytes + LlamaRamEstimator.SAFETY_MARGIN_BYTES
             val snap = gate.snapshot(excludePort = profile.serverPort)
-            var plan = LocalModelStartPolicy.plan(needed, snap.availBytes, snap.lowMemory, emptyList())
-            if (plan is LocalModelStartPlan.Fits) return
-            plan = LocalModelStartPolicy.plan(needed, snap.availBytes, snap.lowMemory, candidates(ownSessionId))
-            when (plan) {
-                is LocalModelStartPlan.Fits -> return
-                is LocalModelStartPlan.Refuse -> if (!allowLowRam) throw LocalModelRamRefusal(plan.neededBytes, plan.availableAfterStopsBytes)
-                is LocalModelStartPlan.StopThenStart -> {
-                    onFreeing()
-                    val stopped = plan.stop.filter { stopIfStillIdle(it.sessionId) }
-                    waitStopped(stopped.map { it.sessionId })
-                    delay(SETTLE_MS)
-                    val after = gate.snapshot(excludePort = profile.serverPort)
-                    val second = LocalModelStartPolicy.plan(needed, after.availBytes, after.lowMemory, emptyList())
-                    if (second is LocalModelStartPlan.Refuse && !allowLowRam) {
-                        throw LocalModelRamRefusal(second.neededBytes, second.availableAfterStopsBytes)
-                    }
-                }
+            if (LocalModelStartPolicy.plan(needed, snap.availBytes, snap.lowMemory, emptyList()) is LocalModelStartPlan.Fits) return
+            val candidates = candidates(ownSessionId)
+            val stops = bestEffortStops(needed, snap.availBytes, snap.lowMemory, candidates)
+            val name = startingName?.takeIf { it.isNotBlank() } ?: File(profile.modelPath).nameWithoutExtension
+            if (stops.isEmpty()) {
+                Log.i(TAG, RamStopRecord.describe(estimate, snap, name, emptyList(), candidates.count { it.idle }))
+                return
             }
+            val record = RamStopRecord.describe(estimate, snap, name, stops.map { it.sessionId }, candidates.count { it.idle })
+            Log.i(TAG, record)
+            logs.append(ownSessionId, record)
+            onFreeing()
+            val note = RamStopNote(needed, snap.availBytes, name)
+            stops.forEach { pinned.recordRamStop(it.sessionId, note) }
+            val stopped = stops.filter { stopIfStillIdle(it.sessionId) }
+            // The stopped runtime may rewrite its sidecar while shutting down; record again afterwards.
+            stopped.forEach { pinned.recordRamStop(it.sessionId, note) }
+            // A candidate that was no longer idle was not stopped: drop its note.
+            stops.filter { c -> stopped.none { it.sessionId == c.sessionId } }.forEach { pinned.clearRamStop(it.sessionId) }
+            waitStopped(stopped.map { it.sessionId })
+            delay(SETTLE_MS)
         } catch (e: CancellationException) {
-            throw e
-        } catch (e: LocalModelRamRefusal) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "RAM check failed; starting anyway", e)

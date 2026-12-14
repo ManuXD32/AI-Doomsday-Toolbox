@@ -130,9 +130,7 @@ fun AppScreenScaffold(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
-    Scaffold(
-        modifier = modifier.imePadding(),
-        containerColor = Color.Transparent,
+    AppScreenScaffoldFrame(
         topBar = {
             TopAppBar(
                 title = {
@@ -175,6 +173,37 @@ fun AppScreenScaffold(
                 )
             )
         },
+        modifier = modifier,
+        bottomBar = bottomBar,
+        content = content
+    )
+}
+
+/**
+ * Variant with a caller-supplied top bar (e.g. the Harness chat header). Shares the IME and
+ * inset handling of the title-based overload.
+ */
+@Composable
+fun AppScreenScaffold(
+    topBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomBar: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit
+) {
+    AppScreenScaffoldFrame(topBar = topBar, modifier = modifier, bottomBar = bottomBar, content = content)
+}
+
+@Composable
+private fun AppScreenScaffoldFrame(
+    topBar: @Composable () -> Unit,
+    modifier: Modifier,
+    bottomBar: @Composable () -> Unit,
+    content: @Composable (PaddingValues) -> Unit
+) {
+    Scaffold(
+        modifier = modifier.imePadding(),
+        containerColor = Color.Transparent,
+        topBar = topBar,
         bottomBar = bottomBar
     ) { padding ->
         AppPageBackground(

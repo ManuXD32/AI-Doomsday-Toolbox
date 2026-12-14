@@ -1,7 +1,9 @@
 package com.example.llamadroid.service
 
 import android.content.Context
+import com.example.llamadroid.R
 import com.example.llamadroid.data.binary.BinaryRepository
+import com.example.llamadroid.util.DeviceAcceleration
 import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.NativeProcessCleanup
 import kotlinx.coroutines.CoroutineScope
@@ -246,6 +248,7 @@ class LlamaServerSessionRuntime(private val context: Context) {
                 )
                 val runtime = ActiveSession(ProcessController())
                 active[sessionId] = runtime
+                LlamaSessionPinnedLines(appContext).clear(sessionId)
                 runtime.logFlushJob = scope.launch {
                     try {
                         while (isActive && !runtime.stopRequested) {
@@ -347,6 +350,8 @@ class LlamaServerSessionRuntime(private val context: Context) {
                     stop(snapshot.sessionId)
                     val stopped = this.snapshot(snapshot.sessionId)
                     if (stopped?.status == LlamaServerSessionStatus.STOPPED) {
+                        // R45 L5: persist why it stopped so the server detail can say "Stopped after N min idle".
+                        LlamaSessionPinnedLines(appContext).recordIdleStop(snapshot.sessionId, ((timeout + 59) / 60).coerceAtLeast(1))
                         publish(stopped.copy(stopReason = "idle"))
                     } else if (stopped != null) {
                         // Keep retrying a failed owned cleanup, still checking leases and slots each time.
@@ -406,87 +411,143 @@ class LlamaServerSessionRuntime(private val context: Context) {
         profile: LlamaServerLaunchProfile
     ) {
         try {
-            val binary = BinaryRepository(appContext).getExecutable(profile.nativeBinarySelection)
+            // R35/R36: same engine resolution as LlamaService. The launcher pins an inherited General engine into
+            // the profile; the settings read is only a best-effort fallback for older persisted profiles.
+            val selection = LlamaServerStartPolicy.resolveSelection(
+                profile.nativeBinarySelection,
+                if (profile.nativeBinarySelection == null) {
+                    com.example.llamadroid.data.SettingsRepository(appContext).llmNativeBinarySelection.value
+                } else null
+            )
+            val binaryRepo = BinaryRepository(appContext)
+            val autoHexagon = runCatching {
+                binaryRepo.hexagonLlamaBinaryForAuto(selection, HexagonLaunchSupport.modelKey(File(profile.modelPath)))
+            }.getOrNull()?.takeIf { it.exists() }
+            val binary = autoHexagon ?: binaryRepo.getExecutable(selection)
                 ?: throw IllegalStateException("Binary not found. Please ensure binaries are extracted.")
-            val config = profile.toLlamaConfig().copy(
+            val primaryIsAccelerator = DeviceAcceleration.isAcceleratorBinary(binary)
+            explicitEngineMissingMessage(appContext, selection, binary)?.let { throw IllegalStateException(it) }
+            val explicitEngine = LlamaServerStartPolicy.isExplicitAccelerator(selection, primaryIsAccelerator)
+            val hexagonModelKey = HexagonLaunchSupport.modelKey(File(profile.modelPath))
+            var config = profile.toLlamaConfig().let { it.copy(moe = LlamaChildEnv.prepare(it.moe, profile.modelPath)) }.also { LlamaEngramPreflight.require(appContext, profile.modelPath, it.moe) }.copy(
                 port = profile.serverPort,
                 host = profile.host,
                 customFlags = profile.customFlags,
                 chatTemplateFile = resolvePreservedChatTemplate(
                     appContext, profile.modelPath, profile.reasoningPreserve
-                )
-            )
+                ),
+                hexagonNoHost = HexagonNoHost.resolve(profile.hexagonNoHost, HexagonNoHost.saved(appContext, hexagonModelKey))
+            ).also { LlamaBackendCapabilityGate.require(appContext, binary, profile.modelPath, it) }
             val runtimeWorkingDir = File(
                 appContext.filesDir,
                 "llama_server_sessions/${sessionId.replace(Regex("[^A-Za-z0-9._:-]"), "_")}"
             ).apply { mkdirs() }
-            val rawArgs = if (profile.commandTemplate.isNullOrBlank()) {
-                runtime.controller.getCommand(
-                    binary.absolutePath,
-                    config,
-                    runtime.controller.probeBinaryCapabilities(
-                        binaryPath = binary.absolutePath,
-                        filesDir = appContext.filesDir,
-                        workingDirectory = runtimeWorkingDir
-                    )
-                )
-            } else {
-                runtime.controller.renderCommandTemplate(profile.commandTemplate, binary.absolutePath, config)
-            }
-            val portArgs = normalizeManagedLlamaServerPortArgs(rawArgs, profile.serverPort)
-            val args = if (profile.idleStopSeconds != null) normalizeEasyLlamaServerArgs(portArgs) else portArgs
-            val command = runtime.controller.buildCommandString(args)
-            if (isCurrent(sessionId, runtime)) {
-                publish(snapshot(sessionId)?.copy(command = command) ?: LlamaServerSessionSnapshot(
-                    sessionId = sessionId,
-                    status = LlamaServerSessionStatus.STARTING,
-                    port = profile.serverPort,
-                    command = command
-                ))
-            }
-            val result = runtime.controller.start(
-                binaryPath = binary.absolutePath,
-                config = config,
-                filesDir = appContext.filesDir,
-                runtimeWorkingDir = runtimeWorkingDir,
-                customArgs = args,
-                onState = { state ->
-                    if (isCurrent(sessionId, runtime)) {
-                        if (state is ServerState.Running && ownerStore.get(sessionId) == null) {
-                            val pid = runtime.controller.refreshOwnedChildPid(binary.absolutePath, profile.serverPort)
-                            NativeProcessCleanup.processStartTimeTicks(pid)?.let { ticks ->
-                                ownerStore.write(LlamaServerSessionOwner(sessionId, pid, ticks,
-                                    profile.serverPort, LlamaServerLaunchProfile.encodeForPersistence(profile)))
-                            }
-                        }
-                        publishFromState(sessionId, state, profile.serverPort, runtime.controller.ownedChildPid())
-                    }
-                },
-                onClearServerLogs = {},
-                onServerLog = { line ->
-                    if (isCurrent(sessionId, runtime)) {
-                        synchronized(runtime.logLock) { runtime.logBatcher.append(line) }
-                    }
-                },
-                logNativeOutputToDebug = false,
-                shouldStop = { runtime.stopRequested },
-                onOwnedProcessStarted = { pid, startTicks ->
-                    if (isCurrent(sessionId, runtime) && startTicks != null) {
-                        ownerStore.write(
-                            LlamaServerSessionOwner(
-                                sessionId = sessionId,
-                                pid = pid,
-                                processStartTimeTicks = startTicks,
-                                port = profile.serverPort,
-                                launchProfileJson = LlamaServerLaunchProfile.encodeForPersistence(profile)
-                            )
+            var iovaSeen = false
+            suspend fun runOn(binary: File, config: LlamaConfig): ProcessRunResult {
+                val rawArgs = if (profile.commandTemplate.isNullOrBlank()) {
+                    runtime.controller.getCommand(
+                        binary.absolutePath,
+                        config,
+                        runtime.controller.probeBinaryCapabilities(
+                            binaryPath = binary.absolutePath,
+                            filesDir = appContext.filesDir,
+                            workingDirectory = runtimeWorkingDir
                         )
-                    }
-                    if (isCurrent(sessionId, runtime)) {
-                        snapshot(sessionId)?.let { publish(it.copy(pid = pid)) }
-                    }
+                    )
+                } else {
+                    runtime.controller.renderCommandTemplate(profile.commandTemplate, binary.absolutePath, config)
                 }
-            )
+                val portArgs = normalizeManagedLlamaServerPortArgs(rawArgs, profile.serverPort)
+                val args = if (profile.idleStopSeconds != null) normalizeEasyLlamaServerArgs(portArgs) else portArgs
+                val command = runtime.controller.buildCommandString(args)
+                if (isCurrent(sessionId, runtime)) {
+                    publish(snapshot(sessionId)?.copy(command = command) ?: LlamaServerSessionSnapshot(
+                        sessionId = sessionId,
+                        status = LlamaServerSessionStatus.STARTING,
+                        port = profile.serverPort,
+                        command = command
+                    ))
+                }
+                return runtime.controller.start(
+                    binaryPath = binary.absolutePath,
+                    config = config,
+                    filesDir = appContext.filesDir,
+                    runtimeWorkingDir = runtimeWorkingDir,
+                    customArgs = args,
+                    onState = { state ->
+                        if (isCurrent(sessionId, runtime)) {
+                            if (state is ServerState.Running && ownerStore.get(sessionId) == null) {
+                                val pid = runtime.controller.refreshOwnedChildPid(binary.absolutePath, profile.serverPort)
+                                NativeProcessCleanup.processStartTimeTicks(pid)?.let { ticks ->
+                                    ownerStore.write(LlamaServerSessionOwner(sessionId, pid, ticks,
+                                        profile.serverPort, LlamaServerLaunchProfile.encodeForPersistence(profile)))
+                                }
+                            }
+                            publishFromState(sessionId, state, profile.serverPort, runtime.controller.ownedChildPid())
+                        }
+                    },
+                    onClearServerLogs = {},
+                    onServerLog = { line ->
+                        if (HexagonNoHost.isIovaFailure(line)) iovaSeen = true
+                        if (isCurrent(sessionId, runtime)) {
+                            synchronized(runtime.logLock) { runtime.logBatcher.append(line) }
+                        }
+                    },
+                    logNativeOutputToDebug = false,
+                    reportIdleSleep = true,
+                    shouldStop = { runtime.stopRequested },
+                    onOwnedProcessStarted = { pid, startTicks ->
+                        if (isCurrent(sessionId, runtime) && startTicks != null) {
+                            ownerStore.write(
+                                LlamaServerSessionOwner(
+                                    sessionId = sessionId,
+                                    pid = pid,
+                                    processStartTimeTicks = startTicks,
+                                    port = profile.serverPort,
+                                    launchProfileJson = LlamaServerLaunchProfile.encodeForPersistence(profile)
+                                )
+                            )
+                        }
+                        if (isCurrent(sessionId, runtime)) {
+                            snapshot(sessionId)?.let { publish(it.copy(pid = pid)) }
+                        }
+                    }
+                )
+            }
+            var result = runOn(binary, config)
+            if (HexagonNoHost.shouldRetry(
+                    hexagon = HexagonLaunchSupport.isHexagonBinary(binary.absolutePath),
+                    completedOk = false,
+                    stoppedIntentionally = result.stoppedIntentionally || runtime.stopRequested,
+                    iovaFailureSeen = iovaSeen || HexagonNoHost.resultShowsIova(result),
+                    alreadyNoHost = config.hexagonNoHost
+                ) && isCurrent(sessionId, runtime)
+            ) {
+                // R36 H1: one automatic --no-host restart after an NPU IOVA mapping failure.
+                synchronized(runtime.logLock) {
+                    runtime.logBatcher.append(appContext.getString(R.string.hexagon_nohost_retrying))
+                }
+                HexagonNoHost.save(appContext, hexagonModelKey, true)
+                config = config.copy(hexagonNoHost = true)
+                iovaSeen = false
+                result = runOn(binary, config)
+            }
+            // R36 H2: an explicit GPU/NPU engine never falls back to CPU silently; Auto falls back with a notice.
+            if (primaryIsAccelerator && !result.becameReady && !result.stoppedIntentionally && !runtime.stopRequested) {
+                val engine = LlamaServerStartPolicy.engineLabel(binary)
+                val reason = LlamaServerStartPolicy.nativeReason(result.recentOutput, result.startupFailureMessage, null)
+                DebugLog.log("LlamaServerSessionRuntime[$sessionId]: $engine failed (explicit=$explicitEngine): $reason")
+                if (!LlamaServerStartPolicy.allowCpuFallback(explicitEngine)) {
+                    throw IllegalStateException(NpuSessionFailureMessage.explicitFailure(appContext, engine, reason, config.extra.npuSessions, config.hexagonNoHost, iovaSeen || HexagonNoHost.resultShowsIova(result), NpuSessionFailureMessage.hasDraft(config)))
+                }
+                val cpu = binaryRepo.getCpuExecutable()
+                if (cpu != null && isCurrent(sessionId, runtime)) {
+                    synchronized(runtime.logLock) {
+                        runtime.logBatcher.append(appContext.getString(R.string.llm_engine_auto_cpu_notice, engine, reason))
+                    }
+                    result = runOn(cpu, config.copy(hexagonNoHost = false))
+                }
+            }
             if (!isCurrent(sessionId, runtime)) return
             val finalSnapshot = snapshot(sessionId)
             if (finalSnapshot?.status != LlamaServerSessionStatus.ERROR) {
@@ -534,7 +595,8 @@ class LlamaServerSessionRuntime(private val context: Context) {
         val current = snapshot(sessionId) ?: LlamaServerSessionSnapshot(sessionId = sessionId)
         publish(
             current.copy(
-                status = state.toLlamaServerSessionStatus(),
+                status = if ((state as? ServerState.Loading)?.status == LlamaIdleSleepParser.STATUS_SLEEPING)
+                    LlamaServerSessionStatus.RUNNING else state.toLlamaServerSessionStatus(),
                 port = (state as? ServerState.Running)?.port ?: current.port ?: port,
                 pid = pid.takeIf { it > 0 },
                 progress = (state as? ServerState.Loading)?.progress,
@@ -592,3 +654,12 @@ class LlamaServerSessionRuntime(private val context: Context) {
         const val LOG_FLUSH_INTERVAL_MS = 100L
     }
 }
+
+/** R37: message when an explicit GPU/NPU selection resolved to a CPU binary (engine module missing), else null. */
+internal fun explicitEngineMissingMessage(context: Context, selection: String?, binary: File): String? =
+    if (!LlamaServerStartPolicy.explicitEngineMissing(selection, DeviceAcceleration.isAcceleratorBinary(binary))) null
+    else context.getString(
+        R.string.llm_engine_failed_explicit,
+        LlamaServerStartPolicy.engineLabel(File(selection.orEmpty())),
+        context.getString(R.string.llm_engine_module_missing, binary.name)
+    )

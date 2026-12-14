@@ -7,6 +7,7 @@ import com.example.llamadroid.data.model.buildLlamaServerBaseUrl
 import com.example.llamadroid.harness.HarnessAppRuntime
 import com.example.llamadroid.harness.client.HarnessClient
 import com.example.llamadroid.harness.client.HarnessRpcResult
+import com.example.llamadroid.service.compaction.SubagentContextWindow
 import com.example.llamadroid.ui.agent.harness.HarnessProviderOption
 import com.example.llamadroid.ui.agent.harness.NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE
 import com.example.llamadroid.ui.agent.harness.NativeHarnessCapabilities
@@ -64,8 +65,7 @@ internal object DelegateHarnessRouting {
 
     /** Maximum `streamIdleTimeoutMs` the pinned provider plugin accepts (it rejects 0 and larger values). */
     const val STREAM_IDLE_TIMEOUT_MS = NATIVE_CUSTOM_PROVIDER_MAX_STREAM_IDLE_TIMEOUT_MS
-    const val DEFAULT_CONTEXT = 8192
-    const val DEFAULT_MAX_OUTPUT = 2048
+    const val DEFAULT_CONTEXT = SubagentContextWindow.DEFAULT_CONTEXT
 
     fun customRouteName(rowId: Long): String = ROUTE_PREFIX + rowId.coerceAtLeast(0)
 
@@ -105,10 +105,11 @@ internal object DelegateHarnessRouting {
     }
 
     fun clampContext(value: Int?): Int =
-        (value ?: DEFAULT_CONTEXT).coerceIn(NativeChatDelegationConfig.MIN_CONTEXT_TOKENS, NativeChatDelegationConfig.MAX_CONTEXT_TOKENS)
+        (value?.takeIf { it > 0 } ?: DEFAULT_CONTEXT).coerceIn(NativeChatDelegationConfig.MIN_CONTEXT_TOKENS, NativeChatDelegationConfig.MAX_CONTEXT_TOKENS)
 
     fun clampMaxOutput(value: Int?, context: Int): Int =
-        (value ?: DEFAULT_MAX_OUTPUT).coerceIn(NativeChatDelegationConfig.MIN_OUTPUT_TOKENS, NativeChatDelegationConfig.MAX_OUTPUT_TOKENS)
+        (value?.takeIf { it > 0 } ?: SubagentContextWindow.defaultMaxOutput(context))
+            .coerceIn(NativeChatDelegationConfig.MIN_OUTPUT_TOKENS, NativeChatDelegationConfig.MAX_OUTPUT_TOKENS)
             .coerceAtMost((context / 2).coerceAtLeast(NativeChatDelegationConfig.MIN_OUTPUT_TOKENS))
 
     /** True when the stored profile already equals the desired one (skip a needless write). */
@@ -149,7 +150,9 @@ object DelegateHarnessModelBinder {
                 AppDatabase.getDatabase(context.applicationContext).llamaServerDao().getServerById(choice.rowId)
                     ?: throw DelegationHarnessException("SERVER_MISSING", "The configured DeepSeek agent server no longer exists.")
         }
-        val enteredContext = (choice as? DelegationServerChoice.Server)?.contextTokens ?: fallbackContextTokens
+        val choiceContext = (choice as? DelegationServerChoice.Server)?.contextTokens?.takeIf { it > 0 }
+        // The chat's own 0 means "the server's own": it is only a last resort after the probe and name.
+        val enteredContext = choiceContext ?: fallbackContextTokens?.takeIf { it > 0 }
         val enteredOutput = (choice as? DelegationServerChoice.Server)?.maxOutputTokens ?: fallbackMaxOutputTokens
         val plan = DelegateHarnessRouting.plan(server)
         try {
@@ -174,11 +177,15 @@ object DelegateHarnessModelBinder {
                     if (DelegateHarnessRouting.resolveProvider(catalog, requireNotNull(plan.wireId)) != null) {
                         bindFromProviders(catalog, plan, enteredContext, enteredOutput)
                     } else {
-                        bindCustom(runtime, client, plan.copy(kind = HarnessRouteKind.CUSTOM_ROUTE), enteredContext, enteredOutput)
+                        val ctx = SubagentContextWindow.resolve(server, choiceContext, null, fallbackContextTokens ?: 0)
+                        bindCustom(runtime, client, plan.copy(kind = HarnessRouteKind.CUSTOM_ROUTE), ctx, enteredOutput)
                             .copy(routeKind = HarnessRouteKind.LLAMA_SWAP)
                     }
                 }
-                HarnessRouteKind.CUSTOM_ROUTE -> bindCustom(runtime, client, plan, enteredContext, enteredOutput)
+                HarnessRouteKind.CUSTOM_ROUTE -> bindCustom(
+                    runtime, client, plan,
+                    SubagentContextWindow.resolve(server, choiceContext, null, fallbackContextTokens ?: 0), enteredOutput
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

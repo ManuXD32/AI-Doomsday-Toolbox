@@ -193,6 +193,8 @@ class SettingsRepository(
 ) {
     private val prefs: SharedPreferences = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     val walkthrough: WalkthroughPreferences = WalkthroughPreferences(prefs)
+    val llamaMoe: LlamaMoeSettings = LlamaMoeSettings(prefs) // MoE placement, lazy tables, caches (R38b)
+    val llamaExtra: LlamaExtraSettings = LlamaExtraSettings(prefs) // log level, warmup, fit, NPU sessions (R42)
     @Suppress("unused")
     private val llamaManagedSettingsMigration = migrateLegacyLlamaManagedPreferences()
     @Suppress("unused")
@@ -1532,6 +1534,14 @@ class SettingsRepository(
     fun setKeepScreenAwakeDuringGeneration(enabled: Boolean) {
         prefs.edit().putBoolean("keep_screen_awake_during_generation", enabled).apply()
         _keepScreenAwakeDuringGeneration.value = enabled
+    }
+
+    private val _thermalGuardEnabled = MutableStateFlow(prefs.getBoolean("thermal_guard_enabled", false))
+    val thermalGuardEnabled = _thermalGuardEnabled.asStateFlow()
+
+    fun setThermalGuardEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("thermal_guard_enabled", enabled).apply()
+        _thermalGuardEnabled.value = enabled
     }
 
     // Ollama URL (API endpoint)
@@ -2981,8 +2991,9 @@ class SettingsRepository(
     private val _sdVaeTileOverlap = MutableStateFlow(prefs.getFloat("sd_vae_tile_overlap", 0.5f))
     val sdVaeTileOverlap = _sdVaeTileOverlap.asStateFlow()
     fun setSdVaeTileOverlap(overlap: Float) {
-        prefs.edit().putFloat("sd_vae_tile_overlap", overlap).apply()
-        _sdVaeTileOverlap.value = overlap
+        val clamped = overlap.coerceIn(0f, 0.9f)
+        prefs.edit().putFloat("sd_vae_tile_overlap", clamped).apply()
+        _sdVaeTileOverlap.value = clamped
     }
 
     private val _sdVaeTileSize = MutableStateFlow(prefs.getString("sd_vae_tile_size", "32x32") ?: "32x32")
@@ -5275,6 +5286,8 @@ class SettingsRepository(
         const val NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL = "llm_snapdragon_opencl"
         const val NATIVE_BINARY_SD_SNAPDRAGON_VULKAN = "sd_snapdragon_vulkan"
         const val NATIVE_BINARY_SD_SNAPDRAGON_OPENCL = "sd_snapdragon_opencl"
+        const val NATIVE_BINARY_LLM_HEXAGON = "llm_snapdragon_hexagon"
+        const val NATIVE_BINARY_SD_HEXAGON = "sd_snapdragon_hexagon"
         const val LLAMA_KV_OFFLOAD_AUTO = "auto"
         const val LLAMA_KV_OFFLOAD_ACCELERATOR = "accelerator"
         const val LLAMA_KV_OFFLOAD_CPU = "cpu"
@@ -5476,12 +5489,16 @@ class SettingsRepository(
                 "adreno",
                 "libllama_server_snapdragon_opencl",
                 "libllama_server_snapdragon_opencl_so" -> NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL
+                NATIVE_BINARY_LLM_HEXAGON,
+                "snapdragon_hexagon",
+                "libllama_server_snapdragon_hexagon",
+                "libllama_server_snapdragon_hexagon_so" -> NATIVE_BINARY_LLM_HEXAGON
                 "vulkan",
                 "hexagon",
                 "htp",
+                "npu",
                 "dsp",
-                "qnn",
-                "npu" -> NATIVE_BINARY_AUTO
+                "qnn" -> NATIVE_BINARY_AUTO
                 else -> NATIVE_BINARY_AUTO
             }
         }
@@ -5523,11 +5540,15 @@ class SettingsRepository(
                 "adreno",
                 "libsd_snapdragon_opencl",
                 "libsd_snapdragon_opencl_so" -> NATIVE_BINARY_SD_SNAPDRAGON_OPENCL
+                NATIVE_BINARY_SD_HEXAGON,
+                "snapdragon_hexagon",
+                "libsd_snapdragon_hexagon",
+                "libsd_snapdragon_hexagon_so" -> NATIVE_BINARY_SD_HEXAGON
                 "hexagon",
                 "htp",
+                "npu",
                 "dsp",
-                "qnn",
-                "npu" -> NATIVE_BINARY_AUTO
+                "qnn" -> NATIVE_BINARY_AUTO
                 else -> NATIVE_BINARY_AUTO
             }
         }

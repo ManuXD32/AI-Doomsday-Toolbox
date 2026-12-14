@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="video_controls_binary_checking">Comprobando el binario nativo seleccionado; los controles guardados siguen editables hasta conocer el resultado.</string>
-    <string name="video_controls_binary_unavailable">Controles seleccionados no disponibles: %1$d. Se conservan los valores guardados para recuperarlos.</string>
+    <string name="video_controls_binary_unavailable">Ajustes guardados no compatibles con el motor de vídeo seleccionado: %1$d. Se conservan y se volverán a usar si cambias a un motor compatible.</string>
     <string name="video_controls_binary_unavailable_selection">El binario de vídeo de Stable Diffusion seleccionado no está disponible o no se pudo comprobar. Elige un binario multimedia en Ajustes y vuelve a comprobarlo.</string>
     <string name="video_controls_open_binary_settings">Abrir ajustes del binario</string>
     <string name="video_controls_binary_retry">Volver a comprobar</string>

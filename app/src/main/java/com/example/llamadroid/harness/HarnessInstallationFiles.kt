@@ -32,19 +32,34 @@ internal data class HarnessInstallationReceipt(
     val stageId: String,
     val failureCode: String? = null,
     val failurePhase: String? = null,
-)
+    /**
+     * Set on UPDATE receipts written since 1.00029 (their commit journals COMMITTED before deleting).
+     * Receipts from older builds lack it: their previous payload may be half deleted, so they are
+     * only ever committed, never rolled back.
+     */
+    val modernUpdate: Boolean = false,
+) {
+    /** The payload was swapped (or its cleanup is unfinished); Start stays allowed meanwhile. */
+    val awaitsUpdateVerification: Boolean get() = kind == "UPDATE" && phase in setOf("FILES_READY", "COMMITTED")
+}
 
 /** Receipts live outside any installation. Only opaque IDs and phases are durable. */
 internal class HarnessInstallationJournal(context: Context) {
     val directory = File(HarnessRuntimeScope.host(context).filesDir, "agent_harness/installation-operations")
     fun new(runtimeId: String, kind: String): HarnessInstallationReceipt {
         val token = UUID.randomUUID().toString()
-        return HarnessInstallationReceipt(token, runtimeId, kind, "PREPARING", "stage-$token").also(::write)
+        return HarnessInstallationReceipt(token, runtimeId, kind, "PREPARING", "stage-$token",
+            modernUpdate = kind == "UPDATE").also(::write)
     }
     fun pending(): List<HarnessInstallationReceipt> = directory.listFiles().orEmpty()
         .filter { it.name.matches(Regex("[a-f0-9-]{36}\\.json")) }
-        .map { file ->
-            val bytes = AtomicFile(file).openRead().use { input ->
+        .mapNotNull { file ->
+            // A receipt settled (deleted) between listFiles() and the read is simply no longer pending.
+            val bytes = try {
+                AtomicFile(file).openRead()
+            } catch (gone: java.io.FileNotFoundException) {
+                return@mapNotNull null
+            }.use { input ->
                 require(file.length() <= 16_384) { "HARNESS_OPERATION_INVALID" }
                 input.readBytes()
             }
@@ -52,7 +67,8 @@ internal class HarnessInstallationJournal(context: Context) {
             HarnessInstallationReceipt(row.getString("id"), row.getString("runtimeId"),
                 row.getString("kind"), row.getString("phase"), row.getString("stageId"),
                 row.optString("failureCode").takeIf { it.isNotEmpty() },
-                row.optString("failurePhase").takeIf { it.isNotEmpty() }).also(::validate)
+                row.optString("failurePhase").takeIf { it.isNotEmpty() },
+                row.optBoolean("modernUpdate", false)).also(::validate)
         }
     fun write(receipt: HarnessInstallationReceipt) {
         validate(receipt)
@@ -63,7 +79,8 @@ internal class HarnessInstallationJournal(context: Context) {
             stream.write(JSONObject().put("version", 1).put("id", receipt.id)
                 .put("runtimeId", receipt.runtimeId).put("kind", receipt.kind)
                 .put("phase", receipt.phase).put("stageId", receipt.stageId)
-                .put("failureCode", receipt.failureCode).put("failurePhase", receipt.failurePhase).toString().toByteArray())
+                .put("failureCode", receipt.failureCode).put("failurePhase", receipt.failurePhase)
+                .put("modernUpdate", receipt.modernUpdate).toString().toByteArray())
             file.finishWrite(stream)
         } catch (error: Throwable) { file.failWrite(stream); throw error }
     }
@@ -78,7 +95,7 @@ internal class HarnessInstallationJournal(context: Context) {
     private fun validate(row: HarnessInstallationReceipt) {
         require(row.id.matches(Regex("[a-f0-9-]{36}"))) { "HARNESS_OPERATION_INVALID" }
         AgentProotEnvironmentPaths.requireSafeEnvironmentId(row.runtimeId)
-        require(row.stageId == "stage-${row.id}" && row.kind in setOf("CREATE", "RECREATE", "DELETE", "IMPORT")) { "HARNESS_OPERATION_INVALID" }
+        require(row.stageId == "stage-${row.id}" && row.kind in setOf("CREATE", "RECREATE", "DELETE", "IMPORT", "UPDATE")) { "HARNESS_OPERATION_INVALID" }
         require(row.phase in setOf("PREPARING", "PREPARED", "ACTIVATING", "FILES_READY", "COMMITTED")) { "HARNESS_OPERATION_INVALID" }
         require(row.failureCode == null || harnessDiagnosticErrorClass(row.failureCode) != "RemoteError") { "HARNESS_OPERATION_INVALID" }
         require(row.failurePhase == null || row.failurePhase in FAILURE_PHASES) { "HARNESS_OPERATION_INVALID" }
@@ -88,7 +105,8 @@ internal class HarnessInstallationJournal(context: Context) {
         val FAILURE_PHASES = setOf("STOPPING", "PREPARING", "PREPARED", "ACTIVATING", "FILES_READY", "COMMITTED",
             "ROOTFS_COPY", "ROOTFS_CHECKSUM", "ROOTFS_EXTRACT", "ROOTFS_ACTIVATE",
             "PAYLOAD_COPY", "PAYLOAD_CHECKSUM", "PAYLOAD_EXTRACT", "PAYLOAD_ACTIVATE",
-            "SCAN", "READ", "STAGE", "VALIDATE", "DELETING", "WRITE")
+            "SCAN", "READ", "STAGE", "VALIDATE", "DELETING", "WRITE",
+            "UPDATE_BACKUP", "UPDATE_INSTALL", "UPDATE_START", "UPDATE_CLEANUP")
     }
 }
 
@@ -96,6 +114,7 @@ internal class HarnessInstallationJournal(context: Context) {
 internal class HarnessInstallationFiles(
     private val context: Context,
     private val prepareStage: suspend (Context, String, (String) -> Unit) -> HarnessEnvironmentPaths = ::prepareInstallationStage,
+    private val updaterFactory: (Context, String) -> HarnessPayloadUpdater = ::assetPayloadUpdater,
 ) {
     val journal = HarnessInstallationJournal(context)
     private val environments = AgentProotEnvironmentManager(HarnessRuntimeScope.host(context))
@@ -159,6 +178,8 @@ internal class HarnessInstallationFiles(
         return row.copy(phase = "FILES_READY").also(journal::write)
     }
 
+    fun updater(runtimeId: String): HarnessPayloadUpdater = updaterFactory(context, runtimeId)
+
     private fun quarantine(row: HarnessInstallationReceipt) = File(journal.directory, "quarantine-${row.id}")
 
     companion object {
@@ -196,6 +217,17 @@ internal class HarnessInstallationFiles(
             })
         }
     }
+}
+
+private fun assetPayloadUpdater(context: Context, runtimeId: String): HarnessPayloadUpdater {
+    val provider = AssetHarnessPayloadProvider(context)
+    val payload = provider.bundledPayload()
+    return HarnessPayloadUpdater(
+        rootfs = AgentProotEnvironmentPaths.rootfs(context, runtimeId),
+        dshHome = HarnessRuntimePaths.harnessHome(HarnessRuntimeScope.context(context, runtimeId)),
+        payload = payload,
+        archiveSource = { provider.openArchive(payload) },
+    )
 }
 
 private suspend fun prepareInstallationStage(

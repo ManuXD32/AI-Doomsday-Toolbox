@@ -178,8 +178,10 @@ fun UnifiedServerRow(
                     text = listOf(
                         serverStatusLabel(server, action),
                         server.endpointLabel(),
-                        stringResource(serverKindLabelRes(server.kind))
-                    ).joinToString(" · "),
+                        stringResource(serverKindLabelRes(server.kind)),
+                        if (server.lanVisible) stringResource(R.string.srv_badge_lan) else null,
+                        serverEngineBadgeLabelRes(server.engineSelection)?.let { stringResource(it) }
+                    ).filterNotNull().joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pantalla de inicio de Harness (se muestra mientras el entorno no está en marcha) -->
+    <string name="harness_start_title">Harness en este teléfono</string>
+    <string name="harness_start_subtitle">Se ejecuta dentro de la app. No necesitas ordenador.</string>
+    <string name="harness_start_environment_default">Harness integrado</string>
+    <string name="harness_start_version_unknown">Versión aún sin registrar</string>
+    <string name="harness_start_button">Iniciar Harness</string>
+    <string name="harness_start_button_starting">Iniciando…</string>
+    <string name="harness_start_button_stopping">Deteniendo…</string>
+    <string name="harness_start_button_updating">Actualizando…</string>
+    <string name="harness_start_booting">Iniciando el harness. El primer arranque puede tardar un minuto.</string>
+    <string name="harness_start_stopping">Deteniendo el harness…</string>
+    <string name="harness_start_error_title">El harness no se inició</string>
+    <string name="harness_start_error_interrupted_title">El harness se detuvo inesperadamente</string>
+    <string name="harness_start_error_code">Código de error: %1$s</string>
+    <string name="harness_start_retry">Reintentar</string>
+    <string name="harness_start_view_log">Ver registro</string>
+    <string name="harness_environment_more_actions">Más acciones del entorno</string>
+    <string name="harness_environment_create_empty">Crear entorno</string>
+    <string name="harness_environment_switch">Cambiar de entorno</string>
+    <string name="harness_environment_picker_title">Elegir entorno</string>
+    <string name="harness_start_manage_environments">Gestionar entornos</string>
+    <string name="harness_start_update_required_title">Actualización necesaria para iniciar</string>
+    <string name="harness_start_update_failed">La actualización no se completó. Se conservó la versión anterior.</string>
+    <string name="harness_installations_update">Actualizar Harness</string>
+    <string name="harness_installations_version">Versión %1$s</string>
+    <string name="harness_installations_update_available">Actualización disponible</string>
+
+    <!-- Panel de sesiones v2 -->
+    <string name="harness_drawer_group_by_project">Agrupar por proyecto</string>
+    <string name="harness_drawer_all_projects">Todos los proyectos</string>
+    <string name="harness_drawer_start_task_choose_project">Elegir proyecto</string>
+    <string name="harness_drawer_no_project">Sin proyecto</string>
+    <string name="harness_drawer_stop_harness">Detener Harness</string>
+    <string name="harness_drawer_environment_details">Detalles del entorno</string>
+    <string name="harness_drawer_row_menu">Acciones del chat</string>
+    <string name="harness_drawer_rename_title">Renombrar chat</string>
+</resources>

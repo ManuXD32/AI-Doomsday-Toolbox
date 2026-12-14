@@ -5,6 +5,7 @@ import com.example.llamadroid.data.db.SdDistributedWorkerEntity
 import com.example.llamadroid.sd.SdComponentRole
 import com.example.llamadroid.sd.SdImg2ImgBlock
 import com.example.llamadroid.sd.SdLoraApplyMode
+import com.example.llamadroid.sd.SdVideoFamily
 import com.example.llamadroid.sd.SdVideoWorkflow
 import com.example.llamadroid.service.SDConfig
 import com.example.llamadroid.service.SDMode
@@ -393,7 +394,8 @@ internal fun buildSdVideoConfig(
         circularX = effective.circularX,
         circularY = effective.circularY,
         temporalTiling = effective.temporalTiling,
-        promptFormat = effective.promptFormat,
-        lingBotPromptJson = effective.lingBotPromptJson
+        // The LingBot caption format/JSON belongs to the LingBot family only.
+        promptFormat = effective.promptFormat.takeIf { effective.videoFamily == SdVideoFamily.LINGBOT_VIDEO },
+        lingBotPromptJson = effective.lingBotPromptJson.takeIf { effective.videoFamily == SdVideoFamily.LINGBOT_VIDEO }
     )
 }

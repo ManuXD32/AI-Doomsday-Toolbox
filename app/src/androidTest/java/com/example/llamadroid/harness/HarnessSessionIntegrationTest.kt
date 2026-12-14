@@ -90,8 +90,17 @@ class HarnessSessionIntegrationTest {
             val events = database.agentChatDao().getRecentProjectEventsSync()
             assertTrue(events.isNotEmpty())
             assertTrue(events.all { !it.toString().contains("chunk-marker") })
-            // Re-indexing updates presentation, but cannot redirect an existing session to another root.
-            workspaces.importSession("test-a", "Renamed in original interface", second.guestPath)
+            // Re-importing an existing session with another root is rejected and cannot redirect it.
+            val redirectMessage = try {
+                workspaces.importSession("test-a", "Renamed in original interface", second.guestPath)
+                null
+            } catch (error: IllegalArgumentException) {
+                error.message
+            }
+            assertEquals("WORKSPACE_IDENTITY_MISMATCH", redirectMessage)
+            assertEquals(first.id, workspaces.scope("test-a").workspace.id)
+            // Re-indexing with the original root still updates presentation.
+            workspaces.importSession("test-a", "Renamed in original interface", first.guestPath)
             assertEquals(first.id, workspaces.scope("test-a").workspace.id)
             assertEquals("Renamed in original interface", workspaces.scope("test-a").conversation.title)
         } finally {

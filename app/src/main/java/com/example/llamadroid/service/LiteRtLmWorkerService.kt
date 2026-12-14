@@ -62,7 +62,7 @@ internal object LiteRtLmWorkerProtocol {
     const val KEY_STATS_JSON = "stats_json"
 }
 
-class LiteRtLmWorkerService : Service() {
+class LiteRtLmWorkerService : com.example.llamadroid.util.LocalizedService() {
     private val gson = Gson()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeRequests = java.util.concurrent.ConcurrentHashMap<String, Job>()

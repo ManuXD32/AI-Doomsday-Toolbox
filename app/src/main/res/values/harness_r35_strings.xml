@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_background_warning">A background task failed; the Harness can still start. Details in View log.</string>
+    <string name="harness_background_warning_code">Code: %1$s</string>
+    <string name="harness_background_warning_dismiss">Dismiss</string>
+</resources>

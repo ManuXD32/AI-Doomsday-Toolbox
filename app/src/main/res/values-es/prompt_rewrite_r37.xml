@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prompt_rewrite_button_positive">Reescribir el prompt</string>
+    <string name="prompt_rewrite_button_negative">Reescribir el prompt negativo</string>
+    <string name="prompt_rewrite_negative_ignored">Este modelo ignora los prompts negativos</string>
+    <string name="prompt_rewrite_picker_title">Elige un servidor para reescribir el prompt</string>
+    <string name="prompt_rewrite_dialog_title">Reescribir el prompt</string>
+    <string name="prompt_rewrite_dialog_title_negative">Reescribir el prompt negativo</string>
+    <string name="prompt_rewrite_guide_label">Guía de estilo: %1$s</string>
+    <string name="prompt_rewrite_starting_server">Iniciando %1$s…</string>
+    <string name="prompt_rewrite_generating">Reescribiendo…</string>
+    <string name="prompt_rewrite_original">Original</string>
+    <string name="prompt_rewrite_rewritten">Reescrito (inglés)</string>
+    <string name="prompt_rewrite_original_show">Ver original</string>
+    <string name="prompt_rewrite_original_hide">Ocultar original</string>
+    <string name="prompt_rewrite_replace">Reemplazar</string>
+    <string name="prompt_rewrite_try_again">Reintentar</string>
+    <string name="prompt_rewrite_cancel">Cancelar</string>
+    <string name="prompt_rewrite_failed">Error al reescribir: %1$s</string>
+    <string name="prompt_rewrite_undo_hint">Prompt reemplazado.</string>
+    <string name="prompt_rewrite_undo">Deshacer</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Scripts DGL (Diffusion Graph Language) de Stable Diffusion: IP-Adapter, PhotoMaker, ADetailer, SLG, AnimateDiff, Wan -->
+    <string name="sd_dgl_error_check_failed">El script de generación fue rechazado antes de cargar ningún modelo:\n%1$s</string>
+    <string name="sd_dgl_error_photomaker_v1">PhotoMaker v1 no es compatible con esta versión de stable-diffusion.cpp. Usa PhotoMaker v2 con una incrustación de identidad (.npy).</string>
+    <string name="sd_dgl_error_photomaker_embedding">PhotoMaker v2 necesita un archivo de incrustación de identidad (.npy). Créalo en un ordenador con InsightFace y selecciónalo en la sección de PhotoMaker.</string>
+    <string name="sd_dgl_error_photomaker_images">PhotoMaker necesita una carpeta con las fotos de identidad.</string>
+    <string name="sd_dgl_error_adetailer_advanced">Estos argumentos avanzados de ADetailer no son compatibles con el motor actual: %1$s</string>
+    <string name="sd_dgl_error_family_feature">Esta función no está disponible para esta familia de modelos: %1$s</string>
+    <string name="sd_dgl_error_video_workflow">Este flujo de vídeo no se puede combinar con la función seleccionada: %1$s</string>
+    <string name="sd_dgl_error_ref_image_options">Las opciones de índice de imagen de referencia, paso de tiempo forzado y redimensionado solo están disponibles para modelos Qwen-Image-Edit.</string>
+    <string name="sd_dgl_error_missing_input">Falta una entrada: %1$s</string>
+    <string name="sd_dgl_error_combination">Esta combinación de opciones no es compatible (%1$s). Desactiva una de ellas.</string>
+    <string name="sd_photomaker_section_title">Identidad de PhotoMaker v2</string>
+    <string name="sd_photomaker_embedding_help">PhotoMaker v2 necesita una incrustación de identidad facial precalculada (.npy). Se crea en un ordenador con InsightFace; crearla en el teléfono está previsto.</string>
+    <string name="sd_photomaker_embedding_label">Incrustación de ID (.npy)</string>
+    <string name="sd_photomaker_images_label">Carpeta de fotos de ID</string>
+    <string name="sd_slg_title">Guía por salto de capas (SLG)</string>
+    <string name="sd_slg_scale">Escala SLG</string>
+    <string name="sd_slg_layers">Capas omitidas (por ejemplo 7,8,9)</string>
+    <string name="sd_slg_start">Inicio (fracción de pasos)</string>
+    <string name="sd_slg_end">Fin (fracción de pasos)</string>
+    <string name="sd_ref_options_title">Opciones de imagen de referencia</string>
+    <string name="sd_ref_index_default">Predeterminado del modelo</string>
+    <string name="sd_ref_index_fixed">Índice fijo</string>
+    <string name="sd_ref_index_increase">Índice creciente</string>
+    <string name="sd_ref_index_decrease">Índice decreciente</string>
+    <string name="sd_ref_force_timestep_zero">Forzar paso de tiempo cero en la referencia</string>
+    <string name="sd_ref_resize_before_vae">Redimensionar referencias antes del VAE</string>
+    <string name="video_controls_ref_options_unavailable">Las opciones de índice de referencia, argumentos de referencia y redimensionado antes del VAE no están disponibles para vídeo con este motor (solo existen para modelos de edición de imagen). Usa el editor de imágenes para ellas.</string>
+</resources>

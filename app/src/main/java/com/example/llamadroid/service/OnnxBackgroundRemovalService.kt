@@ -76,12 +76,15 @@ object OnnxBackgroundRemovalStateStore {
     }
 }
 
-class OnnxBackgroundRemovalService : Service() {
+class OnnxBackgroundRemovalService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var activeJob: Job? = null
     private var heartbeatJob: Job? = null
     private var notificationTaskId: Int? = null
     private var currentRuntimeState: OnnxBackgroundRemovalRuntimeState? = null
+    private var statusItemNumber = 0
+    private var statusSourceName: String? = null
+    private var statusStage: String? = null
     private var runStartedAt: Long = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -176,6 +179,7 @@ class OnnxBackgroundRemovalService : Service() {
                     val sourceName = config.inputNames.getOrNull(index).orEmpty().ifBlank { File(path).name }
                     val label = getString(R.string.bgr_status_processing_item, index + 1, total, sourceName)
                     val progressBase = index.toFloat() / total.toFloat()
+                    statusItemNumber = index + 1; statusSourceName = sourceName; statusStage = null
                     updateProgress(progressBase, label, index, total)
                     DebugLog.log("[ONNX-BGR] Item ${index + 1}/$total started source=$sourceName model=${config.modelName}")
                     runCatching {
@@ -190,6 +194,7 @@ class OnnxBackgroundRemovalService : Service() {
                             onProgress = { stage, itemProgress ->
                                 val stageText = localizeStage(stage)
                                 val status = "$label - $stageText"
+                                statusStage = stage.name
                                 updateProgress(
                                     progress = progressBase + (itemProgress.coerceIn(0f, 1f) / total.toFloat()),
                                     status = status,
@@ -218,6 +223,7 @@ class OnnxBackgroundRemovalService : Service() {
                         failed++
                         DebugLog.log("[ONNX-BGR] Failed ${File(path).name}: ${error.message}\n${error.stackTraceToString()}")
                     }
+                    statusStage = null
                     updateProgress((index + 1).toFloat() / total.toFloat(), label, index + 1, total)
                 }
                 val durationMs = System.currentTimeMillis() - startedAt
@@ -288,7 +294,10 @@ class OnnxBackgroundRemovalService : Service() {
                 status = state.status,
                 completed = state.completed,
                 total = state.total,
-                startedAtEpochMs = runStartedAt
+                startedAtEpochMs = runStartedAt,
+                itemNumber = statusItemNumber,
+                sourceName = statusSourceName,
+                stage = statusStage
             )
             is OnnxBackgroundRemovalState.Complete -> OnnxBackgroundRemovalRuntimeState(
                 state = runtimeState,

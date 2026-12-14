@@ -31,4 +31,13 @@ class HarnessCompletionAccumulatorTest {
         assertTrue(failure is IllegalArgumentException)
         assertEquals("PROVIDER_OUTPUT_LIMIT", failure?.message)
     }
+
+    @Test fun nonStreamingUsageKeepsCachedTokenDetails() {
+        val result = HarnessCompletionAccumulator()
+        result.add(JSONObject("""{"id":"c1","model":"m","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}]}"""))
+        result.add(JSONObject("""{"choices":[],"usage":{"prompt_tokens":900,"completion_tokens":3,"total_tokens":903,"prompt_tokens_details":{"cached_tokens":800}}}"""))
+        val usage = result.finish().getJSONObject("usage")
+        assertEquals(900, usage.getInt("prompt_tokens"))
+        assertEquals(800, usage.getJSONObject("prompt_tokens_details").getInt("cached_tokens"))
+    }
 }

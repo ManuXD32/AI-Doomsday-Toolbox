@@ -17,7 +17,7 @@ import kotlinx.coroutines.*
 /**
  * Background service for installing and managing the A1111 Stable Diffusion environment.
  */
-class SDEnvironmentService : Service() {
+class SDEnvironmentService : com.example.llamadroid.util.LocalizedService() {
     
     companion object {
         private const val NOTIFICATION_ID = 2001

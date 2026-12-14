@@ -86,7 +86,7 @@ private data class LlamaCallTimingConfig(
     }
 }
 
-class LlamaCallService : Service() {
+class LlamaCallService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private lateinit var database: AppDatabase
     private lateinit var repository: LlamaRepository

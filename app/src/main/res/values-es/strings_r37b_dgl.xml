@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_dgl_gate_combination">No disponible a la vez: IP-Adapter, PhotoMaker, ADetailer, la guía por salto de capas y las opciones de imagen de referencia no se pueden combinar. Desactiva una.</string>
+    <string name="sd_dgl_gate_photomaker_inputs">PhotoMaker necesita un modelo v2, un embedding de ID y una carpeta de imágenes de ID (v1 no es compatible).</string>
+    <string name="sd_dgl_gate_ref_layout">Las opciones de imagen de referencia necesitan un modelo de difusión independiente y como máximo 10 imágenes de referencia.</string>
+    <string name="sd_dgl_gate_video_blockers">Hires, ControlNet, entradas de referencia, VACE y el modelo incondicional se desactivan mientras se usen salto de capas, guía de alto ruido, un módulo de movimiento, IP-Adapter o AnimateDiff.</string>
+    <string name="sd_dgl_gate_video_triggers">Las opciones de salto de capas, guía de alto ruido, módulo de movimiento e IP-Adapter se desactivan mientras se usen hires, ControlNet, entradas de referencia, VACE o el modelo incondicional.</string>
+    <string name="sd_dgl_gate_video_conflict">Estas opciones no pueden ejecutarse juntas: desactiva hires, ControlNet, entradas de referencia, VACE o el modelo incondicional, o bien las opciones de salto de capas, alto ruido, módulo de movimiento e IP-Adapter.</string>
+    <string name="sd_dgl_gate_video_high_noise_img_cfg">No disponible: el cfg de imagen de alto ruido no se puede ejecutar con este motor.</string>
+    <string name="sd_dgl_gate_video_named_sigmas">Los ajustes de sigmas con nombre no se pueden usar con estas opciones. Introduce una lista numérica.</string>
+</resources>

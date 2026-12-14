@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_gate_npu_kv_q4">La NPU solo puede guardar la caché KV como f16 o q8_0. Elige f16 o q8_0 para los tipos de caché K y V, o desactiva la descarga de KV.</string>
+    <string name="llm_gate_moe_cache_floor">La caché de expertos es demasiado pequeña para este modelo. Necesita al menos %1$s; prueba con %2$s o más, o ponla en 0 para desactivarla.</string>
+</resources>

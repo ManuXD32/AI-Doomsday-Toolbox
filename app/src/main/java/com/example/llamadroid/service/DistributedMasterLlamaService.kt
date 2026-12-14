@@ -198,7 +198,7 @@ object DistributedMasterRuntimeState {
     }
 }
 
-class DistributedMasterLlamaService : Service() {
+class DistributedMasterLlamaService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val controller = ProcessController()
     private var taskId: Int? = null

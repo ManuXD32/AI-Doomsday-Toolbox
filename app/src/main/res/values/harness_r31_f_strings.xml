@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_jobs_tab_empty_title">No background jobs</string>
+    <string name="harness_jobs_tab_empty">No background jobs. Servers and long commands the agent starts in the background appear here. They stop when the Harness restarts or the chat is archived.</string>
+    <string name="harness_jobs_stop">Stop</string>
+    <string name="harness_jobs_stop_confirm">Confirm stop</string>
+    <string name="harness_jobs_output_waiting">Waiting for output…</string>
+    <string name="harness_jobs_output_failed">Could not read this job\'s output. Collapse and expand the row to retry.</string>
+    <string name="harness_jobs_output_finished">Finished: %1$s</string>
+    <string name="harness_jobs_open_tab">Open the Jobs tab</string>
+</resources>

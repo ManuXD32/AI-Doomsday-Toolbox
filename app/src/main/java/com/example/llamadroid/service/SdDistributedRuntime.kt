@@ -66,9 +66,9 @@ data class SdDistributedRuntimeConfig(
     val hasRpcServers: Boolean
         get() = rpcServers.trim().isNotEmpty()
 
-    fun normalizedBackendSpec(): String = backendSpec.trim()
+    fun normalizedBackendSpec(): String = SdPlacementPolicy.normalizeLegacyDevices(backendSpec.trim())
 
-    fun normalizedParamsBackendSpec(): String = paramsBackendSpec.trim()
+    fun normalizedParamsBackendSpec(): String = SdPlacementPolicy.normalizeLegacyDevices(paramsBackendSpec.trim())
 
     fun normalizedMaxVramSpec(): String = maxVramSpec.trim()
 }
@@ -106,7 +106,7 @@ fun appendSdDistributedArgs(
 
     val maxVramSpec = config.normalizedMaxVramSpec()
     if (maxVramSpec.isNotEmpty()) {
-        args.addAll(listOf("--max-vram", maxVramSpec))
+        args.addAll(listOf("--max-vram", sdRpcSafeMaxVramSpecLogged(maxVramSpec)))
     }
 
     args.addAll(listOf("--split-mode", SdDistributedSplitMode.LAYER.cliName))
@@ -125,6 +125,49 @@ fun appendSdDistributedArgs(
 
 fun buildSdDistributedPreviewArgs(config: SdDistributedRuntimeConfig): List<String> =
     mutableListOf<String>().also { appendSdDistributedArgs(it, config, SdBinaryCapabilities.ALLOW_ALL) }
+
+/** Loader-level placement strings for a DGL script; blank values are omitted from the loaders. */
+data class SdDistributedDglSpecs(val backend: String, val paramsBackend: String, val splitMode: String)
+
+/**
+ * DGL loaders take `backend`/`params_backend`/`split_mode` instead of the former global flags. Mirrors
+ * [appendSdDistributedArgs]: auto-fit leaves placement to the runtime, and layer split is requested only
+ * when a module spans several devices (`cuda0&cuda1`, `rpc0&cpu`).
+ */
+fun sdDistributedDglSpecs(
+    config: SdDistributedRuntimeConfig,
+    binaryCapabilities: SdBinaryCapabilities? = null
+): SdDistributedDglSpecs {
+    if (!config.enabled) return SdDistributedDglSpecs("", "", "")
+    val autoFit = config.autoFit || config.placementMode == SdDistributedPlacementMode.AUTO_FIT
+    val backend = if (autoFit) "" else config.normalizedBackendSpec()
+    val params = config.normalizedParamsBackendSpec()
+        .takeUnless { autoFit && sdAutoFitUsesValueSyntax(binaryCapabilities) }
+        .orEmpty()
+    val split = if (backend.contains('&')) SdDistributedSplitMode.LAYER.cliName else ""
+    return SdDistributedDglSpecs(backend, params, split)
+}
+
+/**
+ * Process-level flags of a distributed DGL run: RPC helpers, auto-fit, VRAM budget and validated custom flags.
+ * Backend and split placement are loader options in the script ([sdDistributedDglSpecs]).
+ */
+fun appendSdDistributedContextArgs(
+    args: MutableList<String>,
+    config: SdDistributedRuntimeConfig,
+    binaryCapabilities: SdBinaryCapabilities? = null
+) {
+    if (!config.enabled) return
+    if (config.hasRpcServers) args.addAll(listOf("--rpc-servers", config.rpcServers.trim()))
+    val autoFit = config.autoFit || config.placementMode == SdDistributedPlacementMode.AUTO_FIT
+    appendSdAutoFitArg(args = args, enabled = autoFit, binaryCapabilities = binaryCapabilities)
+    config.normalizedMaxVramSpec().takeIf { it.isNotEmpty() }?.let { args.addAll(listOf("--max-vram", sdRpcSafeMaxVramSpecLogged(it))) }
+    if (config.customFlags.isNotBlank()) {
+        val customArgs = splitShellLikeArgs(config.customFlags)
+        validateSdDistributedCustomFlags(customArgs)
+        args.addAll(customArgs)
+    }
+}
 
 fun missingSdDistributedFlags(
     config: SdDistributedRuntimeConfig,

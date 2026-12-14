@@ -32,8 +32,17 @@ internal data class VideoScalarDefaults(
     val scheduler: SdScheduler?
 )
 
-/** Scalar defaults for [card], or null when the card carries none (every card but LingBot phone). */
+/** Scalar defaults for [card], or null when the card carries none (every card but the phone presets). */
 internal fun videoScalarDefaultsFor(card: VideoPresetCard): VideoScalarDefaults? {
+    if (card.bundleId == SdCuratedPresets.Wan22Ti2vPhone.BUNDLE_ID) {
+        val preset = SdCuratedPresets.Wan22Ti2vPhone
+        return VideoScalarDefaults(
+            frames = preset.FRAMES, fps = preset.FPS, width = preset.WIDTH, height = preset.HEIGHT,
+            steps = preset.STEPS, cfgScaleText = preset.CFG_SCALE_TEXT, flowShiftText = preset.FLOW_SHIFT_TEXT,
+            threads = preset.THREADS, mmap = preset.MMAP, diffusionFa = preset.DIFFUSION_FA,
+            useVae = preset.USE_VAE, sampler = preset.SAMPLER, scheduler = preset.SCHEDULER
+        )
+    }
     if (card.bundleId != SdCuratedPresets.LingBotPhone.BUNDLE_ID) return null
     val preset = SdCuratedPresets.LingBotPhone
     return VideoScalarDefaults(
@@ -63,7 +72,8 @@ internal fun VideoGenModelSection(
     installedModels: List<ModelEntity>,
     onOptionsChange: (VideoRuntimeOptions) -> Unit,
     onOpenModelManager: (bundleId: String?) -> Unit,
-    onScalarDefaults: (VideoScalarDefaults) -> Unit,
+    /** Null when the picked card has no defaults: the form restores the user's own values. */
+    onScalarDefaults: (VideoScalarDefaults?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     VideoModelPicker(
@@ -72,7 +82,7 @@ internal fun VideoGenModelSection(
         onOptionsChange = onOptionsChange,
         onOpenModelManager = onOpenModelManager,
         modifier = modifier,
-        onPresetApplied = { card -> videoScalarDefaultsFor(card)?.let(onScalarDefaults) }
+        onPresetApplied = { card -> onScalarDefaults(videoScalarDefaultsFor(card)) }
     )
 }
 
@@ -84,7 +94,8 @@ internal fun VideoGenModelSectionContent(
     resolve: (String) -> VideoModelSelection?,
     onOptionsChange: (VideoRuntimeOptions) -> Unit,
     onOpenModelManager: (bundleId: String?) -> Unit,
-    onScalarDefaults: (VideoScalarDefaults) -> Unit,
+    /** Null when the picked card has no defaults: the form restores the user's own values. */
+    onScalarDefaults: (VideoScalarDefaults?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     VideoModelPickerContent(
@@ -94,6 +105,6 @@ internal fun VideoGenModelSectionContent(
         onOptionsChange = onOptionsChange,
         onOpenModelManager = onOpenModelManager,
         modifier = modifier,
-        onPresetApplied = { card -> videoScalarDefaultsFor(card)?.let(onScalarDefaults) }
+        onPresetApplied = { card -> onScalarDefaults(videoScalarDefaultsFor(card)) }
     )
 }

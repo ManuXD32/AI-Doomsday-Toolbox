@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_gate_npu_kv_q4">The NPU can store the KV cache only as f16 or q8_0. Choose f16 or q8_0 for the K and V cache types, or turn KV offload off.</string>
+    <string name="llm_gate_moe_cache_floor">The expert cache is too small for this model. It needs at least %1$s; try %2$s or more, or set it to 0 to turn the cache off.</string>
+</resources>

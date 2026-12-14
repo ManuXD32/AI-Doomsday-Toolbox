@@ -204,5 +204,9 @@ fun sdADetailerErrorMessage(
     else -> context.getString(R.string.imagegen_adetailer_error_invalid_settings, error.message.orEmpty())
 }
 
+/** Status line shown when the detector found nothing, so the user knows the output equals the input. */
+fun sdADetailerNoDetectionStatus(context: Context, snapshot: SdProgressSnapshot): String? =
+    if (snapshot.noDetections) context.getString(R.string.imagegen_adetailer_no_detections) else null
+
 private fun formatSdAdFloat(value: Float): String =
     String.format(Locale.US, "%.6f", value).trimEnd('0').trimEnd('.')

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r44_ram_stop_line">Detenido para liberar memoria para %1$s: necesita %2$s GB, %3$s GB libres</string>
+</resources>

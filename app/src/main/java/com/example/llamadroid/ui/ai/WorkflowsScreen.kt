@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
 import com.example.llamadroid.R
+import com.example.llamadroid.prompt.rewrite.PromptRewriteTarget
+import com.example.llamadroid.ui.ai.promptrewrite.ModelPromptRewriteRow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -84,7 +86,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
-import com.example.llamadroid.util.UpscalerAssetPackSupport
 import java.util.*
 import kotlin.math.pow
 import org.json.JSONObject
@@ -214,19 +215,6 @@ fun WorkflowsScreen(navController: NavController) {
         }
     }
     
-    // Asset pack check state
-    var showDownloadDialog by remember { mutableStateOf(false) }
-    
-    if (showDownloadDialog) {
-        com.example.llamadroid.ui.components.AssetDownloadDialog(
-            onDismiss = { showDownloadDialog = false },
-            onDownloadAll = {
-                showDownloadDialog = false
-                selectedWorkflow = 2
-            },
-            onSkip = { showDownloadDialog = false }
-        )
-    }
     
     // Workflow output directory
     val workflowOutputDir = remember { 
@@ -756,11 +744,7 @@ fun WorkflowsScreen(navController: NavController) {
                         title = stringResource(R.string.soft_studio_workflow_txt2img_upscale_title),
                         description = stringResource(R.string.soft_studio_workflow_txt2img_upscale_description),
                         onClick = { 
-                            if (UpscalerAssetPackSupport.areModelsReady(context)) {
-                                selectedWorkflow = 2 
-                            } else {
-                                showDownloadDialog = true
-                            }
+                            selectedWorkflow = 2
                         }
                     )
 
@@ -6386,7 +6370,6 @@ private fun Txt2ImgUpscaleWorkflowContent(
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.workflow_step_gen_img), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(12.dp))
-                
                 // Prompt
                 OutlinedTextField(
                     value = prompt,
@@ -6395,7 +6378,7 @@ private fun Txt2ImgUpscaleWorkflowContent(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2
                 )
-
+                ModelPromptRewriteRow(PromptRewriteTarget.POSITIVE, prompt, allGenerationModels, modelPath, cfgScale, onPromptChange, enabled = !isRunning)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Model selector
@@ -6523,9 +6506,8 @@ private fun Txt2ImgUpscaleWorkflowContent(
                     label = { Text(stringResource(R.string.workflow_negative_prompt_label)) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                
+                ModelPromptRewriteRow(PromptRewriteTarget.NEGATIVE, negativePrompt, allGenerationModels, modelPath, cfgScale, onNegativePromptChange, positiveForReference = prompt, enabled = !isRunning)
                 Spacer(modifier = Modifier.height(8.dp))
-                
                 // Dimensions
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DraftIntTextField(
@@ -6672,6 +6654,11 @@ private fun Txt2ImgUpscaleWorkflowContent(
                     }
                 }
                 
+                if (upscalerModels.isEmpty()) {
+                    Text(stringResource(R.string.workflow_upscaler_none_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onOpenSdModels) { Text(stringResource(R.string.workflow_upscaler_open_sd_models), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
                 
                 AppAdvancedSection(title = stringResource(R.string.soft_studio_advanced)) {

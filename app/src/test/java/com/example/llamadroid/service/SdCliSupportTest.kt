@@ -6,9 +6,15 @@ import com.example.llamadroid.sd.SdComponentRole
 import com.example.llamadroid.sd.SdLoraApplyMode
 import com.example.llamadroid.sd.SdMainLayout
 import com.example.llamadroid.sd.SdPipelineIssueCode
+import com.example.llamadroid.sd.dgl.SdDglFeature
+import com.example.llamadroid.sd.dgl.SdDglRequiredException
+import com.example.llamadroid.sd.dgl.SdDglUnsupportedException
+import com.example.llamadroid.sd.dgl.SdDglUnsupportedReason
+import com.example.llamadroid.sd.dgl.planSdLaunch
 import com.example.llamadroid.sd.resolveSdPipeline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -359,22 +365,47 @@ class SdCliSupportTest {
     }
 
     @Test
-    fun `sdxl photomaker uses checkpoint flag and adapter`() {
-        val args = buildSdCommandArgs(
-            SDConfig(
-                mode = SDMode.TXT2IMG,
-                modelPath = "/models/sdxl.safetensors",
-                modelFamily = "checkpoint",
-                modelVariant = "sdxl",
-                prompt = "portrait photo",
-                outputPath = "/tmp/out.png",
-                photoMakerPath = "/models/photomaker.bin"
-            )
+    fun `sdxl photomaker v2 runs as a DGL script with the user embedding`() {
+        val config = SDConfig(
+            mode = SDMode.TXT2IMG,
+            modelPath = "/models/sdxl.safetensors",
+            modelFamily = "checkpoint",
+            modelVariant = "sdxl",
+            prompt = "portrait photo",
+            outputPath = "/tmp/out.png",
+            seed = 3,
+            photoMakerPath = "/models/photomaker-v2.safetensors",
+            photoMakerIdImagesDir = "/ids",
+            photoMakerIdEmbeddingPath = "/ids/id_embeds.npy"
         )
+        assertThrows(SdDglRequiredException::class.java) { buildSdCommandArgs(config) }
+        val job = requireNotNull(planSdLaunch(config, null, SdBinaryCapabilities.ALLOW_ALL).dglJob)
+        assertEquals(SdDglFeature.PHOTOMAKER, job.feature)
+        assertTrue(job.script.contains("embedding_path = \"/ids/id_embeds.npy\""))
+        assertTrue(job.script.contains("photomaker::encode_images(photomaker, images, id_embedding = identity)"))
+        assertTrue(job.script.contains("conv_scale = 0.03125"))
+    }
 
-        assertTrue(args.contains("-m"))
-        assertTrue(args.contains("--photo-maker"))
-        assertFalse(args.contains("--diffusion-model"))
+    @Test
+    fun `photomaker v1 and a missing embedding are typed unsupported errors`() {
+        val config = SDConfig(
+            mode = SDMode.TXT2IMG,
+            modelPath = "/models/sdxl.safetensors",
+            modelFamily = "checkpoint",
+            modelVariant = "sdxl",
+            prompt = "portrait photo",
+            outputPath = "/tmp/out.png",
+            seed = 3,
+            photoMakerIdImagesDir = "/ids"
+        )
+        val v1 = assertThrows(SdDglUnsupportedException::class.java) {
+            planSdLaunch(config.copy(photoMakerPath = "/models/photomaker-v1.bin"), null)
+        }
+        assertEquals(SdDglUnsupportedReason.PHOTOMAKER_V1, v1.reason)
+        val noEmbedding = assertThrows(SdDglUnsupportedException::class.java) {
+            planSdLaunch(config.copy(photoMakerPath = "/models/photomaker-v2.safetensors"), null)
+        }
+        assertEquals(SdDglUnsupportedReason.PHOTOMAKER_EMBEDDING_REQUIRED, noEmbedding.reason)
     }
 
     @Test
@@ -399,13 +430,13 @@ class SdCliSupportTest {
     fun `capability parsing retains short and long flags plus native modes`() {
         val caps = parseSdBinaryCapabilities(
             """
-            Usage: sd -M adetailer [options]
-            Modes: img_gen, adetailer, upscale
+            Usage: sd -M dgl [options]
+            Modes: img_gen, dgl, upscale
               --diffusion-model FILE
               --llm FILE
               --llm_vision FILE
               --clip_g FILE
-              --photo-maker FILE
+              --script FILE
               --model-args key=value
               --auto-fit on|off (default: on)
               -r FILE
@@ -415,12 +446,13 @@ class SdCliSupportTest {
         assertTrue(caps.supports("--diffusion-model"))
         assertTrue(caps.supports("--llm"))
         assertTrue(caps.supports("--clip_g"))
-        assertTrue(caps.supports("--photo-maker"))
+        assertTrue(caps.supports("--script"))
         assertTrue(caps.supports("--model-args"))
         assertTrue(caps.supports("--auto-fit"))
         assertTrue(caps.autoFitRequiresValue)
         assertTrue(caps.supports("-r"))
-        assertTrue(caps.supportsMode("adetailer"))
+        assertTrue(caps.supportsMode("dgl"))
+        assertFalse(caps.supportsMode("adetailer"))
         assertTrue(caps.supportsMode("IMG_GEN"))
         assertFalse(caps.supportsMode("not_a_native_mode"))
     }
@@ -521,7 +553,7 @@ class SdCliSupportTest {
     }
 
     @Test(expected = SdUnsupportedModesException::class)
-    fun `dedicated ADetailer mode requires binary support`() {
+    fun `dedicated ADetailer mode requires the dgl mode`() {
         val detector = File.createTempFile("detector", ".safetensors")
         try {
             val header = """{"__metadata__":{"yolov8.variant":"detect"},"model.0.conv.weight":{},"model.22.cv2.0.2.weight":{},"model.22.cv3.0.2.weight":{}}"""
@@ -535,16 +567,18 @@ class SdCliSupportTest {
                 output.write(header.toByteArray())
                 output.write(byteArrayOf(0, 0))
             }
-            buildSdCommandArgs(
+            planSdLaunch(
                 SDConfig(
                     mode = SDMode.ADETAILER,
                     modelPath = "/models/sd15.gguf",
                     prompt = "portrait",
                     outputPath = "/tmp/out.png",
+                    seed = 1,
                     adetailer = SdADetailerConfig(modelPath = detector.absolutePath)
                 ),
+                null,
                 SdBinaryCapabilities(
-                    supportedFlags = baseImageFlags + setOf("--ad-model", "--ad-prompt", "--ad-negative-prompt", "--extra-ad-args"),
+                    supportedFlags = baseImageFlags,
                     supportedModes = setOf("img_gen")
                 )
             )

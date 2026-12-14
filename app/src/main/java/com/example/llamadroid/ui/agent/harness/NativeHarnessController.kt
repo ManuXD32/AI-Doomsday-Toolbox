@@ -7,7 +7,6 @@ import com.example.llamadroid.harness.client.HarnessRpcResult
 import com.example.llamadroid.harness.client.HarnessStreamPolicy
 import com.example.llamadroid.harness.HarnessSessionEventSequencer
 import com.example.llamadroid.harness.HarnessLiveCommandOutput
-import com.example.llamadroid.service.ManagedLlamaServerException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +43,6 @@ import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_PENDING_ATTACHMENTS = 12
-
-private data class PendingHarnessModelSelection(
-    val providerId: String,
-    val modelId: String,
-)
 
 /**
  * App-owned adapter between the generic Harness client and the native surface.
@@ -97,26 +91,61 @@ class NativeHarnessController(
     private val sharedAttention: NativeHarnessAttentionStore? = null,
     /** Authenticated transient output; kept out of the durable diagnostics journal. */
     private val liveCommandOutput: Flow<HarnessLiveCommandOutput> = emptyFlow(),
-) : NativeHarnessUiController, AutoCloseable {
+    /** Persistent Auto/Compact/Full choice of the Harness agent preset (Models page). */
+    private val toolsModeStore: NativeHarnessToolsModeStore = NativeHarnessToolsModeStore.InMemory(),
+    /** Persistent subagent switch/limit pushed to the DSH `subagent` settings namespace. */
+    private val subagentStore: com.example.llamadroid.harness.HarnessSubagentStore =
+        com.example.llamadroid.harness.HarnessSubagentStore.InMemory(),
+) : NativeHarnessUiController, com.example.llamadroid.harness.HarnessUiStreamControl {
     private val ownerJob = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + ownerJob)
     private val connectionLock = Mutex()
     private val actionLock = Mutex()
     private val stateLock = Mutex()
-    private val mutableState = MutableStateFlow(NativeHarnessUiState())
+    private val mutableState = MutableStateFlow(
+        NativeHarnessUiState(
+            agentPresets = HarnessAgentPresetUiState(toolsMode = toolsModeStore.read()),
+            subagents = subagentStore.read(),
+        )
+    )
     private val sessionCwds = mutableMapOf<String, String?>()
     private val sessionTitles = mutableMapOf<String, String>()
     private val sessionPageStates = ConcurrentHashMap<String, HarnessSessionPageState>()
     private val assistantStreamTrackers = ConcurrentHashMap<String, HarnessAssistantStreamTracker>()
     private val assistantStreamUi by lazy {
-        NativeHarnessAssistantStreamUi(assistantStreamTrackers) { transform -> mutate(transform) }
+        NativeHarnessAssistantStreamUi(assistantStreamTrackers, scope) { transform -> mutate(transform) }
     }
     private var followJob: Job? = null
     private var controlJob: Job? = null
+    private var jobsJob: Job? = null
+    private val jobFollower by lazy {
+        NativeHarnessJobFollower(scope, state, { clientOrNull() }) { transform -> mutate(transform) }
+    }
     private var activeClient: HarnessClient? = null
-    /** Invalidates slow managed-model preparations when a newer selection wins. */
-    private var modelSelectionGeneration = 0L
-    private var pendingModelSelection: PendingHarnessModelSelection? = null
+    /** True between [pauseStreams] and [resumeStreams]; the transcript and state stay as they are. */
+    @Volatile private var streamsPaused = false
+    /** The client changed while paused, so resume must run the full connect path. */
+    private var resumeNeedsInit = false
+    private val providerActions by lazy {
+        NativeHarnessProviderActions(
+            state = state,
+            clientProvider = clientProvider,
+            clientOrNull = { clientOrNull() },
+            mutate = { transform -> mutate(transform) },
+            reportFailure = { code, message -> reportFailure(code, message) },
+            prepareLocalModel = prepareLocalModel,
+            providerBindings = { providerBindings },
+            refreshSettings = { refreshSettings(reportFailure = false) },
+            refreshModelCatalog = { refreshModelCatalog(reportFailure = false) },
+            saveManagedContext = { wireId, context, output ->
+                updateLocalModelCapability(wireId, context, output, null, null)
+            },
+            onSessionModelSelected = { sessionId -> toolsPresetActions.reapplyIfBlank(activeClient ?: clientProvider(), sessionId) },
+        )
+    }
+    private val toolsPresetActions by lazy {
+        NativeHarnessToolsPresetActions({ state.value }, { transform -> mutate(transform) }, toolsModeStore)
+    }
     /** Session-scoped cursor shared by reconnects and native/WebUI follow frames. */
     private val eventSequencer = HarnessSessionEventSequencer()
     private var lastConnectionAvailable: Boolean? = null
@@ -177,6 +206,15 @@ class NativeHarnessController(
             selectedSessionProvider = { state.value.selectedSessionId },
             mutate = { transform -> mutate(transform) },
             reportFailure = { code, message -> reportFailure(code, message) }
+        )
+    }
+    private val planSubagentActions by lazy {
+        NativeHarnessPlanSubagentActions(
+            clientProvider = { activeClient ?: clientProvider() },
+            selectedSessionProvider = { state.value.selectedSessionId },
+            mutate = { transform -> mutate(transform) },
+            reportFailure = { code, message -> reportFailure(code, message) },
+            store = subagentStore,
         )
     }
     private val pluginActions by lazy {
@@ -300,6 +338,7 @@ class NativeHarnessController(
             refreshSessions = { refreshSessions(reportFailure = false) },
             handleExternalAction = handleExternalAction,
             reconcileWorkspaceGroup = workspace.reconcileWorkspaceGroup,
+            stateProvider = { state.value },
         )
     }
     private val structuredTranscriptActions by lazy {
@@ -351,6 +390,12 @@ class NativeHarnessController(
                 setPendingInteractions(entries.mapNotNull { it.question }, entries.mapNotNull { it.approval }, entries.mapNotNull { it.plan })
             }
         }
+        scope.launch {
+            attention.entries.collect { entries ->
+                val grouped = harnessSessionAttention(entries)
+                mutate { it.copy(sessionAttention = grouped) }
+            }
+        }
         scope.launch { attention.emits.collect { applyRemoteEmit(it.event, it.args) } }
         scope.launch {
             liveCommandOutput.collect { chunk ->
@@ -364,6 +409,36 @@ class NativeHarnessController(
             }
         }
         scope.launch { initialize() }
+    }
+
+    override fun pauseStreams() {
+        streamsPaused = true
+        followJob?.cancel()
+        controlJob?.cancel()
+        jobsJob?.cancel()
+        jobFollower.cancel()
+    }
+
+    /**
+     * Re-opens the follow/control/jobs streams after [pauseStreams] without clearing the
+     * transcript: the follow snapshot replaces it atomically when it arrives.
+     */
+    override suspend fun resumeStreams() {
+        connectionLock.withLock {
+            if (!streamsPaused) return
+            streamsPaused = false
+            val changed = clientProvider() !== activeClient || resumeNeedsInit
+            resumeNeedsInit = false
+            if (changed) {
+                management.invalidate()
+                initializeConnected()
+                return
+            }
+            if (clientOrNull() == null) return
+            startControlStream()
+            state.value.selectedSessionId?.let { selectSession(it, keepTranscript = true) }
+            parityActions.refreshWorkspaceStreamOnly()
+        }
     }
 
     /** Endpoint publication may follow the RUNNING database update. */
@@ -488,6 +563,9 @@ class NativeHarnessController(
             management.request(action.area, action.force)
             return
         }
+        // Picker selections show "Applying..." at once, even while queued behind the action lock.
+        val pickerAction = action.pickerApplyingEdit(HarnessProviderUiState()) != null
+        if (pickerAction) mutableState.update { it.copy(provider = action.pickerApplyingEdit(it.provider) ?: it.provider) }
         scope.launch {
             try {
                 currentActionFailed = false
@@ -511,6 +589,8 @@ class NativeHarnessController(
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 reportFailure(error)
+            } finally {
+                if (pickerAction) mutableState.update { it.copy(provider = it.provider.clearPickerApplying()) }
             }
         }
     }
@@ -532,6 +612,11 @@ class NativeHarnessController(
     }
     private suspend fun initializeConnected() {
         refreshSessions(reportFailure = false)
+        if (streamsPaused && clientProvider() != null) {
+            // No screen is watching: remember the reconnect and let resumeStreams run it.
+            resumeNeedsInit = true
+            return
+        }
         if (clientProvider() == null) {
             // Also detach a stream owned by the previous client after stop or
             // endpoint loss; the project rows remain available offline.
@@ -553,7 +638,7 @@ class NativeHarnessController(
             NativeHarnessUiAction.RefreshRuntimeDiagnostics,
             NativeHarnessUiAction.CopyRuntimeDiagnostics -> handleExternalAction(action)
             NativeHarnessUiAction.Continue -> {
-                pendingModelSelection = null
+                providerActions.clearPendingModelSelection()
                 mutate { it.copy(notice = null) }
                 refreshRuntime(reportFailure = false)
                 refreshSessions(reportFailure = false)
@@ -561,7 +646,7 @@ class NativeHarnessController(
                 parityActions.refreshWorkspaceStreamOnly()
                 restartSelectedSubscriptions()
             }
-            NativeHarnessUiAction.RetryModelSelection -> retryPendingModelSelection()
+            NativeHarnessUiAction.RetryModelSelection -> providerActions.retryPendingModelSelection()
             NativeHarnessUiAction.OpenWorkspace -> workspace.openWorkspace(state.value.workspace)
             NativeHarnessUiAction.OpenProjectIntegration -> handleExternalAction(action)
             NativeHarnessUiAction.OpenOriginalWebUi -> navigation.openOriginalWebUi()
@@ -575,15 +660,19 @@ class NativeHarnessController(
             NativeHarnessUiAction.OpenLegacyHistory -> workspace.openLegacyHistory()
             is NativeHarnessUiAction.ExportSessionLog -> parityActions.dispatch(action)
             NativeHarnessUiAction.CreateSession -> createSession()
+            is NativeHarnessUiAction.StartTask -> startTask(action.text, action.projectId)
+            is NativeHarnessUiAction.CreateSessionIn -> createSession(action.projectId)
+            NativeHarnessUiAction.StartCompactChat -> createSession(forceCompact = true)
+            is NativeHarnessUiAction.SetHarnessToolsMode ->
+                toolsPresetActions.setMode(activeClient ?: clientProvider(), action.mode)
             is NativeHarnessUiAction.SelectSession -> selectSession(action.sessionId)
             is NativeHarnessUiAction.RenameSession -> renameSession(action)
             is NativeHarnessUiAction.ForkSession -> forkSession(action)
             is NativeHarnessUiAction.DeleteSession -> handleExternalAction(action)
             is NativeHarnessUiAction.ArchiveSession -> archiveSession(action.sessionId, archived = true)
             is NativeHarnessUiAction.UnarchiveSession -> archiveSession(action.sessionId, archived = false)
-            is NativeHarnessUiAction.SearchSessions -> searchSessions(action.query)
             NativeHarnessUiAction.RefreshSessions -> refreshSessions(reportFailure = true)
-            is NativeHarnessUiAction.UpdateComposer -> mutate { it.copy(composerText = action.text) }
+            is NativeHarnessUiAction.UpdateComposer -> mutate { it.withComposerEdit(action.text, action.sessionId) }
             is NativeHarnessUiAction.SetComposerMode -> mutate { it.copy(composerMode = action.mode) }
             NativeHarnessUiAction.OpenAttachmentPicker -> handleExternalAction(action)
             NativeHarnessUiAction.OpenReferencePicker -> handleExternalAction(action)
@@ -643,30 +732,40 @@ class NativeHarnessController(
             is NativeHarnessUiAction.LoadOlderMessages -> loadOlderMessages()
             NativeHarnessUiAction.RefreshCommandHistory -> commandHistoryActions.refresh()
             NativeHarnessUiAction.LoadOlderCommandHistory -> commandHistoryActions.loadOlder()
-            is NativeHarnessUiAction.SelectProvider -> selectProvider(action.providerId)
-            is NativeHarnessUiAction.SelectModel -> selectModel(action.modelName)
-            is NativeHarnessUiAction.SelectSessionModel -> selectModel(action.modelId, action.providerId)
-            NativeHarnessUiAction.CreateProvider -> createProvider()
+            is NativeHarnessUiAction.SelectProvider -> providerActions.selectProvider(action.providerId)
+            is NativeHarnessUiAction.SelectModel -> providerActions.selectModel(action.modelName)
+            is NativeHarnessUiAction.SelectSessionModel -> providerActions.selectModel(
+                action.modelId,
+                action.providerId,
+                target = if (action.sessionScoped) HarnessModelSessionTarget(action.sessionId) else null,
+            )
+            is NativeHarnessUiAction.SaveModelContextAndSelect -> providerActions.saveContextThenSelect(
+                action.providerId,
+                action.modelId,
+                action.contextTokens,
+                if (action.sessionScoped) HarnessModelSessionTarget(action.sessionId) else null,
+            )
+            NativeHarnessUiAction.CreateProvider -> providerActions.createProvider()
             is NativeHarnessUiAction.CreateCustomProvider -> settingsActions.createCustomProvider(action.request)
-            is NativeHarnessUiAction.DiscoverCustomProviderModels ->
-                settingsActions.discoverCustomProviderModels(action.request)
-            NativeHarnessUiAction.DismissCustomProviderModels -> settingsActions.dismissCustomProviderModels()
+            is NativeHarnessUiAction.ConnectProvider ->
+                settingsActions.connectProvider(action.request, action.saveWithoutModels)
+            NativeHarnessUiAction.DismissProviderConnect -> settingsActions.dismissProviderConnect()
             is NativeHarnessUiAction.EditProvider,
-            is NativeHarnessUiAction.SaveProvider -> saveProvider(action)
-            is NativeHarnessUiAction.DeleteProvider -> deleteProvider(action.providerId)
-            is NativeHarnessUiAction.DiscoverProviderModels -> providerDiscoveryActions.discover(action.providerId)
+            is NativeHarnessUiAction.SaveProvider -> providerActions.saveProvider(action)
+            is NativeHarnessUiAction.DeleteProvider -> providerActions.deleteProvider(action.providerId)
+            is NativeHarnessUiAction.DiscoverProviderModels -> providerDiscoveryActions.discover(action.providerId, action.apiKey)
             is NativeHarnessUiAction.ToggleDiscoveredProviderModel ->
                 providerDiscoveryActions.toggle(action.providerId, action.modelId)
             is NativeHarnessUiAction.SetDiscoveredProviderModelsSelection ->
                 providerDiscoveryActions.setSelection(action.providerId, action.modelIds, action.selected)
             is NativeHarnessUiAction.AdoptDiscoveredProviderModels -> {
                 if (providerDiscoveryActions.adopt(action.providerId)) {
-                    saveProvider(NativeHarnessUiAction.SaveProvider(action.providerId))
+                    providerActions.saveProvider(NativeHarnessUiAction.SaveProvider(action.providerId))
                 }
             }
             is NativeHarnessUiAction.DismissDiscoveredProviderModels ->
                 providerDiscoveryActions.dismiss(action.providerId)
-            is NativeHarnessUiAction.UpdateProviderField -> updateProviderField(action)
+            is NativeHarnessUiAction.UpdateProviderField -> providerActions.updateProviderField(action)
             is NativeHarnessUiAction.UpdateLocalModelCapability -> {
                 updateLocalModelCapability(
                     action.wireId,
@@ -689,9 +788,14 @@ class NativeHarnessController(
             is NativeHarnessUiAction.CancelProviderLogin -> providerAuthActions.cancel(action.providerId, action.requestId)
             is NativeHarnessUiAction.LogoutProvider -> providerAuthActions.logout(action.providerId)
             NativeHarnessUiAction.RefreshModelCatalog -> refreshSettingsThenCatalog(reportFailure = true)
-            is NativeHarnessUiAction.SelectReasoningEffort -> selectReasoningEffort(action.effortId)
+            is NativeHarnessUiAction.SelectReasoningEffort -> providerActions.selectReasoningEffort(
+                action.effortId,
+                if (action.sessionScoped) HarnessModelSessionTarget(action.sessionId) else null,
+            )
             NativeHarnessUiAction.RefreshPermissionCatalog -> permissionActions.refresh(report = true)
             is NativeHarnessUiAction.SelectPermissionPreset -> permissionActions.select(action.value)
+            is NativeHarnessUiAction.SetPlanMode -> planSubagentActions.setPlanMode(action.enabled)
+            is NativeHarnessUiAction.SetSubagents -> planSubagentActions.setSubagents(action.enabled, action.limit)
             is NativeHarnessUiAction.InvokeCapability -> invokeCapabilityAction(action)
             is NativeHarnessUiAction.SetThinkingEnabled -> setThinkingEnabled(action.enabled)
             is NativeHarnessUiAction.UpdateProviderSetting -> updateProviderSetting(action)
@@ -700,7 +804,6 @@ class NativeHarnessController(
             NativeHarnessUiAction.OpenSettingsDocument -> settingsActions.openDocument()
             is NativeHarnessUiAction.SaveSettingsDocument -> settingsActions.saveDocument(action.text)
             NativeHarnessUiAction.CloseSettingsDocument -> settingsActions.closeDocument()
-            is NativeHarnessUiAction.OpenAgentPresetDirectory -> handleExternalAction(action)
             is NativeHarnessUiAction.InstallPlugin -> installPlugin(action)
             is NativeHarnessUiAction.InspectPlugin -> inspectPlugin(action.packageSpec)
             is NativeHarnessUiAction.CancelPluginInstall -> cancelPluginInstall(action.requestId)
@@ -724,7 +827,6 @@ class NativeHarnessController(
             is NativeHarnessUiAction.DuplicateAgentPreset,
             is NativeHarnessUiAction.DeleteAgentPreset,
             is NativeHarnessUiAction.SetAgentPresetDefault,
-            is NativeHarnessUiAction.SetAgentPresetModeSelection,
             is NativeHarnessUiAction.SelectAgentPreset,
             NativeHarnessUiAction.RefreshWorkspaces,
             is NativeHarnessUiAction.RenameWorkspace,
@@ -747,8 +849,8 @@ class NativeHarnessController(
                 "This Harness release does not expose skill removal"
             )
             NativeHarnessUiAction.RefreshSkills -> refreshSkills(reportFailure = true)
-            is NativeHarnessUiAction.ReadJob -> invokeJobAction(jobs.read, action.jobId)
-            is NativeHarnessUiAction.KillJob -> invokeJobAction(jobs.kill, action.jobId)
+            is NativeHarnessUiAction.FollowJob -> jobFollower.follow(action.jobId)
+            is NativeHarnessUiAction.KillJob -> killJob(action.jobId)
             NativeHarnessUiAction.RefreshJobs -> startControlStream()
             is NativeHarnessUiAction.SetSubagentsEnabled -> reportFailure(
                 "SUBAGENTS_READ_ONLY",
@@ -818,6 +920,8 @@ class NativeHarnessController(
             structuredTranscriptActions.invalidate()
             followJob?.cancel()
             controlJob?.cancel()
+            jobsJob?.cancel()
+            jobFollower.cancel()
             commandHistoryActions.clear()
             queueStore.resetClient()
             sessionAddresses.reset()
@@ -913,6 +1017,7 @@ class NativeHarnessController(
                         projectFolder = project,
                         backendLabel = backend,
                         lastActivityLabel = raw.long("updatedAt")?.toString(),
+                        updatedAtMs = raw.long("updatedAt"),
                         unreadCount = previous?.unreadCount ?: 0,
                         isSelected = false,
                         isRunning = raw.boolean("running") ?: false,
@@ -939,46 +1044,35 @@ class NativeHarnessController(
             }
         }
     }
-    private suspend fun searchSessions(query: String) {
-        mutate { it.copy(sessionSearchQuery = query) }
-        if (query.isBlank()) {
-            mutate { it.copy(sessionSearchResults = emptyList(), sessionSearchHasMore = false) }
-            return
-        }
-        val client = clientOrNull() ?: return
-        when (val result = client.searchSessions(query.trim())) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> {
-                // Tombstoning is asynchronous with respect to an in-flight search. Resolve
-                // visibility before entering the non-suspending state transform so a stale
-                // result can never be rendered or selected from the native picker.
-                val visibleResults = result.value.objectArray("items").mapNotNull { item ->
-                    val id = item.string("sessionId") ?: return@mapNotNull null
-                    if (workspace.isSessionRemoved(id, item.string("cwd"))) return@mapNotNull null
-                    HarnessSessionSearchResultUi(
-                        sessionId = id,
-                        title = sessionTitles[id] ?: harnessDefaultSessionTitle(id, sessionCwds[id]),
-                        snippet = item.string("snippet").orEmpty()
-                    )
-                }
-                val hasMore = result.value.boolean("hasMore").orDefault(false)
-                mutate { current -> current.copy(
-                    sessionSearchResults = visibleResults,
-                    sessionSearchHasMore = hasMore,
-                ) }
-            }
-        }
+    private suspend fun startTask(text: String, projectId: String?) {
+        val prompt = text.trim()
+        if (prompt.isBlank()) return
+        val id = createSession(projectId) ?: return
+        if (state.value.selectedSessionId != id) return
+        mutate { it.copy(composerText = prompt) }
+        submitComposer()
     }
-    private suspend fun createSession() {
-        val client = clientOrNull() ?: return
+    /** Returns the created session id, or null after reporting the failure. */
+    private suspend fun createSession(projectId: String? = null, forceCompact: Boolean = false): String? {
+        val client = clientOrNull() ?: return null
         val preferred = state.value.provider
-        when (val result = client.createSession(workspace.createSessionArgs())) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
+        val preset = toolsPresetActions.presetForNewSession(client, state.value.selectedModelContextWindow(), forceCompact)
+        val args = workspace.createSessionArgs(projectId).let { base ->
+            if (preset == null) base else JsonObject(base + ("agentPreset" to JsonPrimitive(preset)))
+        }
+        when (val result = client.createSession(args)) {
+            is HarnessRpcResult.Failure -> {
+                reportFailure(result.error.code, result.error.message)
+                return null
+            }
             is HarnessRpcResult.Success -> {
-                val id = result.value.string("sessionId") ?: return reportFailure(
-                    "SESSION_ID_MISSING",
-                    "Harness did not return the created session identity"
-                )
+                val id = result.value.string("sessionId") ?: run {
+                    reportFailure(
+                        "SESSION_ID_MISSING",
+                        "Harness did not return the created session identity"
+                    )
+                    return null
+                }
                 refreshSessions(reportFailure = false)
                 selectSession(id)
                 if (preferred.selectedProviderId != null && preferred.selectedModel != null) {
@@ -988,12 +1082,13 @@ class NativeHarnessController(
                         thinkingEnabled = preferred.thinkingEnabled,
                         selectedReasoningEffort = preferred.selectedReasoningEffort,
                     )) }
-                    selectModel(preferred.selectedModel)
+                    providerActions.selectModel(preferred.selectedModel)
                 }
+                return id
             }
         }
     }
-    private suspend fun selectSession(sessionId: String) {
+    private suspend fun selectSession(sessionId: String, keepTranscript: Boolean = false) {
         if (sessionId.isBlank()) return
         if (workspace.isSessionRemoved(sessionId, sessionCwds[sessionId])) {
             return reportFailure(
@@ -1017,48 +1112,54 @@ class NativeHarnessController(
                 "The selected subagent address is not available yet",
             )
         }
-        sessionPageStates.remove(sessionId)
-        commandHistoryActions.reset(sessionId, loading = true)
-        assistantStreamTrackers.remove(sessionId)
-        eventSequencer.reset(sessionId)
-        val current = state.value.sessions.firstOrNull { it.id == sessionId }
-        val projection = readHarnessSessionProjection(workspace, sessionId)
-        val title = projection?.title?.takeIf { it.isNotBlank() }
-            ?: current?.title ?: sessionTitles[sessionId] ?: harnessDefaultSessionTitle(sessionId, sessionCwds[sessionId])
-        val archived = projection?.archived ?: current?.isArchived ?: false
-        val resolved = resolveWorkspace(sessionId, title, sessionCwds[sessionId], archived)
-        mutate { existing ->
-            existing.copy(
-                selectedSessionId = sessionId,
-                canCancelTurn = current?.isRunning == true,
-                isStoppingTurn = false,
-                provider = existing.provider.copy(selectedReasoningEffort = null),
-                commands = emptyList(),
-                extensions = existing.extensions.copy(skills = emptyList()),
-                workspace = resolved ?: HarnessWorkspaceUiState(
-                    projectFolder = current?.projectFolder ?: harnessProjectFromCwd(sessionCwds[sessionId]),
-                    backendLabel = current?.backendLabel ?: "Harness"
-                ),
-                sessions = existing.sessions.map { it.copy(isSelected = it.id == sessionId) },
-                transcript = emptyList(),
-                structuredTranscript = emptyList(),
-                structuredDetail = existing.structuredDetail.copy(generation = existing.structuredDetail.generation + 1, itemId = null, page = null, isLoading = false),
-                tokenUsage = null,
-                contextPressure = null,
-                contextBreakdown = null,
-                sessionStats = null,
-                messageFeedback = emptyMap(),
-                messageFeedbackLoaded = false,
-                commandHistory = HarnessCommandHistoryUiState(isLoading = true),
-                queue = queueStore.items(sessionId),
-                questions = emptyList(),
-                approvals = emptyList(),
-                plans = emptyList(),
-                goal = goalStore.get(sessionId),
-                canLoadOlderMessages = false,
-                isLoadingOlderMessages = false,
-                notice = null
-            )
+        if (keepTranscript) {
+            // Resume after a pause: keep what is on screen; the follow snapshot replaces it.
+            eventSequencer.reset(sessionId)
+        } else {
+            sessionPageStates.remove(sessionId)
+            commandHistoryActions.reset(sessionId, loading = true)
+            assistantStreamTrackers.remove(sessionId)
+            assistantStreamUi.discard(sessionId)
+            eventSequencer.reset(sessionId)
+            val current = state.value.sessions.firstOrNull { it.id == sessionId }
+            val projection = readHarnessSessionProjection(workspace, sessionId)
+            val title = projection?.title?.takeIf { it.isNotBlank() }
+                ?: current?.title ?: sessionTitles[sessionId] ?: harnessDefaultSessionTitle(sessionId, sessionCwds[sessionId])
+            val archived = projection?.archived ?: current?.isArchived ?: false
+            val resolved = resolveWorkspace(sessionId, title, sessionCwds[sessionId], archived)
+            mutate { existing ->
+                existing.copy(
+                    selectedSessionId = sessionId,
+                    canCancelTurn = current?.isRunning == true,
+                    isStoppingTurn = false,
+                    provider = existing.provider.copy(selectedReasoningEffort = null),
+                    commands = emptyList(),
+                    extensions = existing.extensions.copy(skills = emptyList()),
+                    workspace = resolved ?: HarnessWorkspaceUiState(
+                        projectFolder = current?.projectFolder ?: harnessProjectFromCwd(sessionCwds[sessionId]),
+                        backendLabel = current?.backendLabel ?: "Harness"
+                    ),
+                    sessions = existing.sessions.map { it.copy(isSelected = it.id == sessionId) },
+                    transcript = emptyList(),
+                    structuredTranscript = emptyList(),
+                    structuredDetail = existing.structuredDetail.copy(generation = existing.structuredDetail.generation + 1, itemId = null, page = null, isLoading = false),
+                    tokenUsage = null,
+                    contextPressure = null,
+                    contextBreakdown = null,
+                    sessionStats = null,
+                    messageFeedback = emptyMap(),
+                    messageFeedbackLoaded = false,
+                    commandHistory = HarnessCommandHistoryUiState(isLoading = true),
+                    queue = queueStore.items(sessionId),
+                    questions = emptyList(),
+                    approvals = emptyList(),
+                    plans = emptyList(),
+                    goal = goalStore.get(sessionId),
+                    canLoadOlderMessages = false,
+                    isLoadingOlderMessages = false,
+                    notice = null
+                )
+            }
         }
         followJob?.cancel()
         followJob = scope.launch(Dispatchers.IO) {
@@ -1069,7 +1170,8 @@ class NativeHarnessController(
                         put("address", wireAddress)
                         put("maxMessages", 120)
                         put("assistantStream", true)
-                    }
+                    },
+                    activate = true,
                 ).collect { frame ->
                     applyFollowFrame(sessionId, frame)
                     if (!parserRecovered) {
@@ -1092,7 +1194,38 @@ class NativeHarnessController(
         feedbackActions.refresh(report = false)
         refreshCommands(reportFailure = false)
         refreshSubagents()
+        planSubagentActions.applyOnReady(client)
+        followJobs(sessionId, client)
         goalActions.refresh()
+    }
+
+    private suspend fun followJobs(sessionId: String, client: HarnessClient) {
+        jobsJob?.cancel()
+        jobFollower.follow(null)
+        mutate { it.copy(extensions = it.extensions.copy(jobs = emptyList())) }
+        val rowHooks = jobs.copy(canKill = true)
+        jobsJob = scope.launch(Dispatchers.IO) {
+            try {
+                followNativeHarnessJobs(client, sessionId).collect { rows ->
+                    if (state.value.selectedSessionId == sessionId) {
+                        val parsed = rows.map { parseHarnessJob(it, rowHooks) }
+                        mutate { it.copy(extensions = it.extensions.copy(jobs = parsed)) }
+                    }
+                }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                // Jobs are an auxiliary panel; a stream failure must not interrupt the chat.
+            }
+        }
+    }
+
+    private suspend fun killJob(jobId: String) {
+        val sessionId = state.value.selectedSessionId ?: return
+        val client = clientOrNull() ?: return
+        when (val result = killNativeHarnessJob(client, sessionId, jobId)) {
+            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
+            is HarnessRpcResult.Success -> Unit
+        }
     }
     private suspend fun renameSession(action: NativeHarnessUiAction.RenameSession) {
         val client = clientOrNull() ?: return
@@ -1178,7 +1311,7 @@ class NativeHarnessController(
             buildJsonObject {
                 putJsonObject("request") {
                     put("sessionId", sessionId)
-                    put("attachmentId", attachmentId)
+                    put("attachment", findNativeHarnessAttachmentRef(state.value, attachmentId))
                 }
             },
             HarnessCallPolicy.SafeRead
@@ -1208,8 +1341,7 @@ class NativeHarnessController(
             val reply = executeNativeHarnessCommand(client, sessionId, text, attachments)
             if (reply.accepted) mutate { current ->
                 applyNativeHarnessCommandReply(current, submitted, reply).let { updated ->
-                    if (current.selectedSessionId == sessionId && current.composerText == submitted.composerText)
-                        updated.copy(composerText = "") else updated
+                    updated.withSubmittedComposerCleared(sessionId, submitted.composerText)
                 }
             } else reportFailure(reply.code ?: "COMMAND_REJECTED", reply.text.orEmpty())
             return
@@ -1239,7 +1371,10 @@ class NativeHarnessController(
                 // Cancellation is enabled only after the selected session reports active work
                 // through its follow/status stream. The prompt acknowledgement alone is not a
                 // reliable indication that a turn has started.
-                it.copy(composerText = "", attachments = emptyList())
+                // Only the submitted session's text and the attachments that were sent are cleared.
+                val consumed = attachments.mapTo(mutableSetOf()) { a -> a.id }
+                it.withSubmittedComposerCleared(sessionId, submitted.composerText)
+                    .copy(attachments = it.attachments.filterNot { a -> a.id in consumed })
             }
         }
     }
@@ -1338,254 +1473,6 @@ class NativeHarnessController(
         }
     }
 
-    private suspend fun selectProvider(providerId: String) {
-        val selectionGeneration = beginModelSelectionRequest()
-        val provider = state.value.provider.providers.firstOrNull { it.id == providerId } ?: run {
-            pendingModelSelection = null
-            return
-        }
-        val firstSelectableModel = harnessSelectableModelIds(provider).firstOrNull()
-        if (firstSelectableModel == null) {
-            pendingModelSelection = null
-            mutate { current ->
-                if (modelSelectionGeneration != selectionGeneration) current else current.copy(provider = current.provider.copy(
-                    selectedProviderId = providerId,
-                    selectedModel = null,
-                    selectedReasoningEffort = null,
-                    supportsThinking = false,
-                ))
-            }
-            return
-        }
-        // selectModel commits provider/model state only after any managed-model
-        // preparation and session RPC succeed. A failed preparation therefore
-        // leaves the user's previous provider selection intact.
-        selectModel(firstSelectableModel, providerId, selectionGeneration)
-    }
-
-    private suspend fun retryPendingModelSelection() {
-        val pending = pendingModelSelection ?: return
-        selectModel(pending.modelId, pending.providerId)
-    }
-
-    private fun beginModelSelectionRequest(): Long {
-        modelSelectionGeneration += 1L
-        return modelSelectionGeneration
-    }
-
-    private fun isCurrentModelSelection(
-        generation: Long,
-        sessionId: String?,
-        client: HarnessClient?,
-    ): Boolean = modelSelectionGeneration == generation &&
-        state.value.selectedSessionId == sessionId &&
-        clientProvider() === client
-
-    private suspend fun reportModelPreparationFailure(code: String, message: String) {
-        reportFailure(code, message)
-        mutate { current ->
-            current.copy(notice = current.notice?.copy(
-                action = NativeHarnessUiAction.RetryModelSelection,
-                actionLabelRes = R.string.harness_retry_model_selection,
-            ))
-        }
-    }
-
-    private suspend fun reportModelPreparationFailure(error: Throwable) {
-        val managed = generateSequence(error) { it.cause }
-            .filterIsInstance<ManagedLlamaServerException>()
-            .firstOrNull()
-        reportModelPreparationFailure(
-            code = managed?.code ?: "MODEL_PREPARE_FAILED",
-            message = managed?.message?.take(500)
-                ?: error.message?.take(500)
-                ?: "Could not prepare the selected local model",
-        )
-    }
-
-    private suspend fun selectModel(
-        modelName: String,
-        requestedProviderId: String? = state.value.provider.selectedProviderId,
-        selectionGeneration: Long = beginModelSelectionRequest(),
-    ) {
-        val providerId = requestedProviderId ?: return
-        val sessionId = state.value.selectedSessionId
-        val capturedClient = clientProvider()
-        pendingModelSelection = PendingHarnessModelSelection(providerId, modelName)
-        val preparing = modelName.startsWith("llama:")
-        if (preparing) {
-            mutate { current ->
-                if (modelSelectionGeneration != selectionGeneration ||
-                    current.selectedSessionId != sessionId ||
-                    clientProvider() !== capturedClient
-                ) {
-                    current
-                } else current.copy(provider = current.provider.copy(
-                        isPreparingModel = true,
-                        preparingModelId = modelName,
-                    ))
-            }
-        }
-        try {
-            if (preparing) {
-                val prepared = try {
-                    prepareLocalModel(modelName)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    if (isCurrentModelSelection(selectionGeneration, sessionId, capturedClient)) {
-                        reportModelPreparationFailure(error)
-                    }
-                    return
-                }
-                // A reconnect or a WebUI event may replace the client while a
-                // managed server is starting. Ignore that completion instead
-                // of applying metadata to the new session/catalog.
-                if (!isCurrentModelSelection(selectionGeneration, sessionId, capturedClient)) return
-                if (prepared != null) {
-                    if (!harnessPreparedLocalModelIsReady(prepared)) {
-                        reportModelPreparationFailure(
-                            code = harnessPreparedLocalModelErrorCode(prepared) ?: "MODEL_PREPARE_FAILED",
-                            message = "Could not prepare the selected local model",
-                        )
-                        return
-                    }
-                    mutate { current ->
-                        if (modelSelectionGeneration != selectionGeneration ||
-                            current.selectedSessionId != sessionId ||
-                            clientProvider() !== capturedClient
-                        ) {
-                            current
-                        } else current.copy(provider = current.provider.copy(
-                                providers = updateHarnessPreparedLocalModel(
-                                    providers = current.provider.providers,
-                                    modelId = modelName,
-                                    row = prepared,
-                                    configs = current.provider.configs,
-                                )
-                            ))
-                    }
-                }
-            }
-
-            if (!isCurrentModelSelection(selectionGeneration, sessionId, capturedClient)) return
-            val selectedProvider = state.value.provider.providers.firstOrNull { it.id == providerId }
-            if (modelName !in selectedProvider?.models.orEmpty()) return
-            if (selectedProvider == null || !harnessModelContextKnown(selectedProvider, modelName)) {
-                reportFailure(
-                    "MODEL_CONTEXT_UNKNOWN",
-                    "Set an explicit context window for this model before selecting it"
-                )
-                return
-            }
-            val reasoningEffort = if (state.value.provider.thinkingEnabled) {
-                state.value.provider.selectedReasoningEffort
-                    ?.takeIf { effort -> selectedProvider.reasoningEfforts[modelName]?.any { it.id == effort } == true }
-                    ?: selectedProvider.reasoningDefaults[modelName]
-            } else {
-                null
-            }
-            if (sessionId == null) {
-                var committed = false
-                mutate { current ->
-                    if (modelSelectionGeneration != selectionGeneration ||
-                        current.selectedSessionId != sessionId ||
-                        clientProvider() !== capturedClient
-                    ) {
-                        current
-                    } else {
-                        committed = true
-                        current.copy(provider = current.provider.copy(
-                            selectedProviderId = providerId,
-                            selectedModel = modelName,
-                            selectedReasoningEffort = reasoningEffort,
-                            supportsThinking = modelName in selectedProvider.reasoningModels,
-                        ))
-                    }
-                }
-                if (committed) pendingModelSelection = null
-                return
-            }
-            val client = clientOrNull() ?: return
-            if (!isCurrentModelSelection(selectionGeneration, sessionId, capturedClient) || client !== capturedClient) return
-            when (val result = client.selectSessionModel(buildJsonObject {
-                put("sessionId", sessionId)
-                put("provider", providerId)
-                put("model", modelName)
-                reasoningEffort?.let { put("reasoningEffort", it) }
-            })) {
-                is HarnessRpcResult.Failure -> {
-                    if (isCurrentModelSelection(selectionGeneration, sessionId, capturedClient)) {
-                        reportFailure(result.error.code, result.error.message)
-                    }
-                }
-                is HarnessRpcResult.Success -> {
-                    var committed = false
-                    mutate { current ->
-                        if (modelSelectionGeneration != selectionGeneration ||
-                            current.selectedSessionId != sessionId ||
-                            clientProvider() !== capturedClient
-                        ) {
-                            current
-                        } else {
-                            committed = true
-                            current.copy(provider = current.provider.copy(
-                                selectedProviderId = providerId,
-                                selectedModel = modelName,
-                                selectedReasoningEffort = reasoningEffort,
-                                supportsThinking = current.provider.providers
-                                    .firstOrNull { it.id == providerId }
-                                    ?.reasoningModels
-                                    ?.contains(modelName) == true
-                            ))
-                        }
-                    }
-                    if (committed) pendingModelSelection = null
-                }
-            }
-        } finally {
-            if (preparing) {
-                mutate { current ->
-                    if (modelSelectionGeneration == selectionGeneration &&
-                        current.provider.preparingModelId == modelName &&
-                        clientProvider() === capturedClient
-                    ) {
-                        current.copy(provider = current.provider.copy(
-                            isPreparingModel = false,
-                            preparingModelId = null,
-                        ))
-                    } else current
-                }
-            }
-        }
-    }
-
-    private suspend fun selectReasoningEffort(effortId: String?) {
-        val sessionId = state.value.selectedSessionId ?: return
-        val providerId = state.value.provider.selectedProviderId ?: return
-        val model = state.value.provider.selectedModel ?: return
-        val provider = state.value.provider.providers.firstOrNull { it.id == providerId }
-        val allowed = provider?.reasoningEfforts?.get(model).orEmpty().map { it.id }.toSet()
-        if (effortId != null && effortId !in allowed) {
-            return reportFailure("MODEL_REASONING_EFFORT_INVALID", "The selected reasoning effort is not available for this model")
-        }
-        val client = clientOrNull() ?: return
-        when (val result = client.selectSessionModel(buildJsonObject {
-            put("sessionId", sessionId)
-            put("provider", providerId)
-            put("model", model)
-            effortId?.let { put("reasoningEffort", it) }
-        })) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> mutate { current ->
-                current.copy(provider = current.provider.copy(
-                    selectedReasoningEffort = effortId,
-                    thinkingEnabled = true
-                ))
-            }
-        }
-    }
-
     private suspend fun answerQuestion(action: NativeHarnessUiAction.AnswerQuestion) {
         val result = if (action.custom || action.selected.isNotEmpty()) {
             attention.answer(
@@ -1628,138 +1515,6 @@ class NativeHarnessController(
                     if (plan.id == planId) plan.copy(isApproved = true) else plan
                 }) else current.copy(plans = current.plans.filterNot { it.id == planId })
             }
-        }
-    }
-
-    private suspend fun invokeJobAction(
-        operation: suspend (String) -> HarnessRpcResult,
-        jobId: String
-    ) {
-        when (val result = operation(jobId)) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> startControlStream()
-        }
-    }
-
-    private suspend fun createProvider() {
-        val binding = providerBindings.values.firstOrNull { it.value == null }
-            ?: return reportFailure("PROVIDER_ALREADY_CONFIGURED", "Every declared Harness provider is already configured")
-        val client = clientOrNull() ?: return
-        val operation = NativeHarnessCapabilities.setOperation(
-            binding.settingsPath,
-            buildJsonObject {}
-        )
-        when (val result = NativeHarnessCapabilities.mutateSettings(
-            client,
-            binding.settingsNamespace,
-            buildJsonArray { add(operation) },
-            binding.revision
-        )) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> {
-                refreshSettings(reportFailure = false)
-                refreshModelCatalog(reportFailure = false)
-            }
-        }
-    }
-
-    private suspend fun saveProvider(action: NativeHarnessUiAction) {
-        if (action is NativeHarnessUiAction.EditProvider) {
-            refreshSettings(reportFailure = false)
-            return
-        }
-        val save = action as? NativeHarnessUiAction.SaveProvider ?: return
-        val binding = providerBindings[save.providerId] ?: return reportFailure(
-            "PROVIDER_NOT_DECLARED",
-            "The selected provider is not declared by Harness"
-        )
-        val config = state.value.provider.configs.firstOrNull { it.id == save.providerId }
-            ?: return reportFailure("PROVIDER_FORM_UNAVAILABLE", "The provider form is not available")
-        val plan = buildNativeHarnessProviderSavePlan(binding, config)
-        val operations = when (plan) {
-            is NativeHarnessProviderSavePlan.Invalid -> {
-                reportFailure(plan.code, plan.detail)
-                return
-            }
-            is NativeHarnessProviderSavePlan.Ready -> plan.operations
-        }
-        if (operations.isEmpty()) return refreshSettings(reportFailure = false)
-        val client = clientOrNull() ?: return
-        when (val result = NativeHarnessCapabilities.mutateSettings(
-            client,
-            binding.settingsNamespace,
-            buildJsonArray { operations.forEach(::add) },
-            binding.revision
-        )) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> {
-                refreshSettings(reportFailure = false)
-                refreshModelCatalog(reportFailure = false)
-            }
-        }
-    }
-
-    private suspend fun deleteProvider(providerId: String) {
-        val binding = providerBindings[providerId] ?: return reportFailure(
-            "PROVIDER_NOT_DECLARED",
-            "The selected provider is not declared by Harness"
-        )
-        if (!binding.canDelete) return reportFailure(
-            "PROVIDER_NOT_REMOVABLE",
-            "This provider is not a removable user-owned profile"
-        )
-        val client = clientOrNull() ?: return
-        val result = if (binding.settingsNamespace == NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE) {
-            NativeHarnessProviderGateway.delete(client, binding)
-        } else {
-            NativeHarnessCapabilities.mutateSettings(
-                client,
-                binding.settingsNamespace,
-                buildJsonArray { add(NativeHarnessCapabilities.unsetOperation(binding.settingsPath)) },
-                binding.revision
-            )
-        }
-        when (result) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> {
-                refreshSettings(reportFailure = false)
-                refreshModelCatalog(reportFailure = false)
-            }
-        }
-    }
-
-    private suspend fun updateProviderField(action: NativeHarnessUiAction.UpdateProviderField) {
-        val binding = providerBindings[action.providerId] ?: return reportFailure(
-            "PROVIDER_NOT_DECLARED",
-            "The selected provider is not declared by Harness"
-        )
-        val field = state.value.provider.configs.firstOrNull { it.id == action.providerId }
-            ?.fields
-            ?.firstOrNull { it.key == action.key }
-        val relative = field?.path?.takeIf { it.isNotEmpty() } ?: harnessProviderFieldPath(
-            harnessSchemaKeyPath(listOf(binding.settingsNamespace) + binding.settingsPath), action.key
-        ) ?: return reportFailure(
-            "PROVIDER_FIELD_UNAVAILABLE",
-            "The selected provider field is not available"
-        )
-        val value = harnessValueForField(field?.copy(value = action.value)) ?: run {
-            reportFailure(
-                if (field?.type == HarnessSchemaFieldType.JSON) "SETTINGS_JSON_INVALID" else "SETTINGS_FIELD_INVALID",
-                "Enter a valid value for this Harness setting"
-            )
-            return
-        }
-        val client = clientOrNull() ?: return
-        when (val result = NativeHarnessCapabilities.mutateSettings(
-            client,
-            binding.settingsNamespace,
-            buildJsonArray {
-                add(NativeHarnessCapabilities.setOperation(binding.settingsPath + relative, value))
-            },
-            binding.revision
-        )) {
-            is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> refreshSettings(reportFailure = false)
         }
     }
 
@@ -1847,42 +1602,26 @@ class NativeHarnessController(
     private suspend fun refreshSubagents() {
         val parent = state.value.selectedSessionId ?: return
         val client = clientOrNull() ?: return
-        when (val result = client.call(
-            "subagents",
-            "list",
-            buildJsonObject { put("parentSessionId", parent) },
-            HarnessCallPolicy.SafeRead
-        )) {
-            is HarnessRpcResult.Failure -> Unit
-            is HarnessRpcResult.Success -> {
-                val entries = result.value.objectArray("entries")
-                val children = entries.mapNotNull { entry ->
-                    if (entry.string("kind") != "child") return@mapNotNull null
-                    val id = entry.string("id") ?: return@mapNotNull null
-                    val address = sessionAddresses.observeSubagent(parent, id, entry.string("mode"))
-                    queueStore.setSessionCapabilities(
-                        id,
-                        queueMutable = address?.queueMutable,
-                        running = entry.string("activity") == "running",
-                    )
-                    HarnessSubagentUi(
-                        id = id,
-                        title = entry.string("label") ?: id,
-                        statusLabel = entry.string("activity") ?: "inactive",
-                        detail = entry.string("mode"),
-                        canPrompt = entry.string("mode") == "continuable",
-                        canInterrupt = entry.string("activity") == "running"
-                    )
-                }
-                mutate { it.copy(extensions = it.extensions.copy(
-                    subagents = it.extensions.subagents.copy(
-                        children = children,
-                        activeCount = children.count { child -> child.statusLabel == "running" },
-                        agentNames = children.map(HarnessSubagentUi::title)
-                    )
-                )) }
-            }
+        val rows = readNativeHarnessSubagentRows(client, parent) ?: return
+        val children = rows.map { row ->
+            val address = sessionAddresses.observeSubagent(parent, row.id, row.mode)
+            queueStore.setSessionCapabilities(row.id, queueMutable = address?.queueMutable, running = row.running)
+            HarnessSubagentUi(
+                id = row.id,
+                title = row.label,
+                statusLabel = if (row.running) "running" else "inactive",
+                detail = row.mode,
+                canPrompt = row.mode == "continuable",
+                canInterrupt = row.running
+            )
         }
+        mutate { it.copy(extensions = it.extensions.copy(
+            subagents = it.extensions.subagents.copy(
+                children = children,
+                activeCount = children.count { child -> child.statusLabel == "running" },
+                agentNames = children.map(HarnessSubagentUi::title)
+            )
+        )) }
     }
 
     private suspend fun promptSubagent(childSessionId: String) {
@@ -1892,10 +1631,12 @@ class NativeHarnessController(
                 "SUBAGENT_ADDRESS_UNAVAILABLE",
                 "The selected subagent address is not available yet",
             )
+        val promptedSession = state.value.selectedSessionId
+        val promptedText = state.value.composerText
         val content = buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
-                put("text", state.value.composerText)
+                put("text", promptedText)
             })
         }
         when (val result = promptNativeHarnessSession(
@@ -1906,7 +1647,7 @@ class NativeHarnessController(
             clientTimeZone = TimeZone.getDefault().id,
         )) {
             is HarnessRpcResult.Failure -> reportFailure(result.error.code, result.error.message)
-            is HarnessRpcResult.Success -> mutate { it.copy(composerText = "") }
+            is HarnessRpcResult.Success -> mutate { it.withSubmittedComposerCleared(promptedSession, promptedText) }
         }
     }
 
@@ -1928,13 +1669,6 @@ class NativeHarnessController(
         when (type) {
             "baseline" -> {
                 val value = frame.objectValue("value") ?: return
-                val jobsBySession = value.objectValue("jobs")
-                if (jobsBySession != null) {
-                    state.value.selectedSessionId?.let { selected ->
-                        val rows = parseHarnessJobsForSession(jobsBySession, selected, jobs)
-                        mutate { it.copy(extensions = it.extensions.copy(jobs = rows)) }
-                    }
-                }
                 value.objectValue("projections")?.forEach { (sessionId, projection) ->
                     val projectionObject = projection.jsonObjectOrNull() ?: return@forEach
                     val projectionValues = projectionObject.objectValue("values")
@@ -1953,33 +1687,35 @@ class NativeHarnessController(
                 val selectedPermission = selected
                     ?.let { selectedProjectionValues?.get("permissions") }
                 permissionActions.applyProjection(selectedPermission)
+                planSubagentActions.applyPlanProjection(selectedProjectionValues?.get("plan"))
                 val selectedQueue = selected?.let(queueStore::items).orEmpty()
                 mutate { it.withHarnessUsage(selectedUsage).copy(queue = selectedQueue) }
             }
-            "jobs" -> {
-                val sessionId = frame.string("sessionId") ?: return
-                if (sessionId == state.value.selectedSessionId) {
-                    val jobs = frame.objectArray("jobs").map { parseHarnessJob(it, jobs) }
-                    mutate { it.copy(extensions = it.extensions.copy(jobs = jobs)) }
-                }
-            }
             "projection" -> {
+                // DSH 0.2.2: one frame per committed event carries `changes: [{key, val}]` (absent key = unchanged).
                 val sessionId = frame.string("sessionId") ?: return
-                val key = frame.string("key") ?: return
-                val value = frame.jsonObjectOrNull()?.get("value") ?: JsonNull
-                if (key == "goal") {
-                    publishGoal(sessionId, goalStore.applyProjection(sessionId, value))
-                }
-                if (key == "permissions" && sessionId == state.value.selectedSessionId) {
-                    permissionActions.applyProjection(value)
-                }
                 val sequence = frame.long("seq")
-                val queueAccepted = sequence != null &&
-                    queueStore.applyProjection(sessionId, sequence, key, value)
-                if (sessionId == state.value.selectedSessionId) {
-                    mutate { current ->
-                        val next = current.withHarnessProjection(key, value)
-                        if (queueAccepted) next.copy(queue = queueStore.items(sessionId)) else next
+                val changes = frame.jsonObjectOrNull()?.objectArray("changes").orEmpty()
+                changes.forEach { change ->
+                    val key = change.string("key") ?: return@forEach
+                    val value = change["val"] ?: JsonNull
+                    if (key == "goal") {
+                        publishGoal(sessionId, goalStore.applyProjection(sessionId, value))
+                    }
+                    if (key == "permissions" && sessionId == state.value.selectedSessionId) {
+                        permissionActions.applyProjection(value)
+                    }
+                    if (key == "plan" && sessionId == state.value.selectedSessionId) {
+                        planSubagentActions.applyPlanProjection(value)
+                    }
+                    val queueAccepted = sequence != null &&
+                        queueStore.applyProjection(sessionId, sequence, key, value)
+                    if (sessionId == state.value.selectedSessionId) {
+                        mutate { current ->
+                            val next = current.withHarnessProjection(key, value)
+                            if (queueAccepted) next.copy(queue = queueStore.items(sessionId)) else next
+                        }
+                        if (key == "subagentCatalog") refreshSubagents()
                     }
                 }
             }
@@ -2052,6 +1788,11 @@ class NativeHarnessController(
 
     private suspend fun applyFollowFrame(sessionId: String, frame: JsonElement) {
         if (state.value.selectedSessionId != sessionId) return
+        // Buffered stream text must land before any other transcript mutation (ordering).
+        when (frame.string("type")) {
+            "snapshot" -> assistantStreamUi.discard(sessionId)
+            "event" -> assistantStreamUi.flush(sessionId)
+        }
         when (frame.string("type")) {
             "snapshot" -> {
                 eventSequencer.advance(sessionId, frame.long("cursor"))
@@ -2086,6 +1827,9 @@ class NativeHarnessController(
                         structuredTranscript = harnessParseStructuredRecords(rawRecords),
                         structuredDetail = current.structuredDetail.copy(generation = current.structuredDetail.generation + 1, itemId = null, page = null, isLoading = false),
                         tokenUsage = usage,
+                        agentPresets = current.agentPresets.copy(
+                            sessionPresetId = projectionValues?.string("agentPreset") ?: header?.string("agentPreset"),
+                        ),
                         contextPressure = usage?.contextPressure,
                         contextBreakdown = usage?.contextBreakdown,
                         sessionStats = usage?.sessionStats,
@@ -2103,6 +1847,7 @@ class NativeHarnessController(
                     )
                 }
                 permissionActions.applyProjection(permission)
+                planSubagentActions.applyPlanProjection(projectionValues?.get("plan"))
                 commandHistoryActions.applySnapshot(sessionId, rawRecords, frame.long("cursor"), hasMore)
                 active?.let { attempt ->
                     val stream = harnessCompactedStreamText(attempt.objectArray("stream"))
@@ -2137,7 +1882,8 @@ class NativeHarnessController(
                             event,
                         ),
                         structuredDetail = current.structuredDetail.copy(generation = current.structuredDetail.generation + 1, itemId = null, page = null, isLoading = false),
-                        tokenUsage = parsed?.usage ?: current.tokenUsage,
+                        // Per-turn/attempt usage stays on the transcript item; session totals come only
+                        // from the snapshot and the `tokenUsage` projection.
                         queue = if (runningChange != null) queueStore.items(sessionId) else current.queue,
                         canCancelTurn = runningChange ?: current.canCancelTurn,
                         isStoppingTurn = current.isStoppingTurn && runningChange != false,
@@ -2176,7 +1922,7 @@ class NativeHarnessController(
     }
 
     private suspend fun mutate(transform: (NativeHarnessUiState) -> NativeHarnessUiState) {
-        stateLock.withLock { mutableState.update(transform) }
+        stateLock.withLock { mutableState.update { previous -> transform(previous).reconcileComposerDrafts(previous) } }
     }
 
     private suspend fun emitDiagnostic(
@@ -2222,7 +1968,11 @@ class NativeHarnessController(
                 notice = HarnessNoticeUi(
                     titleRes = R.string.harness_notice_error,
                     message = message.takeUnless { messageResource != null },
-                    messageRes = messageResource
+                    messageRes = messageResource,
+                    // The gateway copy names the sanitized host code so a rejection is diagnosable.
+                    messageArgs = if (messageResource == R.string.harness_gateway_rejected) {
+                        listOf(code.filter { it.isLetterOrDigit() || it in "/_.-:" }.take(64))
+                    } else emptyList()
                 )
             )
         }

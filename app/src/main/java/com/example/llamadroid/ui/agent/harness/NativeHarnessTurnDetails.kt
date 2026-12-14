@@ -499,7 +499,7 @@ private fun updateTurnBranchState(
     if (tail.turn != turn) row else row.copy(turnTail = tail.copy(branchUnavailable = true))
 }
 
-private data class NativeHarnessEventEnvelope(
+internal data class NativeHarnessEventEnvelope(
     val sequence: Long,
     val time: Long?,
     val type: String,
@@ -507,7 +507,7 @@ private data class NativeHarnessEventEnvelope(
     val surfaceOp: String?,
 )
 
-private fun nativeHarnessEventEnvelope(record: JsonObject): NativeHarnessEventEnvelope? {
+internal fun nativeHarnessEventEnvelope(record: JsonObject): NativeHarnessEventEnvelope? {
     val event = record.objectValue("event") ?: record
     val type = event.string("type") ?: return null
     val data = event.objectValue("data") ?: return null
@@ -598,7 +598,7 @@ private fun projectNativeHarnessTurnTiming(
 
 private data class TimingReading(val ttftMs: Long?, val decodeMs: Long?)
 
-private fun projectNativeHarnessTurnUsage(
+internal fun projectNativeHarnessTurnUsage(
     events: List<NativeHarnessEventEnvelope>,
 ): HarnessTokenUsageUi? {
     if (events.none { it.type == "turn/start" } || events.none { it.type == "turn/end" }) return null
@@ -685,9 +685,8 @@ private fun aggregateNativeHarnessUsage(
     val total = safeSum(attempts.map { it.total }) ?: return null
     val cacheRead = attempts.map { it.cacheRead }.takeIf { it.all { value -> value != null } }
         ?.map { it!! }?.let(::safeSum) ?: 0L
-    val cacheWrite = attempts.map { it.cacheWrite }.takeIf { it.all { value -> value != null } }
-        ?.map { it!! }?.let(::safeSum) ?: 0L
-    val cacheMetricsKnown = attempts.all { it.cacheRead != null && it.cacheWrite != null }
+    val cacheWrite = safeSum(attempts.map { it.cacheWrite ?: 0L }) ?: 0L
+    val cacheMetricsKnown = attempts.all { it.cacheRead != null }
     val reasoning = attempts.map { it.reasoning }.takeIf { it.all { value -> value != null } }
         ?.map { it!! }?.let(::safeSum)
     return HarnessTokenUsageUi(
@@ -729,10 +728,10 @@ private fun nativeHarnessUsageFromEvent(event: NativeHarnessEventEnvelope): Nati
         val exact = usage.long("totalTokens")?.takeIf { it >= 0L } ?: return null
         val exactPrompt = exact - output
         if (exactPrompt < 0L || exactPrompt < knownPrompt) return null
-        if (cacheRead != null && cacheWrite != null && exactPrompt != knownPrompt) return null
+        if (cacheRead != null && exactPrompt != knownPrompt) return null
         exact
     } else {
-        if (cacheRead == null || cacheWrite == null) return null
+        if (cacheRead == null) return null
         knownPrompt.checkedAdd(output) ?: return null
     }
     if (total < output) return null

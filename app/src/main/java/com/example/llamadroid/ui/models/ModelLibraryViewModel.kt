@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.llamadroid.R
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.db.ModelBundleItemEntity
 import com.example.llamadroid.data.db.ModelEntity
@@ -36,7 +37,8 @@ import java.io.File
 
 data class ModelLibraryMessage(
     val code: ModelLibraryErrorCode,
-    val success: Boolean = false
+    val success: Boolean = false,
+    @androidx.annotation.StringRes val successTextRes: Int? = null
 )
 
 /**
@@ -371,6 +373,7 @@ class ModelLibraryViewModel(
 
     fun roleForModel(model: ModelEntity): String? = when (model.type) {
         ModelType.LLM -> "llm"
+        ModelType.LLM_ENGRAM -> "engram_table"
         ModelType.VISION -> "llm_vision"
         ModelType.SD_CHECKPOINT -> "checkpoint"
         ModelType.SD_UPSCALER -> "upscaler"
@@ -443,8 +446,15 @@ class ModelLibraryViewModel(
 
     /** Removes a completed Unknown payload after the card's explicit confirmation. */
     fun discardArtifact(artifactId: String) {
-        runPersistentOperation(operationKey = "discard-artifact:$artifactId", success = null,
-            allowWhileBusy = true) {
+        runPersistentOperation(
+            operationKey = "discard-artifact:$artifactId",
+            success = ModelLibraryMessage(
+                ModelLibraryErrorCode.ARTIFACT_DISCARD_FAILED,
+                success = true,
+                successTextRes = R.string.model_library_discard_artifact_done
+            ),
+            allowWhileBusy = true
+        ) {
             repository.discardPendingArtifact(appContext, artifactId).getOrThrow()
         }
     }

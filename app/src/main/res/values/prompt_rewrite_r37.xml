@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prompt_rewrite_button_positive">Rewrite the prompt</string>
+    <string name="prompt_rewrite_button_negative">Rewrite the negative prompt</string>
+    <string name="prompt_rewrite_negative_ignored">This model ignores negative prompts</string>
+    <string name="prompt_rewrite_picker_title">Choose a server to rewrite the prompt</string>
+    <string name="prompt_rewrite_dialog_title">Rewrite the prompt</string>
+    <string name="prompt_rewrite_dialog_title_negative">Rewrite the negative prompt</string>
+    <string name="prompt_rewrite_guide_label">Style guide: %1$s</string>
+    <string name="prompt_rewrite_starting_server">Starting %1$s…</string>
+    <string name="prompt_rewrite_generating">Rewriting…</string>
+    <string name="prompt_rewrite_original">Original</string>
+    <string name="prompt_rewrite_rewritten">Rewritten (English)</string>
+    <string name="prompt_rewrite_original_show">Show original</string>
+    <string name="prompt_rewrite_original_hide">Hide original</string>
+    <string name="prompt_rewrite_replace">Replace</string>
+    <string name="prompt_rewrite_try_again">Try again</string>
+    <string name="prompt_rewrite_cancel">Cancel</string>
+    <string name="prompt_rewrite_failed">Rewrite failed: %1$s</string>
+    <string name="prompt_rewrite_undo_hint">Prompt replaced.</string>
+    <string name="prompt_rewrite_undo">Undo</string>
+</resources>

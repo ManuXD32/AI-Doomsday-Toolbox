@@ -53,6 +53,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.llamadroid.R
+import com.example.llamadroid.prompt.rewrite.PromptRewriteMode
+import com.example.llamadroid.prompt.rewrite.PromptRewriteTarget
+import com.example.llamadroid.sd.resolvedSdFamily
+import com.example.llamadroid.ui.ai.promptrewrite.PromptRewriteRow
+import com.example.llamadroid.ui.ai.promptrewrite.sdRewriteContext
 import com.example.llamadroid.data.easy.EasyImageEngine
 import com.example.llamadroid.data.easy.EasyModeSettings
 import com.example.llamadroid.data.easy.EasyModelCatalog
@@ -60,6 +65,7 @@ import com.example.llamadroid.data.easy.coerceEasyImageSize
 import com.example.llamadroid.data.easy.easySizeLabel
 import com.example.llamadroid.sd.SdRamDecision
 import com.example.llamadroid.sd.SdRamGate
+import com.example.llamadroid.onnx.qnn.toOnnxConfig
 import com.example.llamadroid.service.OnnxImageGenerationService
 import com.example.llamadroid.service.OnnxImageGenerationState
 import com.example.llamadroid.service.OnnxImageGenerationStateStore
@@ -237,16 +243,31 @@ fun EasyImagesTab(onOpenModels: () -> Unit, onOpenGallery: () -> Unit) {
                             }
                         }
                         EasyImageEngine.ONNX -> {
-                            val config = buildEasyOnnxConfig(context, current, text, chosenSize)
                             onnxHolder.easyOrigin.value = true
                             onnxHolder.updateState(
                                 OnnxImageGenerationState.Preparing(preparingText)
                             )
-                            startupGuard.run("easy_onnx_image_start") {
-                                context.startForegroundService(
-                                    OnnxImageGenerationService.createStartIntent(context, config)
+                            if (current.isQnnNpu()) {
+                                // Snapdragon NPU bundle: same holder and gallery, own runner.
+                                val qnnConfig = buildEasyQnnRequest(context, current, text).toOnnxConfig()
+                                startupGuard.run("easy_qnn_image_start") {
+                                    context.startForegroundService(
+                                        OnnxImageGenerationService.createStartIntent(context, qnnConfig)
+                                    )
+                                }
+                            } else {
+                                val onnxBackend = resolveEasyOnnxBackend(
+                                    saved = com.example.llamadroid.onnx.OnnxImageGenPrefs.backend(context),
+                                    nnapiAvailable = com.example.llamadroid.onnx.detectOnnxRuntimeFeatureSupport().nnapi
                                 )
+                                val config = buildEasyOnnxConfig(context, current, text, chosenSize, onnxBackend)
+                                startupGuard.run("easy_onnx_image_start") {
+                                    context.startForegroundService(
+                                        OnnxImageGenerationService.createStartIntent(context, config)
+                                    )
+                                }
                             }
+                            Unit
                         }
                     }
                 }.onFailure { error ->
@@ -285,7 +306,7 @@ fun EasyImagesTab(onOpenModels: () -> Unit, onOpenGallery: () -> Unit) {
                 }
             }
         } else {
-            val name = selection.entry?.let { easyEntryName(it) } ?: selection.main.filename
+            val name = selection.entry?.let { easyEntryName(it) } ?: easyLocalImageDisplayName(selection.main)
             AssistChip(
                 onClick = onOpenModels,
                 label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -314,6 +335,25 @@ fun EasyImagesTab(onOpenModels: () -> Unit, onOpenGallery: () -> Unit) {
             enabled = !busy,
             placeholder = { Text(stringResource(R.string.easy_images_prompt_hint)) }
         )
+        if (selection != null) {
+            val rewriteContext = remember(selection.id, preset) {
+                val (family, variant) = selection.main.resolvedSdFamily()
+                sdRewriteContext(
+                    family = family,
+                    variant = variant,
+                    modelName = selection.main.filename,
+                    mode = PromptRewriteMode.TEXT_TO_IMAGE,
+                    cfgScale = preset?.cfgScale
+                )
+            }
+            PromptRewriteRow(
+                target = PromptRewriteTarget.POSITIVE,
+                text = prompt,
+                context = rewriteContext,
+                enabled = !busy,
+                onReplace = { prompt = it }
+            )
+        }
 
         if (preset != null) {
             Text(

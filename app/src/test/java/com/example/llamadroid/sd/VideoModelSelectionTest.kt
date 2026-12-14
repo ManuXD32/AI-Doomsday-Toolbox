@@ -140,7 +140,7 @@ class VideoModelSelectionTest {
         assertEquals(0, wanCard.missingFiles)
         val lingCard = cards.first { it.bundleId == "lingbot-phone" }
         assertFalse(lingCard.installed)
-        assertEquals(3, lingCard.missingFiles)
+        assertEquals(4, lingCard.missingFiles)
         assertNull(lingCard.mainPath)
         assertNotNull(cards.last().title)
         assertNull(cards.last().bundleId)
@@ -156,5 +156,43 @@ class VideoModelSelectionTest {
         val selection = resolve(main, installed)!!
         assertEquals("local-video", selection.bundleId)
         assertEquals(SdVideoFamily.WAN, selection.family)
+    }
+
+    @Test
+    fun switchingFromLingBotToWanResetsPromptFormatAndFamilyGatedValues() {
+        val lb = bundle("lingbot-phone")
+        val lbInstalled = install(lb)
+        val lbSelection = resolve(lbInstalled.pathOf("lingbot-dense-13b", lb), lbInstalled)!!
+        val lingBot = VideoRuntimeOptions().withSelection(lbSelection).copy(
+            lingBotPromptJson = "{\"caption\":{}}",
+            videoInputs = SdVideoInputs(initImagePath = "/in.png", referenceVideos = listOf("/ref.mp4"))
+        )
+        assertEquals(SdVideoPromptFormat.LINGBOT_CAPTION_JSON, lingBot.promptFormat)
+
+        val wb = bundle("local-video")
+        val wInstalled = install(wb).map { if (it.type == ModelType.SD_DIFFUSION) it.copy(sdFamily = "wan") else it }
+        val wanSelection = resolve(wInstalled.pathOf("wan22-ti2v-q4", wb), wInstalled)!!
+        val wan = lingBot.withSelection(wanSelection)
+        assertEquals(SdVideoFamily.WAN, wan.videoFamily)
+        assertEquals(SdVideoPromptFormat.PLAIN, wan.promptFormat)
+        assertNull(wan.lingBotPromptJson)
+        assertTrue(SdVideoFamilyProfiles.resolve(SdVideoFamily.WAN, wan.videoVariant).supports(wan.workflow!!))
+        assertTrue(wan.videoInputs.referenceVideos.isEmpty())
+        assertEquals("/in.png", wan.videoInputs.initImagePath)
+    }
+
+    @Test
+    fun sanitizedForFamilyDropsUnsupportedWorkflowAndIsIdempotent() {
+        val stale = VideoRuntimeOptions(
+            videoFamily = SdVideoFamily.ANIMATEDIFF,
+            workflow = SdVideoWorkflow.FIRST_LAST_FRAME,
+            videoInputs = SdVideoInputs(endImagePath = "/end.png"),
+            promptFormat = SdVideoPromptFormat.LINGBOT_CAPTION_JSON
+        )
+        val clean = stale.sanitizedForFamily()
+        assertEquals(SdVideoWorkflow.TEXT_TO_VIDEO, clean.workflow)
+        assertNull(clean.videoInputs.endImagePath)
+        assertEquals(SdVideoPromptFormat.PLAIN, clean.promptFormat)
+        assertEquals(clean, clean.sanitizedForFamily())
     }
 }

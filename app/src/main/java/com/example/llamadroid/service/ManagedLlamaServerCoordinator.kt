@@ -8,7 +8,6 @@ import com.example.llamadroid.data.HttpEndpointUrlSupport
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.model.LlamaServerCardEntity
 import com.example.llamadroid.data.repository.launchProfileForCard
-import com.example.llamadroid.service.ram.LocalModelRamRefusal
 import com.example.llamadroid.service.ram.LocalModelRamStep
 import com.example.llamadroid.util.NativeProcessCleanup
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +19,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -92,8 +90,7 @@ class ManagedLlamaServerCoordinator(
         }
     }
 
-    /** [allowLowRam] skips the refusal of the RAM check (the user confirmed "Start anyway"). */
-    suspend fun prepare(cardId: Long, onStatus: (String) -> Unit = {}, allowLowRam: Boolean = false): ManagedLlamaServerInfo =
+    suspend fun prepare(cardId: Long, onStatus: (String) -> Unit = {}): ManagedLlamaServerInfo =
         withContext(Dispatchers.IO) {
             withTimeoutOrNull(READY_TIMEOUT_MS + 10_000L) {
                 val usage = LlamaServerUsageLease(context, "card:$cardId", this)
@@ -136,14 +133,8 @@ class ManagedLlamaServerCoordinator(
                             }
                         }
                         if (!joining) {
-                            try {
-                                LocalModelRamStep(context, states, owners).ensureRoom(profile, card.sessionId, allowLowRam) {
-                                    onStatus(context.getString(R.string.local_model_ram_freeing))
-                                }
-                            } catch (refusal: LocalModelRamRefusal) {
-                                throw ManagedLlamaServerException(CODE_INSUFFICIENT_RAM, context.getString(
-                                    R.string.local_model_ram_insufficient,
-                                    gbText(refusal.neededBytes), gbText(refusal.availableBytes)))
+                            LocalModelRamStep(context, states, owners).ensureRoom(profile, card.sessionId, startingName = card.name) {
+                                onStatus(context.getString(R.string.local_model_ram_freeing))
                             }
                         }
                         onStatus(context.getString(R.string.managed_llama_starting))
@@ -176,7 +167,7 @@ class ManagedLlamaServerCoordinator(
                                     return@withLock ready(card, launched, launchedUrl)
                             }
                             if (current?.status == LlamaServerSessionStatus.ERROR && current.updatedAt >= failureAfter) {
-                                fail("MANAGED_START_FAILED")
+                                fail("MANAGED_START_FAILED", current.error)
                             }
                             delay(500)
                         }
@@ -216,7 +207,8 @@ class ManagedLlamaServerCoordinator(
             ?: fail("MANAGED_NO_FREE_PORT")
     }
 
-    private fun fail(code: String): Nothing = throw ManagedLlamaServerException(code, context.getString(when (code) {
+    /** [detail] is the session's own refusal text (preflight gates); a bare exception class name is not shown. */
+    private fun fail(code: String, detail: String? = null): Nothing = throw ManagedLlamaServerException(code, detail?.takeIf { it.isNotBlank() && it.contains(' ') } ?: context.getString(when (code) {
         "MANAGED_CARD_MISSING" -> R.string.managed_llama_card_missing
         "MANAGED_PRESET_MISSING" -> R.string.managed_llama_preset_missing
         "MANAGED_MODEL_MISSING" -> R.string.managed_llama_model_missing
@@ -227,12 +219,7 @@ class ManagedLlamaServerCoordinator(
         else -> R.string.managed_llama_start_failed
     }))
 
-    private fun gbText(bytes: Long): String =
-        String.format(Locale.getDefault(), "%.1f GB", bytes.coerceAtLeast(0L) / (1024.0 * 1024.0 * 1024.0))
-
     companion object {
-        /** Thrown when the model does not fit in free RAM; the servers screen offers "Start anyway". */
-        const val CODE_INSUFFICIENT_RAM = "MANAGED_INSUFFICIENT_RAM"
         internal val creationLock = Mutex()
         private val startLocks = ConcurrentHashMap<Long, Mutex>()
         private const val READY_TIMEOUT_MS = 180_000L

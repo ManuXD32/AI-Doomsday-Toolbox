@@ -80,7 +80,7 @@ object OnnxTtsGenerationStateStore {
     }
 }
 
-class OnnxTtsGenerationService : Service() {
+class OnnxTtsGenerationService : com.example.llamadroid.util.LocalizedService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var activeJob: Job? = null
     private var notificationTaskId: Int? = null

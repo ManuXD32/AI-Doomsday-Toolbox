@@ -3,7 +3,7 @@
     <string name="harness_review_title">Revisión del proyecto</string>
     <string name="harness_review_refresh">Actualizar</string>
     <string name="harness_review_deliverables">Archivos entregados</string>
-    <string name="harness_review_changes">Cambios del espacio de trabajo</string>
+    <string name="harness_review_changes">Cambios del proyecto</string>
     <string name="harness_review_no_changes">No hay cambios disponibles</string>
     <string name="harness_review_no_deliverables">No hay archivos entregados</string>
     <string name="harness_review_diff">Diff</string>

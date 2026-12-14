@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="harness_tab_runtime">Runtime</string>
     <string name="harness_runtime_shortcut">Runtime: %1$s</string>
     <string name="harness_runtime_open_tab">Open</string>
     <string name="harness_runtime_error_code">Error code: %1$s</string>

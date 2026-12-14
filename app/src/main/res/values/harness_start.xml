@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Harness start screen (shown while the runtime is not running) -->
+    <string name="harness_start_title">Harness on this phone</string>
+    <string name="harness_start_subtitle">Runs inside the app. No computer needed.</string>
+    <string name="harness_start_environment_default">Built-in harness</string>
+    <string name="harness_start_version_unknown">Version not recorded yet</string>
+    <string name="harness_start_button">Start Harness</string>
+    <string name="harness_start_button_starting">Starting…</string>
+    <string name="harness_start_button_stopping">Stopping…</string>
+    <string name="harness_start_button_updating">Updating…</string>
+    <string name="harness_start_booting">Starting the harness. The first start can take a minute.</string>
+    <string name="harness_start_stopping">Stopping the harness…</string>
+    <string name="harness_start_error_title">The harness did not start</string>
+    <string name="harness_start_error_interrupted_title">The harness stopped unexpectedly</string>
+    <string name="harness_start_error_code">Error code: %1$s</string>
+    <string name="harness_start_retry">Try again</string>
+    <string name="harness_start_view_log">View log</string>
+    <string name="harness_environment_more_actions">More environment actions</string>
+    <string name="harness_environment_create_empty">Create environment</string>
+    <string name="harness_environment_switch">Switch environment</string>
+    <string name="harness_environment_picker_title">Choose environment</string>
+    <string name="harness_start_manage_environments">Manage environments</string>
+    <string name="harness_start_update_required_title">Update required to start</string>
+    <string name="harness_start_update_failed">The update did not complete. Your previous version was kept.</string>
+    <string name="harness_installations_update">Update Harness</string>
+    <string name="harness_installations_version">Version %1$s</string>
+    <string name="harness_installations_update_available">Update available</string>
+
+    <!-- Sessions drawer v2 -->
+    <string name="harness_drawer_group_by_project">Group by project</string>
+    <string name="harness_drawer_all_projects">All projects</string>
+    <string name="harness_drawer_start_task_choose_project">Choose project</string>
+    <string name="harness_drawer_no_project">No project</string>
+    <string name="harness_drawer_stop_harness">Stop Harness</string>
+    <string name="harness_drawer_environment_details">Environment details</string>
+    <string name="harness_drawer_row_menu">Chat actions</string>
+    <string name="harness_drawer_rename_title">Rename chat</string>
+</resources>

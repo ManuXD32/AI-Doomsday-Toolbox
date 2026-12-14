@@ -76,6 +76,7 @@ internal fun FullHfRepositoryBrowser(repositoryId: String, family: ModelFamily, 
     var queued by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<ModelLibraryErrorCode?>(null) }
     var selectedPaths by rememberSaveable(repositoryId) { mutableStateOf<List<String>>(emptyList()) }
+    val selectedItems = remember(repositoryId) { mutableMapOf<String, com.example.llamadroid.data.api.HfTreeItemDto>() }
     val storageGroup = rememberSaveable(repositoryId) { UUID.randomUUID().toString() }
     val requestEpoch = remember { AtomicLong(0L) }
 
@@ -169,6 +170,7 @@ internal fun FullHfRepositoryBrowser(repositoryId: String, family: ModelFamily, 
                         val action = if (directory) Modifier.clickable(role = Role.Button) { openFolder(item.path) }
                             else Modifier.toggleable(checked, enabled = !queueing, role = Role.Checkbox) {
                                 selectedPaths = if (it) {
+                                    selectedItems[item.path] = item
                                     (selectedPaths + item.path).distinct()
                                 } else {
                                     selectedPaths - item.path
@@ -216,7 +218,9 @@ internal fun FullHfRepositoryBrowser(repositoryId: String, family: ModelFamily, 
                             val token = preferences.getString("hugging_face_token", "").orEmpty().takeIf { it.isNotBlank() }
                             for (path in files) {
                                 val source = repository.saveSource(ModelSourceDraft(family,
-                                    hfSelectedFileUrl(repositoryId, pinned, path), label = path)).getOrThrow()
+                                    hfSelectedFileUrl(repositoryId, pinned, path), label = path,
+                                    expectedSha256 = selectedItems[path]?.lfs?.oid?.lowercase()?.takeIf { it.matches(Regex("[a-f0-9]{64}")) },
+                                    expectedSizeBytes = selectedItems[path]?.let { it.lfs?.size ?: it.size }?.takeIf { it > 0 })).getOrThrow()
                                 repository.startCustomDownload(context, source.id, family, role = null,
                                     bearerToken = token, storageGroup = storageGroup).getOrThrow()
                                 withContext(Dispatchers.Main) {

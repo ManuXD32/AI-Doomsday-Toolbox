@@ -308,6 +308,10 @@ private val WORLD_LANGUAGES = setOf("html", "htm", "js", "javascript", "jsx", "m
 
 // ─── Code Block Composable ───────────────────────────────────────────────────
 
+/** Fences without a programming language (or tagged as prose) hold text, not code, so they wrap. */
+internal fun markdownCodeBlockWrapsProse(language: String): Boolean =
+    language.trim().lowercase() in setOf("", "text", "txt", "plain", "plaintext", "markdown", "md")
+
 @Composable
 private fun CodeBlockView(block: MdBlock.CodeBlock, streaming: Boolean = false) {
     val context = LocalContext.current
@@ -434,19 +438,21 @@ private fun CodeBlockView(block: MdBlock.CodeBlock, streaming: Boolean = false) 
                 )
             } else {
                 // Bounded body: both axes scroll inside, so a huge block never makes the chat item enormous.
+                // Prose fences (plans, notes) wrap instead of running off the right edge.
+                val wrapProse = markdownCodeBlockWrapsProse(block.language)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
                         .verticalScroll(codeVScrollState)
-                        .horizontalScroll(codeScrollState)
+                        .then(if (wrapProse) Modifier else Modifier.horizontalScroll(codeScrollState))
                 ) {
                     SelectionContainer {
                         Text(
                             text = block.code,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
-                            softWrap = false,
+                            softWrap = wrapProse,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(12.dp),
                             lineHeight = 18.sp

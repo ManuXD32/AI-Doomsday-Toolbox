@@ -1,5 +1,6 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,7 @@ enum class NativeHarnessStructuredToolStatus {
 }
 
 /** Metadata only; attachment bytes remain behind the existing authenticated viewer. */
+@Immutable
 data class NativeHarnessTranscriptAttachment(
     val attachmentId: String,
     val name: String?,
@@ -41,6 +43,8 @@ data class NativeHarnessTranscriptAttachment(
     val height: Int? = null,
     /** The current Session attachment RPC serves durable images, not files. */
     val canOpen: Boolean,
+    /** Full wire `ImageAttachmentRef`; DSH 0.2.2 `session/attachment` verifies the complete reference. */
+    val ref: JsonObject? = null,
 )
 
 sealed interface NativeHarnessStructuredTranscriptPart {
@@ -92,6 +96,7 @@ data class NativeHarnessStructuredTranscriptDetailPage(
     val hasNext: Boolean get() = pageIndex + 1 < pageCount
 }
 
+@Immutable
 data class NativeHarnessStructuredTranscriptItem(
     val id: String,
     val sequence: Long,
@@ -104,8 +109,16 @@ data class NativeHarnessStructuredTranscriptItem(
     val turn: Int? = null,
     val step: Int? = null,
     val skillNames: Set<String> = emptySet(),
+    /** Event duration in milliseconds when the Harness reports one (grouped tool-call rows). */
+    val timeMs: Long? = null,
+    /** Epoch time of the event that produced this row (a tool call's start); used to derive [timeMs]. */
+    val eventTimeMs: Long? = null,
     val surfaceOp: String? = null,
     val sourceKind: String? = null,
+    /** `source.form` of a reminder/system-note row (for example inline or attachment). */
+    val sourceForm: String? = null,
+    /** `source.summary`: short label for a system reminder row. */
+    val sourceSummary: String? = null,
     /** Source name retained so incremental skill batches can be reprojected. */
     val sourceName: String? = null,
     /** Present only on the final text-bearing assistant row of a closed turn. */
@@ -162,6 +175,7 @@ internal fun parseNativeHarnessStructuredTranscript(
                             ),
                         ),
                         detailRef = NativeHarnessTranscriptDetailRef.SessionEvents(listOf(sequence)),
+                        eventTimeMs = structuredEventTimeMs(event, data),
                         isExpandable = true,
                     )
                     appendStructuredRow(rows, toolRows, callId, row)
@@ -182,6 +196,8 @@ internal fun parseNativeHarnessStructuredTranscript(
                     val error = data.objectValue("error")
                     val isError = data.boolean("isError") == true ||
                         resultBlock?.boolean("isError") == true ||
+                        // DSH 0.2.2 puts the flag on the tool message itself (`data.message.isError`).
+                        message?.boolean("isError") == true ||
                         error != null
                     val index = toolRows[callId]
                     if (index != null && index in rows.indices) {
@@ -190,6 +206,7 @@ internal fun parseNativeHarnessStructuredTranscript(
                         if (tool != null) {
                             rows[index] = existing.copy(
                                 sequence = sequence,
+                                timeMs = structuredDurationMs(event, data, existing.eventTimeMs),
                                 parts = listOf(
                                     tool.copy(
                                         status = if (isError) NativeHarnessStructuredToolStatus.ERROR
@@ -231,6 +248,8 @@ internal fun parseNativeHarnessStructuredTranscript(
                             label = fallbackName,
                             parts = listOf(fallbackTool),
                             detailRef = NativeHarnessTranscriptDetailRef.SessionEvents(listOf(sequence)),
+                            timeMs = structuredDurationMs(event, data, null),
+                            eventTimeMs = structuredEventTimeMs(event, data),
                             isExpandable = true,
                         ),
                     )
@@ -270,6 +289,9 @@ internal fun parseNativeHarnessStructuredTranscript(
                             detailRef = NativeHarnessTranscriptDetailRef.SessionEvents(listOf(sequence)),
                             surfaceOp = surfaceOp,
                             sourceKind = source?.string("kind")?.boundedToken(),
+                            sourceForm = source?.string("form")?.boundedToken(),
+                            sourceSummary = (source?.string("summary") ?: message.string("summary"))
+                                ?.trim()?.take(MAX_SOURCE_SUMMARY_CHARS)?.takeIf { it.isNotEmpty() },
                             sourceName = source?.string("name")?.boundedToken(),
                             isExpandable = true,
                         ),
@@ -332,6 +354,8 @@ internal fun mergeNativeHarnessStructuredTranscript(
                 return mergeNativeHarnessTurnDetails(current.toMutableList().also { rows ->
                     rows[index] = existing.copy(
                         sequence = incomingRow.sequence,
+                        timeMs = incomingRow.timeMs ?: incomingRow.eventTimeMs
+                            ?.let { end -> existing.eventTimeMs?.let { start -> (end - start).takeIf { it >= 0L } } },
                         parts = listOf(
                             incomingTool.copy(
                                 name = existingTool.name,
@@ -475,12 +499,34 @@ private data class NativeHarnessLiveSkillEntry(
     val name: String?,
 )
 
+/** USER rows injected by the Harness (reminders, plugin notes) rather than typed or a skill invocation. */
+internal val NativeHarnessStructuredTranscriptItem.isSystemReminder: Boolean
+    get() = role == HarnessTranscriptRole.USER &&
+        sourceKind != null && sourceKind != "user" && sourceKind != "skill-invocation"
+
 internal fun mergeNativeHarnessStructuredHistory(
     current: List<NativeHarnessStructuredTranscriptItem>,
     records: List<JsonObject>,
 ): List<NativeHarnessStructuredTranscriptItem> = records.fold(current) { rows, record ->
     mergeNativeHarnessStructuredTranscript(rows, record)
 }
+
+/** Epoch milliseconds of an event; the Harness stamps events with `time`. */
+private fun structuredEventTimeMs(event: JsonObject, data: JsonObject): Long? =
+    (event.long("time") ?: event.long("timestampMs") ?: data.long("time"))
+        ?.takeIf { it >= MIN_STRUCTURED_EPOCH_MS }
+
+/** Explicit duration reported by the Harness, else result time minus call time; null when unknown. */
+private fun structuredDurationMs(event: JsonObject, data: JsonObject, startMs: Long?): Long? {
+    (data.long("durationMs") ?: event.long("durationMs") ?: data.long("elapsedMs"))
+        ?.takeIf { it >= 0L }?.let { return it }
+    val end = structuredEventTimeMs(event, data) ?: return null
+    return startMs?.let { (end - it).takeIf { d -> d >= 0L } }
+}
+
+private const val MAX_SOURCE_SUMMARY_CHARS = 120
+
+private const val MIN_STRUCTURED_EPOCH_MS = 946_684_800_000L
 
 private fun mergeTranscriptDetailReferences(
     first: NativeHarnessTranscriptDetailRef?,
@@ -896,6 +942,7 @@ private fun parseAttachment(
         canOpen = image && mediaType != null && mediaType in setOf(
             "image/png", "image/jpeg", "image/webp", "image/gif",
         ),
+        ref = attachment,
     )
 }
 

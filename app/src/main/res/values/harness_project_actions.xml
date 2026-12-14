@@ -10,7 +10,7 @@
     <string name="harness_project_action_name_disclosure">This changes the display name only. The project folder stays unchanged.</string>
     <string name="harness_project_action_remove_description">Remove this project and its legacy conversations from the app. Harness conversation history is kept.</string>
     <string name="harness_project_action_folder_label">Project folder</string>
-    <string name="harness_project_action_thread_count">Threads: %1$d</string>
+    <string name="harness_project_action_thread_count">Chats: %1$d</string>
     <string name="harness_project_action_delete_files">Also delete project files</string>
     <string name="harness_project_action_delete_files_warning">This cannot be undone.</string>
     <string name="harness_project_action_remote_files_unavailable">Project files cannot be deleted from this action for remote projects.</string>
@@ -35,8 +35,8 @@
     <string name="harness_project_batch_selected_count" tools:ignore="PluralsCandidate">Selected: %1$d</string>
     <string name="harness_project_batch_remove">Remove selected</string>
     <string name="harness_project_action_batch_remove_title" tools:ignore="PluralsCandidate">Remove %1$d projects</string>
-    <string name="harness_project_action_batch_remove_description">Remove the selected projects from the app with one confirmation. Harness session history stays available.</string>
-    <string name="harness_project_action_batch_data_summary">Project records to remove: %1$d; legacy conversations to remove: %2$d; Harness sessions retained: %3$d.</string>
+    <string name="harness_project_action_batch_remove_description">Remove the selected projects from the app with one confirmation. Harness chats stay available.</string>
+    <string name="harness_project_action_batch_data_summary">Projects to remove: %1$d; old chats to remove: %2$d; Harness chats kept: %3$d.</string>
     <string name="harness_project_action_batch_delete_files">Also delete files for all selected local projects</string>
     <string name="harness_project_action_batch_delete_files_warning">This applies to every selected project and cannot be undone.</string>
     <string name="harness_project_action_batch_type_remove_prompt">Type REMOVE once to confirm deleting the selected project files.</string>

@@ -97,14 +97,12 @@ import com.example.llamadroid.ui.components.AppStatePanel
 import com.example.llamadroid.ui.components.AppTaskActionFooter
 import com.example.llamadroid.ui.navigation.Screen
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 private const val LEGACY_UPSCALE_UI_DIAGNOSTIC_SOURCE = "image_generation_ui"
 
@@ -187,10 +185,13 @@ fun LegacyUpscaleScreen(navController: NavController) {
                 uri = pendingFile.uri,
                 tempFileName = "legacy_upscale_shared_input.png"
             )
-            prepared?.let {
-                selectedImageUri = it.uri
-                selectedImagePath = it.path
-                imageResolution = it.resolution
+            if (prepared == null) {
+                errorMessage = resources.getString(R.string.imagegen_input_image_unreadable)
+            } else {
+                errorMessage = null
+                selectedImageUri = prepared.uri
+                selectedImagePath = prepared.path
+                imageResolution = prepared.resolution
             }
             GenerationDiagnosticsStore.recordBreadcrumb(
                 source = LEGACY_UPSCALE_UI_DIAGNOSTIC_SOURCE,
@@ -202,18 +203,21 @@ fun LegacyUpscaleScreen(navController: NavController) {
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = PickImageDocumentContract()
     ) { uri ->
         uri?.let { pickedUri ->
             val prepared = prepareLegacyUpscaleImageInputSync(
                 context = context,
                 uri = pickedUri,
-                tempFileName = "legacy_upscale_input.png"
+                tempFileName = "legacy_upscale_input"
             )
-            prepared?.let {
-                selectedImageUri = it.uri
-                selectedImagePath = it.path
-                imageResolution = it.resolution
+            if (prepared == null) {
+                errorMessage = resources.getString(R.string.imagegen_input_image_unreadable)
+            } else {
+                errorMessage = null
+                selectedImageUri = prepared.uri
+                selectedImagePath = prepared.path
+                imageResolution = prepared.resolution
             }
         }
     }
@@ -529,17 +533,10 @@ fun LegacyUpscaleScreen(navController: NavController) {
                                 shape = RoundedCornerShape(12.dp)
                             )
 
-                            val finalFactor = Math.pow(upscaleFactor.toDouble(), upscaleRepeats.toDouble()).toInt()
-                            val baseSize = 512
-                            val (outputW, outputH, fittedW, fittedH) = if (imageResolution != null) {
-                                val (origW, origH) = imageResolution!!
-                                val scale = baseSize.toFloat() / max(origW, origH)
-                                val fitW = (origW * scale).toInt()
-                                val fitH = (origH * scale).toInt()
-                                listOf(fitW * finalFactor, fitH * finalFactor, fitW, fitH)
-                            } else {
-                                listOf(baseSize * finalFactor, baseSize * finalFactor, baseSize, baseSize)
-                            }
+                            // The upscaler enlarges the original pixels directly (no fit to 512 first), so the
+                            // output is the original size times the final factor; unknown size shows the factor only.
+                            val finalFactor = sdEnlargeFinalFactor(upscaleFactor, upscaleRepeats)
+                            val enlargedSize = sdEnlargeOutputSize(imageResolution, upscaleFactor, upscaleRepeats)
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -562,19 +559,21 @@ fun LegacyUpscaleScreen(navController: NavController) {
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(stringResource(R.string.imagegen_output_res))
-                                        Text(
-                                            "${outputW} × ${outputH}",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                                        )
+                                    if (enlargedSize != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(stringResource(R.string.imagegen_output_res))
+                                            Text(
+                                                "${enlargedSize.first} × ${enlargedSize.second}",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                        }
                                     }
                                     imageResolution?.let { (origW, origH) ->
                                         Text(
-                                            stringResource(R.string.imagegen_original_base, origW, origH, fittedW, fittedH),
+                                            stringResource(R.string.imagegen_enlarge_original_size, origW, origH),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -652,13 +651,7 @@ fun LegacyUpscaleScreen(navController: NavController) {
                                 models = upscalerModels,
                                 onModelSelected = { modelPath, filename ->
                                     selectedUpscalerModelPath = modelPath
-                                    Regex("(\\d+)[xX]|[xX](\\d+)").find(filename)?.let { match ->
-                                        val detected = (match.groupValues[1].takeIf { it.isNotBlank() }
-                                            ?: match.groupValues[2]).toIntOrNull()
-                                        if (detected != null && detected in listOf(2, 4, 8)) {
-                                            upscaleFactor = detected
-                                        }
-                                    }
+                                    sdUpscaleFactorFromFilename(filename)?.let { upscaleFactor = it }
                                 }
                             )
                         }
@@ -1033,11 +1026,9 @@ private suspend fun prepareLegacyUpscaleImageInput(
     uri: Uri,
     tempFileName: String
 ): LegacyUpscalePreparedImage? {
-    val tempFile = File(context.cacheDir, tempFileName)
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(tempFile).use { output -> input.copyTo(output) }
-        }
+        val tempFile = freshImageInputFile(context, tempFileName.removeSuffix(".png"))
+        copyAndValidateImage(context, uri, tempFile)
         LegacyUpscalePreparedImage(
             uri = uri,
             path = tempFile.absolutePath,
@@ -1051,11 +1042,9 @@ private fun prepareLegacyUpscaleImageInputSync(
     uri: Uri,
     tempFileName: String
 ): LegacyUpscalePreparedImage? {
-    val tempFile = File(context.cacheDir, tempFileName)
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(tempFile).use { output -> input.copyTo(output) }
-        }
+        val tempFile = freshImageInputFile(context, tempFileName.removeSuffix(".png"))
+        copyAndValidateImage(context, uri, tempFile)
         LegacyUpscalePreparedImage(
             uri = uri,
             path = tempFile.absolutePath,

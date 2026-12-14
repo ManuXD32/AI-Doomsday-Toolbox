@@ -21,5 +21,10 @@ private val HARNESS_DIAGNOSTIC_OPERATIONS = setOf(
     "permissions/catalog", "permissions/get", "permissions/set", "skills/list", "commands/list",
     "commands/execute", "subagents/list", "goal/get", "goal/create", "goal/update", "messageFeedback/list",
     "messageFeedback/put", "messageFeedback/retract", "terminal/list", "terminal/open", "terminal/follow",
+    // DSH 0.2.2 additions (terminal attach/retain/watch streams, jobs, schedule, subagent interrupt).
+    "terminal/attach", "terminal/retain", "terminal/watch", "terminal/create", "terminal/close", "terminal/rename",
+    "job/list", "job/follow", "job/kill", "subagents/interruptByUser", "schedule/list", "schedule/view",
+    "schedule/create", "schedule/edit", "schedule/run", "schedule/history", "schedule/deleteInactive",
+    "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/list", "workspaceFiles/stat", "workspaceFiles/search",
     "/api/session.export", "/api/changes.summary", "/api/changes.diff", "/api/files.list", "/api/files.read",
 )

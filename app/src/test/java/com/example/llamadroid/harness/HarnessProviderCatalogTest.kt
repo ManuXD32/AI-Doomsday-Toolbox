@@ -68,6 +68,15 @@ class HarnessProviderCatalogTest {
     }
 
     @Test
+    fun `llama props read the per slot window from default generation settings`() {
+        val capabilities = parseHarnessLlamaCapabilities(
+            JSONObject("""{"model_alias":"local","default_generation_settings":{"n_ctx":4096},"n_ctx_train":131072}"""),
+            null,
+        )
+        assertEquals(4096, capabilities.contextLength)
+    }
+
+    @Test
     fun `swap discovery keeps unloaded configured models and marks running metadata`() {
         val models = parseHarnessLlamaSwapModels(
             JSONObject("""{"data":[{"id":"loaded"},{"id":"selected"},{"id":"cold"}]}"""),

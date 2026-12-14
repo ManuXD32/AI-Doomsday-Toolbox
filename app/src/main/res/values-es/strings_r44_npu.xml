@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="llm_npu_iova_no_host_failed" tools:ignore="TypographyDashes">Este modelo no cabe en el espacio de direcciones de la NPU, ni siquiera con --no-host. Cambia el motor a Automático o CPU, o usa una cuantización o un contexto más pequeños.</string>
+</resources>

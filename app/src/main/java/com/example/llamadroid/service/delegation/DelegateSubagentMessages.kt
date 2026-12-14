@@ -139,6 +139,16 @@ object DelegateSubagentCompaction {
         return c.takeIf { messages.subList(0, c).any { m -> m.role == "assistant" } }
     }
 
+    /**
+     * Compaction trigger that leaves room for the fixed prefix ([fixedTokens]: system prompt plus tool
+     * definitions, always sent). The reserve never exceeds half of what is left after the prefix.
+     */
+    fun shouldCompact(conversationTokens: Int, fixedTokens: Int, contextTokens: Int, maxOutputTokens: Int?): Boolean {
+        val room = (contextTokens - fixedTokens).coerceAtLeast(1)
+        val reserve = ConversationCompactor.outputReserve(contextTokens, maxOutputTokens).coerceAtMost(room / 2)
+        return ConversationCompactor.shouldCompact(conversationTokens, room, reserve)
+    }
+
     fun plan(system: ChatMessage, messages: List<ChatMessage>, cut: Int, estimator: TokenEstimator): CompactionPlan =
         CompactionPlan(
             leadingSystem = listOf(system),

@@ -344,7 +344,12 @@ object LlamaServerLauncher {
         Intent(context.applicationContext, LlamaServerSessionService::class.java).apply {
             action = LlamaServerSessionService.ACTION_START
             putExtra(LlamaServerSessionService.EXTRA_SESSION_ID, sessionId)
-            putExtra(LlamaServerSessionService.EXTRA_PROFILE_JSON, LlamaServerLaunchProfile.encodeForRuntime(profile))
+            // R35: resolve an inherited engine here, in the app process, so the :llama_sessions_runtime process
+            // never reads a stale cross-process copy of the General selection.
+            putExtra(
+                LlamaServerSessionService.EXTRA_PROFILE_JSON,
+                LlamaServerLaunchProfile.encodeForRuntime(profile.withResolvedEngine(context))
+            )
             putExtra(LlamaServerSessionService.EXTRA_ENSURE_RUNNING, ensureRunning)
             portOverride?.let { putExtra(LlamaServerSessionService.EXTRA_PORT, it) }
             leaseToken?.let { putExtra(LlamaServerSessionService.EXTRA_LEASE_TOKEN, it) }
@@ -467,3 +472,13 @@ object LlamaServerLauncher {
             action = LlamaService.ACTION_RECOVER
         })
 }
+
+/** Pin the card's engine, or the current General engine when the card inherits (R35). */
+internal fun LlamaServerLaunchProfile.withResolvedEngine(context: Context): LlamaServerLaunchProfile =
+    if (nativeBinarySelection != null) this
+    else copy(
+        nativeBinarySelection = LlamaServerStartPolicy.resolveSelection(
+            null,
+            com.example.llamadroid.data.SettingsRepository(context.applicationContext).llmNativeBinarySelection.value
+        )
+    )

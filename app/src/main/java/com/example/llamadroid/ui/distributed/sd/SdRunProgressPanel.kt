@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.distributed.sd
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import android.net.TrafficStats
 import android.os.Process
 import androidx.compose.foundation.layout.Arrangement
@@ -148,10 +151,13 @@ internal fun SdRunProgressSection(navController: NavController) {
 
     // Hint only (never a kill): how long the generator has printed nothing during a running run.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running) {
-        while (running && isActive) {
-            nowMs = System.currentTimeMillis()
-            delay(SILENCE_TICK_MS)
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(running, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (running && isActive) {
+                nowMs = System.currentTimeMillis()
+                delay(SILENCE_TICK_MS)
+            }
         }
     }
     val silentMinutes = if (running && current != null) {
@@ -160,17 +166,19 @@ internal fun SdRunProgressSection(navController: NavController) {
 
     val latest = rememberUpdatedState(effective)
     val latestComplete = rememberUpdatedState(complete)
-    LaunchedEffect(current, error) {
+    LaunchedEffect(current, error, owner) {
         if (current == null || error != null) return@LaunchedEffect
-        while (isActive) {
-            val loaded = latestComplete.value ||
-                (latest.value.phase?.ordinal ?: -1) >= SdRunPhase.DIFFUSION.ordinal
-            SdDistributedRunMonitor.tick(
-                nowMs = System.currentTimeMillis(),
-                txBytes = TrafficStats.getUidTxBytes(Process.myUid()),
-                weightsLoaded = loaded
-            )
-            delay(TRANSFER_SAMPLE_MS)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val loaded = latestComplete.value ||
+                    (latest.value.phase?.ordinal ?: -1) >= SdRunPhase.DIFFUSION.ordinal
+                SdDistributedRunMonitor.tick(
+                    nowMs = System.currentTimeMillis(),
+                    txBytes = TrafficStats.getUidTxBytes(Process.myUid()),
+                    weightsLoaded = loaded
+                )
+                delay(TRANSFER_SAMPLE_MS)
+            }
         }
     }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="onnx_qnn_cpu_retry_hint_named">Tip: switch to the CPU model &quot;%1$s&quot; (ONNX Runtime engine) to generate without the NPU.</string>
+    <string name="onnx_nnapi_no_driver_warning" tools:ignore="TypographyDashes">NNAPI has no hardware driver on this phone; runs on CPU (%1$s)</string>
+</resources>

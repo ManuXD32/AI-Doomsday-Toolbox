@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_details_engine_cpu_fallback">%1$s - alternativa en CPU (%2$s)</string>
+    <string name="media_details_engine_cpu_fallback_plain">%1$s - alternativa en CPU</string>
+    <string name="media_details_source_label">Imagen de origen</string>
+    <string name="media_details_operation_label">Operación</string>
+    <string name="media_details_op_upscale">Ampliación de vídeo</string>
+    <string name="media_details_op_interpolation">Interpolación de fotogramas</string>
+    <string name="media_details_op_generation">Generación de vídeo</string>
+    <string name="media_details_duration_label">Duración</string>
+    <string name="media_details_model_label">Modelo</string>
+    <string name="media_details_backend_label">Backend</string>
+    <string name="media_details_processing_time_label">Tiempo de procesamiento</string>
+    <string name="media_details_source_video_label">Vídeo de origen</string>
+    <string name="media_details_fps_value">%1$s fps</string>
+</resources>

@@ -233,8 +233,8 @@ fun ImageGenSettingsContent(
                             Slider(
                                 value = sdVaeTileOverlap,
                                 onValueChange = { settingsRepo.setSdVaeTileOverlap(it) },
-                                valueRange = 0f..1f,
-                                steps = 10
+                                valueRange = 0f..com.example.llamadroid.service.SD_VAE_TILE_OVERLAP_MAX,
+                                steps = 8
                             )
                             
                             // Tile Size

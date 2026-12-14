@@ -207,6 +207,9 @@ class CuratedPresetCommandsTest {
             it.modelType == ModelType.SD_CHECKPOINT || it.modelType == ModelType.SD_DIFFUSION
         }
         val hasIpAdapter = bundle.files.any { it.modelType == ModelType.SD_IP_ADAPTER }
+        // IP-Adapter runs as a DGL script (no native argv): SdDglScriptBuilderTest goldens cover the script
+        // and the host `--check` run validates it, so these bundles are not part of the argv contract.
+        if (hasIpAdapter) return emptyList()
         fun pathOf(type: ModelType, real: Boolean = false) =
             bundle.files.firstOrNull { it.modelType == type }?.let { pathFor(it, real) }
         val modelPath = pathFor(main)
@@ -286,8 +289,8 @@ class CuratedPresetCommandsTest {
             assertSmokeValid(preset)
         }
         val lingBot = presets.first { it.id == "lingbot-phone/t2v" }.args
-        assertTrue(lingBot.contains("--tae"))
-        assertFalse(lingBot.contains("--vae"))
+        assertTrue(lingBot.contains("--vae"))
+        assertFalse(lingBot.contains("--tae"))
 
         val json = JSONObject()
             .put("schema", 1)

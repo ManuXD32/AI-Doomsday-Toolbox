@@ -117,6 +117,49 @@ class NativeHarnessActivityGroupsTest {
         assertEquals(row, (units.single() as NativeHarnessStructuredTimelineUnit.Row).item)
     }
 
+    @Test
+    fun groupKindAndDurationSummariseActivities() {
+        fun group(vararg items: NativeHarnessStructuredTranscriptItem) =
+            NativeHarnessActivityGroup("g", 1, items.toList(), null)
+        val tool = row("t", 1, HarnessTranscriptRole.TOOL, toolPart("a")).copy(timeMs = 900)
+        val tool2 = row("t2", 2, HarnessTranscriptRole.TOOL, toolPart("b")).copy(timeMs = 1_000)
+        val think = row("k", 3, HarnessTranscriptRole.THINKING, NativeHarnessStructuredTranscriptPart.Reasoning("x"))
+        val sys = row("s", 4, HarnessTranscriptRole.SYSTEM, NativeHarnessStructuredTranscriptPart.Text("x"))
+        assertEquals(HarnessActivityGroupKind.TOOLS, harnessActivityGroupKind(group(think, tool)))
+        assertEquals(HarnessActivityGroupKind.THINKING, harnessActivityGroupKind(group(sys, think)))
+        assertEquals(HarnessActivityGroupKind.CONTEXT, harnessActivityGroupKind(group(sys)))
+        assertEquals(1_900L, harnessActivityGroupDurationMs(group(tool, tool2, think)))
+        assertEquals(null, harnessActivityGroupDurationMs(group(think)))
+        assertEquals("816ms", harnessActivityDurationLabel(816))
+        assertEquals("1.9s", harnessActivityDurationLabel(1_900))
+        assertEquals("1m 05s", harnessActivityDurationLabel(65_000))
+    }
+
+    @Test
+    fun systemReminderUserRowsCollapseIntoContextActivityGroup() {
+        val rows = listOf(
+            row("user", 1, HarnessTranscriptRole.USER, NativeHarnessStructuredTranscriptPart.Text("hi"))
+                .copy(sourceKind = "user"),
+            row("skill", 2, HarnessTranscriptRole.USER, NativeHarnessStructuredTranscriptPart.Text("skill"))
+                .copy(sourceKind = "skill-invocation"),
+            row("note", 3, HarnessTranscriptRole.USER, NativeHarnessStructuredTranscriptPart.Text("full reminder text"))
+                .copy(sourceKind = "reminder", sourceForm = "inline", sourceSummary = "Plan mode"),
+            row("assistant", 4, HarnessTranscriptRole.ASSISTANT, NativeHarnessStructuredTranscriptPart.Text("ok")),
+        )
+
+        val units = nativeHarnessStructuredTimelineUnits(rows)
+        val groups = units.filterIsInstance<NativeHarnessStructuredTimelineUnit.Group>()
+        val plainRows = units.filterIsInstance<NativeHarnessStructuredTimelineUnit.Row>().map { it.item.id }
+
+        assertEquals(1, groups.size)
+        assertEquals(listOf("note"), groups[0].value.activities.map { it.id })
+        assertEquals("Plan mode", groups[0].value.activities[0].label)
+        assertTrue(groups[0].value.activities[0].isExpandable)
+        assertEquals(HarnessActivityGroupKind.CONTEXT, harnessActivityGroupKind(groups[0].value))
+        assertEquals("assistant", groups[0].value.assistant?.id)
+        assertEquals(listOf("user", "skill"), plainRows)
+    }
+
     private fun row(
         id: String,
         sequence: Long,

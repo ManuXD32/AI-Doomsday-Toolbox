@@ -16,7 +16,11 @@ data class LlamaModelShape(
     val headDimK: Int,
     val headDimV: Int,
     val slidingWindow: Int = 0,
-    val swaLayerFraction: Double = 0.0
+    val swaLayerFraction: Double = 0.0,
+    /** `<arch>.expert_count`; 0 for dense models. */
+    val expertCount: Int = 0,
+    /** `<arch>.attention.shared_kv_layers`: trailing layers that reuse earlier KV (Gemma 3n/4); 0 otherwise. */
+    val sharedKvLayers: Int = 0
 )
 
 /** Everything the RAM estimate depends on. [totalContext] is the server's `-c` (all slots together). */
@@ -31,7 +35,17 @@ data class LlamaRamInputs(
     /** True with `--mlock` / `--no-mmap` / direct-io: the whole file is resident. */
     val fullyResident: Boolean = false,
     val swaFull: Boolean = false,
-    val shape: LlamaModelShape? = null
+    val shape: LlamaModelShape? = null,
+    /**
+     * Bytes of routed-expert tensors that stay on the CPU (`--cpu-moe` / `--n-cpu-moe`). With mmap
+     * (not [fullyResident]) they are pageable: only the routed experts are touched per token.
+     */
+    val cpuExpertBytes: Long = 0L,
+    /**
+     * Bytes of the per-layer embedding table (`per_layer_token_embd.weight`, Gemma 3n/4 "E" models).
+     * It is only row-gathered per token, so with mmap it is pageable like CPU experts.
+     */
+    val pageableTableBytes: Long = 0L
 )
 
 data class LlamaRamEstimate(
@@ -39,7 +53,10 @@ data class LlamaRamEstimate(
     val kvBytes: Long,
     val mmprojBytes: Long,
     val computeBytes: Long,
-    /** Always 0: mmap weights are counted in full (kept so existing readers still compile). */
+    /**
+     * mmap'd CPU-resident expert bytes, excluded from [weightsBytes] and [totalBytes] because they are
+     * paged on demand and never fully resident. 0 for dense models and for mlock / no-mmap loads.
+     */
     val pageableWeightBytes: Long,
     val usedShape: Boolean
 ) {
@@ -57,12 +74,16 @@ data class LlamaRamDecision(
 /**
  * Pure RAM model for one llama-server process.
  *
- * - **Weights:** the whole file counts, mmap or not. CPU decode touches every weight for each
+ * - **Weights:** the whole file counts, mmap or not (except pageable experts, below). CPU decode touches every weight for each
  *   token, so mapped pages are in the working set and the kernel cannot drop them without thrashing.
  * - **KV cache:** `context x layers x kvHeads x (headDimK x bytesK + headDimV x bytesV)`. The server's
  *   `-c` is the total over all slots (unified or not), so the slot count only matters for SWA.
  *   Sliding-window layers hold `window x slots + ubatch` tokens unless `--swa-full`.
  *   Without GGUF shape data a conservative bytes-per-token heuristic from the file size is used.
+ * - **Pageable experts:** with mmap and experts kept on the CPU, those expert bytes are reported in
+ *   [LlamaRamEstimate.pageableWeightBytes] instead of being counted as resident weights.
+ * - **Pageable table:** the Gemma "E" per-layer embedding table is gathered per token, so with mmap it is pageable too.
+ * - **Shared KV:** `shared_kv_layers` trailing layers reuse another layer's KV and add none.
  * - **Extras:** mmproj file (always counted) and a fixed compute-buffer allowance.
  */
 object LlamaRamEstimator {
@@ -87,7 +108,8 @@ object LlamaRamEstimator {
 
     fun estimate(inputs: LlamaRamInputs): LlamaRamEstimate {
         val file = inputs.modelFileBytes.coerceAtLeast(0L)
-        val weights = file
+        val pageable = if (inputs.fullyResident) 0L else (inputs.cpuExpertBytes.coerceAtLeast(0L) + inputs.pageableTableBytes.coerceAtLeast(0L)).coerceIn(0L, file)
+        val weights = file - pageable
         val context = inputs.totalContext.coerceAtLeast(0)
         val bytesK = kvBytesPerElement(inputs.kvTypeK)
         val bytesV = kvBytesPerElement(inputs.kvTypeV)
@@ -104,7 +126,7 @@ object LlamaRamEstimator {
                 shape.slidingWindow.toLong() * inputs.slots.coerceAtLeast(1) + inputs.physicalBatch.coerceAtLeast(1)
             ).toDouble()
             val effectiveTokens = (1.0 - swaFraction) * context + swaFraction * swaTokens
-            (perTokenPerLayer * shape.layers * effectiveTokens).toLong()
+            (perTokenPerLayer * (shape.layers - shape.sharedKvLayers.coerceIn(0, shape.layers - 1)) * effectiveTokens).toLong()
         } else {
             val f16PerToken = max(
                 HEURISTIC_MIN_F16_BYTES_PER_TOKEN.toDouble(),
@@ -117,7 +139,7 @@ object LlamaRamEstimator {
             kvBytes = kv.coerceAtLeast(0L),
             mmprojBytes = inputs.mmprojBytes.coerceAtLeast(0L),
             computeBytes = COMPUTE_BUFFER_BYTES,
-            pageableWeightBytes = 0L,
+            pageableWeightBytes = pageable,
             usedShape = shape != null
         )
     }

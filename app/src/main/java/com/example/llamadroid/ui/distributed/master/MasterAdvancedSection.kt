@@ -315,6 +315,7 @@ private fun MasterSpeculativeGroup(s: MasterScreenState) {
             val modeLabel = when (speculativeMode) {
                 LlamaSpeculativeMode.DRAFT_MTP -> stringResource(R.string.dist_speculative_mode_mtp)
                 LlamaSpeculativeMode.DRAFT_DFLASH -> stringResource(R.string.dist_speculative_mode_dflash)
+                LlamaSpeculativeMode.DRAFT_DFLASH2 -> stringResource(R.string.llm_speculative_mode_dflash2)
                 LlamaSpeculativeMode.DRAFT_DSPARK -> stringResource(R.string.dist_speculative_mode_dspark)
                 LlamaSpeculativeMode.DRAFT_SIMPLE -> stringResource(R.string.dist_speculative_mode_simple)
                 LlamaSpeculativeMode.NGRAM_MOD -> stringResource(R.string.dist_speculative_mode_ngram_mod)
@@ -358,6 +359,7 @@ private fun MasterSpeculativeGroup(s: MasterScreenState) {
                                     when (mode) {
                                         LlamaSpeculativeMode.DRAFT_MTP -> stringResource(R.string.dist_speculative_mode_mtp)
                                         LlamaSpeculativeMode.DRAFT_DFLASH -> stringResource(R.string.dist_speculative_mode_dflash)
+                                        LlamaSpeculativeMode.DRAFT_DFLASH2 -> stringResource(R.string.llm_speculative_mode_dflash2)
                                         LlamaSpeculativeMode.DRAFT_DSPARK -> stringResource(R.string.dist_speculative_mode_dspark)
                                         LlamaSpeculativeMode.DRAFT_SIMPLE -> stringResource(R.string.dist_speculative_mode_simple)
                                         LlamaSpeculativeMode.NGRAM_MOD -> stringResource(R.string.dist_speculative_mode_ngram_mod)
@@ -543,6 +545,7 @@ private fun MasterSpeculativeGroup(s: MasterScreenState) {
                 when (speculativeMode) {
                     LlamaSpeculativeMode.DRAFT_SIMPLE,
                     LlamaSpeculativeMode.DRAFT_DFLASH,
+                    LlamaSpeculativeMode.DRAFT_DFLASH2,
                     LlamaSpeculativeMode.DRAFT_DSPARK -> {
                         DraftIntTextField(
                             value = draftMax,

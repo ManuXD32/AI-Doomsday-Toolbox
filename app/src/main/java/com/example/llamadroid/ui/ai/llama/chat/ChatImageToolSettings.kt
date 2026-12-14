@@ -606,6 +606,14 @@ internal fun LlamaNativeSdImageToolSettings(
 
             AnimatedVisibility(visible = settingsExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val engineContext = androidx.compose.ui.platform.LocalContext.current
+                    val engineSettingsRepo = remember { com.example.llamadroid.data.SettingsRepository(engineContext) }
+                    com.example.llamadroid.ui.settings.SdEngineRow(engineSettingsRepo)
+                    Text(
+                        stringResource(R.string.native_chat_sd_engine_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     LlamaStringDropdown(
                         label = stringResource(R.string.agent_sd_image_generation_model_label),
                         selected = model,
@@ -982,4 +990,81 @@ internal fun llamaSdComponentLabelRes(role: SdComponentRole): Int = when (role) 
     SdComponentRole.LLM_VISION -> R.string.imagegen_component_llm_vision
     SdComponentRole.PHOTOMAKER -> R.string.imagegen_component_photomaker
     else -> R.string.imagegen_component_main_model
+}
+
+/** Settings for the chat image tool when the Snapdragon NPU (QNN) engine is chosen; size is fixed at 512x512. */
+@Composable
+internal fun LlamaNativeQnnImageToolSettings(
+    model: String,
+    availableModels: List<String>,
+    onModelChange: (String) -> Unit,
+    steps: Int,
+    onStepsChange: (Int) -> Unit,
+    cfg: Float,
+    onCfgChange: (Float) -> Unit,
+    seed: String,
+    onSeedChange: (String) -> Unit,
+    negativePrompt: String,
+    onNegativePromptChange: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                stringResource(R.string.native_chat_qnn_settings_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(
+                    if (availableModels.isEmpty()) R.string.native_chat_qnn_no_models else R.string.native_chat_qnn_settings_desc
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LlamaStringDropdown(
+                label = stringResource(R.string.agent_image_generation_model_label),
+                selected = model.takeIf { it in availableModels } ?: availableModels.firstOrNull().orEmpty(),
+                values = availableModels,
+                onSelected = onModelChange,
+                enabled = availableModels.isNotEmpty()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LlamaImageToolNumberField(
+                    value = steps,
+                    onValueChange = onStepsChange,
+                    label = stringResource(R.string.onnx_image_gen_steps_label),
+                    modifier = Modifier.weight(1f)
+                )
+                LlamaImageToolFloatField(
+                    value = cfg,
+                    onValueChange = onCfgChange,
+                    label = stringResource(R.string.onnx_image_gen_cfg_label),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedTextField(
+                value = seed,
+                onValueChange = onSeedChange,
+                label = { Text(stringResource(R.string.onnx_image_gen_seed_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.onnx_image_gen_seed_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            OutlinedTextField(
+                value = negativePrompt,
+                onValueChange = onNegativePromptChange,
+                label = { Text(stringResource(R.string.native_chat_image_generation_negative_prompt_label)) },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 4
+            )
+        }
+    }
 }

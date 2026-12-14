@@ -1,0 +1,177 @@
+{
+ "tag": "upscaler-models-v1",
+ "assets": [
+  {
+   "folder": "models-Real-ESRGAN",
+   "asset": "models-Real-ESRGAN.zip",
+   "size": 30994721,
+   "sha256": "0693b8fe91b06170d4152c1766402a011dd6c9e36cccd55092711710ca44ed19",
+   "files": {
+    "x4.bin": 33424520,
+    "x4.param": 116029
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGAN-anime",
+   "asset": "models-Real-ESRGAN-anime.zip",
+   "size": 8295983,
+   "sha256": "b4bdf2dec3f54d53dde0c2d55ccb630695f5c3ed778c5c2abdf4e964805687f6",
+   "files": {
+    "x4.bin": 8943500,
+    "x4.param": 30290
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGAN-animevideov3",
+   "asset": "models-Real-ESRGAN-animevideov3.zip",
+   "size": 3507324,
+   "sha256": "e4af9f4ba2b369f345cb6bc2ddb1e470b7bdf63843d296f628f563100382c822",
+   "files": {
+    "x2.bin": 1247368,
+    "x2.param": 3173,
+    "x3.bin": 1247368,
+    "x3.param": 3173,
+    "x4.bin": 1247368,
+    "x4.param": 3077
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGAN-plus",
+   "asset": "models-Real-ESRGAN-plus.zip",
+   "size": 30994761,
+   "sha256": "d965ace448ddf36b45f07e48a42af0fc15528ea2b419283a61676aca77afbdf3",
+   "files": {
+    "x4.bin": 33424520,
+    "x4.param": 116029
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGAN-plus-anime",
+   "asset": "models-Real-ESRGAN-plus-anime.zip",
+   "size": 8296023,
+   "sha256": "157e1a024e1bf009c762c841da82ece5d07fe10435c8f1ae3a759dcea4e923bc",
+   "files": {
+    "x4.bin": 8943500,
+    "x4.param": 30290
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGANv2-anime",
+   "asset": "models-Real-ESRGANv2-anime.zip",
+   "size": 2297781,
+   "sha256": "14d1147ff401d512cd8925ad4b07cbcca1eabc934b0f5ef729512cb965f387bb",
+   "files": {
+    "x2.bin": 1205752,
+    "x2.param": 3076,
+    "x4.bin": 1247368,
+    "x4.param": 3077
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-Real-ESRGANv3-anime",
+   "asset": "models-Real-ESRGANv3-anime.zip",
+   "size": 3507244,
+   "sha256": "dfaed9e5b5bd9fd86c0d5f2fbd2016ddebf70e402fbeda8ccdc6b36c0c1725dc",
+   "files": {
+    "x2.bin": 1247368,
+    "x2.param": 3173,
+    "x3.bin": 1247368,
+    "x3.param": 3173,
+    "x4.bin": 1247368,
+    "x4.param": 3077
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-RealeSR-general-v3",
+   "asset": "models-RealeSR-general-v3.zip",
+   "size": 2287746,
+   "sha256": "8d6b8534e0f1782383b7933e9eb0771e0cff3e60dbf3476889588ad76847aec4",
+   "files": {
+    "x4.bin": 2435272,
+    "x4.param": 8348
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-RealeSR-general-v3-wdn",
+   "asset": "models-RealeSR-general-v3-wdn.zip",
+   "size": 4535085,
+   "sha256": "cdeb3abdc1dd69a42a555e160347f2a1d61dfbc0d43617e9d891276228422e63",
+   "files": {
+    "x4.bin": 4853320,
+    "x4.param": 7152
+   },
+   "license": "esr"
+  },
+  {
+   "folder": "models-nose",
+   "asset": "models-nose.zip",
+   "size": 2370888,
+   "sha256": "4863fe3bb3384accf4a19e182b58f331c2da3c6e0b33ebe9afd926603116c444",
+   "files": {
+    "up2x-no-denoise.bin": 2551408,
+    "up2x-no-denoise.param": 3346
+   },
+   "license": "cugan"
+  },
+  {
+   "folder": "models-pro",
+   "asset": "models-pro.zip",
+   "size": 14396810,
+   "sha256": "f752c8ae1481d3656e6df50be9427b05e0b8ad4e374bbd247235c83ed76ce322",
+   "files": {
+    "up2x-conservative.bin": 2573648,
+    "up2x-conservative.param": 4822,
+    "up2x-denoise3x.bin": 2573648,
+    "up2x-denoise3x.param": 4822,
+    "up2x-no-denoise.bin": 2573648,
+    "up2x-no-denoise.param": 4822,
+    "up3x-conservative.bin": 2577104,
+    "up3x-conservative.param": 4822,
+    "up3x-denoise3x.bin": 2577104,
+    "up3x-denoise3x.param": 4822,
+    "up3x-no-denoise.bin": 2577104,
+    "up3x-no-denoise.param": 4822
+   },
+   "license": "cugan"
+  },
+  {
+   "folder": "models-se",
+   "asset": "models-se.zip",
+   "size": 26981710,
+   "sha256": "79e174126dce5b9a964e4c78f80a5e205a42f5b3f9a84d241411cb78db4f99b3",
+   "files": {
+    "up2x-conservative.bin": 2573648,
+    "up2x-conservative.param": 4818,
+    "up2x-denoise1x.bin": 2573648,
+    "up2x-denoise1x.param": 4818,
+    "up2x-denoise2x.bin": 2573648,
+    "up2x-denoise2x.param": 4818,
+    "up2x-denoise3x.bin": 2573648,
+    "up2x-denoise3x.param": 4818,
+    "up2x-no-denoise.bin": 2573648,
+    "up2x-no-denoise.param": 4818,
+    "up3x-conservative.bin": 2577104,
+    "up3x-conservative.param": 4818,
+    "up3x-denoise3x.bin": 2577104,
+    "up3x-denoise3x.param": 4818,
+    "up3x-no-denoise.bin": 2577104,
+    "up3x-no-denoise.param": 4818,
+    "up4x-conservative.bin": 2818348,
+    "up4x-conservative.param": 5078,
+    "up4x-denoise3x.bin": 2818348,
+    "up4x-denoise3x.param": 5078,
+    "up4x-no-denoise.bin": 2818348,
+    "up4x-no-denoise.param": 5078
+   },
+   "license": "cugan"
+  }
+ ]
+}

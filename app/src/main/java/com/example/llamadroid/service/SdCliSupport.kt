@@ -16,6 +16,10 @@ import com.example.llamadroid.sd.inferSdFamily
 import com.example.llamadroid.sd.activeInOrder
 import com.example.llamadroid.sd.validateSdLoras
 import com.example.llamadroid.data.db.ModelType
+import com.example.llamadroid.sd.dgl.SdDglFeature
+import com.example.llamadroid.sd.dgl.SdDglRequiredException
+import com.example.llamadroid.sd.dgl.resolveSdSeed
+import com.example.llamadroid.sd.dgl.sdImageDglFeature
 import com.example.llamadroid.util.DeviceAcceleration
 import java.io.File
 import java.util.Locale
@@ -71,7 +75,7 @@ class SdReferenceImageException(val issue: SdReferenceImageIssue) : IllegalArgum
 
 fun parseSdBinaryCapabilities(helpText: String): SdBinaryCapabilities {
     val flagRegex = Regex("""(?<![A-Za-z0-9_-])(--[A-Za-z0-9][A-Za-z0-9_-]*|-[A-Za-z])(?![A-Za-z0-9_-])""")
-    val nativeModeRegex = Regex("""(?i)\b(?:txt2img|img2img|img_gen|upscale|adetailer|txt2vid|img2vid|vid_gen)\b""")
+    val nativeModeRegex = Regex("""(?i)\b(?:txt2img|img2img|img_gen|upscale|dgl|txt2vid|img2vid|vid_gen)\b""")
     val autoFitOption = Regex("(?m)^\\s*--auto-fit\\b").find(helpText)
     val autoFitHelp = if (autoFitOption != null) {
         val optionEnd = helpText.indexOf('\n', autoFitOption.range.last)
@@ -233,11 +237,7 @@ fun buildSdCommandArgs(
             requireMode("img_gen")
             args.addAll(listOf("-M", "img_gen"))
         }
-        SDMode.ADETAILER -> {
-            requireFlag("-M")
-            requireMode("adetailer")
-            args.addAll(listOf("-M", "adetailer"))
-        }
+        SDMode.ADETAILER -> throw SdDglRequiredException(SdDglFeature.ADETAILER)
         SDMode.UPSCALE -> {
             requireFlag("-M")
             requireMode("upscale")
@@ -299,6 +299,9 @@ fun buildSdCommandArgs(
         return args
     }
 
+    // IP-Adapter, PhotoMaker, ADetailer, SLG and reference-image options were removed from the native CLI in
+    // stable-diffusion.cpp master-1171; they run as DGL scripts (see planSdLaunch).
+    sdImageDglFeature(config, pipeline)?.let { throw SdDglRequiredException(it) }
     pipeline.requireValid()
 
     val family = pipeline.family
@@ -311,19 +314,7 @@ fun buildSdCommandArgs(
         throw SdImageDimensionException(config.width, config.height, dimensionMultiple)
     }
     val spec = pipeline.spec ?: resolveSdFamilySpec(family, variant)
-    val adetailerConfig = config.adetailer?.let { raw ->
-        val configured = if (config.mode == SDMode.ADETAILER) {
-            raw.copy(
-                inpaintWidth = raw.inpaintWidth ?: config.width,
-                inpaintHeight = raw.inpaintHeight ?: config.height
-            )
-        } else {
-            raw
-        }
-        validateSdADetailerConfig(configured)
-    }
     val baseLoras = config.resolvedLoras().also { validateSdLoras(it) }
-    val detailLoras = adetailerConfig?.loras.orEmpty().also { validateSdLoras(it) }
     val missingComponents = pipeline.requiredExternalRoles.filter { role ->
         pipeline.pathForRole(role).isNullOrBlank()
     }
@@ -373,34 +364,10 @@ fun buildSdCommandArgs(
         requireFlag("--llm_vision")
         args.addAll(listOf("--llm_vision", it))
     }
-    pipeline.pathForRole(SdComponentRole.PHOTOMAKER)?.let {
-        requireFlag("--photo-maker")
-        args.addAll(listOf("--photo-maker", it))
-    }
     pipeline.vaeFormatOverride?.let {
         requireFlag("--vae-format")
         args.addAll(listOf("--vae-format", it))
     }
-    config.ipAdapter?.let { rawAdapter ->
-        val adapter = validateSdIpAdapterConfig(
-            config = rawAdapter,
-            supportsIpAdapter = spec.supportsIpAdapter
-        ) ?: error("IP-Adapter validation returned no configuration")
-        requireFlag("--clip_vision")
-        requireFlag("--ip-adapter")
-        requireFlag("--ip-adapter-image")
-        requireFlag("--ip-adapter-strength")
-        args.addAll(listOf("--clip_vision", adapter.clipVisionPath))
-        args.addAll(listOf("--ip-adapter", adapter.adapterPath))
-        args.addAll(listOf("--ip-adapter-image", adapter.imagePath))
-        args.addAll(
-            listOf(
-                "--ip-adapter-strength",
-                formatSdIpAdapterStrength(adapter.strength)
-            )
-        )
-    }
-
     fun loraPromptTokens(items: List<SdLoraSpec>): List<String> = items.activeInOrder().mapNotNull { item ->
         item.promptTokenName.takeIf { it.isNotBlank() }?.let { name ->
             "<lora:$name:${formatSdLoraStrength(item.strength)}>"
@@ -431,40 +398,17 @@ fun buildSdCommandArgs(
         requireFlag("--img-cfg-scale")
         args.addAll(listOf("--img-cfg-scale", it.toString()))
     }
-    adetailerConfig?.let { ad ->
-        requireFlag("--ad-model")
-        requireFlag("--ad-prompt")
-        requireFlag("--ad-negative-prompt")
-        requireFlag("--extra-ad-args")
-        args.addAll(listOf("--ad-model", ad.modelPath))
-        val detailPrompt = (loraPromptTokens(detailLoras) + ad.prompt)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-        if (detailPrompt.isNotBlank()) args.addAll(listOf("--ad-prompt", detailPrompt))
-        if (ad.negativePrompt.isNotBlank()) args.addAll(listOf("--ad-negative-prompt", ad.negativePrompt))
-        args.addAll(
-            listOf(
-                "--extra-ad-args",
-                serializeSdADetailerExtraArgs(
-                    config = ad,
-                    includeDenoisingStrength = config.mode != SDMode.ADETAILER
-                )
-            )
-        )
-    }
-    if (config.mode != SDMode.ADETAILER || config.adetailerResizeInput) {
-        requireFlag("-W")
-        requireFlag("-H")
-        args.addAll(listOf("-W", config.width.toString()))
-        args.addAll(listOf("-H", config.height.toString()))
-    }
+    requireFlag("-W")
+    requireFlag("-H")
+    args.addAll(listOf("-W", config.width.toString()))
+    args.addAll(listOf("-H", config.height.toString()))
     requireFlag("--steps")
     requireFlag("--cfg-scale")
     requireFlag("--sampling-method")
     args.addAll(listOf("--steps", config.steps.toString()))
     args.addAll(listOf("--cfg-scale", config.cfgScale.toString()))
     args.addAll(listOf("--sampling-method", config.samplingMethod.cliName))
-    config.scheduler?.let {
+    sdEffectiveScheduler(config.steps, config.scheduler)?.let {
         requireFlag("--scheduler")
         args.addAll(listOf("--scheduler", it.cliName))
     }
@@ -473,7 +417,8 @@ fun buildSdCommandArgs(
         args.addAll(listOf("--sigmas", it))
     }
     requireFlag("-s")
-    args.addAll(listOf("-s", config.seed.toString()))
+    // The CLI defaults to seed 42 when the flag is omitted; make "random" explicit (-1) so every run gets a fresh seed.
+    args.addAll(listOf("-s", resolveSdSeed(config.seed).toString()))
 
     config.cacheMode?.let {
         requireFlag("--cache-mode")
@@ -487,10 +432,7 @@ fun buildSdCommandArgs(
         requireFlag("--scm-mask")
         args.addAll(listOf("--scm-mask", config.scmMask))
     }
-    config.scmPolicy?.let {
-        requireFlag("--scm-policy")
-        args.addAll(listOf("--scm-policy", it.cliName))
-    }
+    // --scm-policy is no longer accepted by sd-cli (f93d45b); scmPolicy stays stored but is not emitted.
 
     if (config.controlNetPath != null && config.controlImagePath != null) {
         requireFlag("--control-net")
@@ -501,8 +443,7 @@ fun buildSdCommandArgs(
         args.addAll(listOf("--control-strength", config.controlStrength.toString()))
     }
 
-    val allLoras = baseLoras + detailLoras
-    val loraDirectories = allLoras
+    val loraDirectories = baseLoras
         .activeInOrder()
         .mapNotNull { item -> File(item.path).parent?.takeIf { it.isNotBlank() } }
         .distinct()
@@ -589,9 +530,7 @@ fun buildSdCommandArgs(
     requireFlag("-o")
     args.addAll(listOf("-o", config.outputPath))
 
-    if (config.mode == SDMode.IMG2IMG ||
-        (config.mode == SDMode.ADETAILER && config.initImage != null)
-    ) {
+    if (config.mode == SDMode.IMG2IMG) {
         val input = config.initImage
             ?: throw IllegalStateException("Missing input image")
         when (spec.img2imgInputMode) {
@@ -599,12 +538,7 @@ fun buildSdCommandArgs(
                 requireFlag("-i")
                 requireFlag("--strength")
                 args.addAll(listOf("-i", input))
-                val effectiveStrength = if (config.mode == SDMode.ADETAILER) {
-                    adetailerConfig?.denoisingStrength ?: config.strength
-                } else {
-                    config.strength
-                }
-                args.addAll(listOf("--strength", effectiveStrength.toString()))
+                args.addAll(listOf("--strength", config.strength.toString()))
             }
             SdImageInputMode.REFERENCE_IMAGE -> {
                 val references = config.referenceImages
@@ -632,7 +566,7 @@ fun buildSdCommandArgs(
         requireFlag("--vae-tiling")
         requireFlag("--vae-tile-overlap")
         args.add("--vae-tiling")
-        args.addAll(listOf("--vae-tile-overlap", config.vaeTileOverlap.toString()))
+        args.addAll(listOf("--vae-tile-overlap", config.vaeTileOverlap.coerceIn(0f, SD_VAE_TILE_OVERLAP_MAX).toString()))
         if (config.vaeTileSize.isNotBlank()) {
             requireFlag("--vae-tile-size")
             args.addAll(listOf("--vae-tile-size", sdVaeTileSizeForBinary(config.vaeTileSize, binaryCapabilities)))
@@ -819,20 +753,52 @@ fun appendLocalSdBackendArgs(
             args.addAll(listOf("--max-vram", "cpu=$budget"))
         }
     }
+    if (explicitBackend != null) args.addAll(SdPlacementPolicy.maxVramArgs(explicitBackend, flagSupported))
 }
 
 fun effectiveSdMaxVramCpuGiBForBinary(sdBinary: File, maxVramCpuGiB: String): String =
     if (DeviceAcceleration.isAcceleratorBinary(sdBinary)) "" else maxVramCpuGiB
 
-/** The upstream device names are `vulkan0` and `opencl0`; CPU keeps text and VAE memory off GPU by default. */
+/** Upstream device names are `vulkan0`, `opencl` (registry name; `opencl0` is not resolvable) and `htp0`; see [SdPlacementPolicy] for the default and explicit-CPU rules. */
 fun effectiveSdRuntimeBackendModeForBinary(sdBinary: File, requested: String): String {
-    if (requested.contains('=')) return requested
-    return when (sdBinary.name) {
-        "libsd_snapdragon_vulkan.so" -> "te=cpu,diffusion=vulkan0,vae=cpu"
-        "libsd_snapdragon_opencl.so" -> "te=cpu,diffusion=opencl0,vae=cpu"
-        else -> requested
+    val own = sdBinaryOwnDevice(sdBinary.name)
+    if (own == null) {
+        val normalized = SdPlacementPolicy.normalizeLegacyDevices(requested)
+        return if (normalized.contains('=')) sanitizeSdPlacementForBinary(normalized, null) else normalized
+    }
+    return SdPlacementPolicy.effectiveForAccelerator(requested, own)
+}
+
+/** The one GPU/NPU device an sd-cli binary can address; null for the CPU engine. */
+internal fun sdBinaryOwnDevice(binaryName: String): String? {
+    val name = binaryName.lowercase(java.util.Locale.US)
+    return when {
+        "opencl" in name -> SdPlacementPolicy.OPENCL
+        "vulkan" in name -> "vulkan0"
+        "hexagon" in name -> HexagonLaunchSupport.SD_BACKEND_DEVICE
+        else -> null
     }
 }
+
+private val SD_FOREIGN_DEVICE = Regex("(vulkan|opencl|htp|cuda|metal|sycl)\\d*", RegexOption.IGNORE_CASE)
+
+/**
+ * Rewrites per-component placements (`te=cpu,diffusion=vulkan0,vae=cpu`) so a stale device from another engine
+ * (a draft saved under Vulkan, then run on OpenCL) never reaches sd-cli: a device the binary cannot address
+ * becomes its own device for `diffusion` and `cpu` for the other components (`cpu` when the engine has none).
+ */
+internal fun sanitizeSdPlacementForBinary(requested: String, ownDevice: String?): String =
+    SdPlacementPolicy.normalizeLegacyDevices(requested).split(',').joinToString(",") { part ->
+        val key = part.substringBefore('=', "")
+        val value = part.substringAfter('=', part)
+        val fixed = value.split('&').joinToString("&") { dev ->
+            val d = dev.trim()
+            if (SD_FOREIGN_DEVICE.matches(d) && !d.equals(ownDevice, ignoreCase = true)) {
+                if (key.equals("diffusion", ignoreCase = true) && ownDevice != null) ownDevice else "cpu"
+            } else d
+        }
+        if ('=' in part) "$key=$fixed" else fixed
+    }
 
 fun normalizeSdMaxVramCpuGiB(value: String): String? {
     val trimmed = value.trim()

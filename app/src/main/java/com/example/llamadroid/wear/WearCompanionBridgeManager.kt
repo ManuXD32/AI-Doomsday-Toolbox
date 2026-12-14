@@ -10,6 +10,7 @@ import com.example.llamadroid.data.SettingsRepository
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.model.LlamaMessageEntity
 import com.example.llamadroid.data.repository.LlamaRepository
+import com.example.llamadroid.service.LastUsedServerStarter
 import com.example.llamadroid.service.LlamaClientService
 import com.example.llamadroid.service.LlamaServerLauncher
 import com.example.llamadroid.service.LlamaService
@@ -969,11 +970,13 @@ object WearCompanionBridgeManager {
         )
     }
 
-    private fun startLlamaCppServer(): Result<Unit> =
-        settingsRepo.selectedModelPath.value
-            ?.takeIf { it.isNotBlank() }
-            ?.let { LlamaServerLauncher.start(appContext, it) }
-            ?: Result.failure(IllegalStateException(appContext.getString(R.string.wear_bridge_no_llama_model)))
+    /** Starts the watch-selected (else last-used) chat server through the managed chat path. */
+    private suspend fun startLlamaCppServer(): Result<Unit> {
+        val starter = LastUsedServerStarter(appContext, appDatabase)
+        val selected = selectedServerPrefs().getLong(KEY_SELECTED_SERVER_ID, -1L).takeIf { it > 0L }
+        val result = starter.start(selected)
+        return starter.messageFor(result)?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Unit)
+    }
 
     private fun stopLlamaCppServer(): Result<Unit> =
         LlamaServerLauncher.stop(appContext)

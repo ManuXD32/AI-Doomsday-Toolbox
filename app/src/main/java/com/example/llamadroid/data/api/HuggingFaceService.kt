@@ -78,5 +78,13 @@ data class HfSiblingDto(
 data class HfTreeItemDto(
     val type: String, // "file" or "directory"
     val path: String, // filename
-    val size: Long = 0 // File size in bytes
+    val size: Long = 0, // File size in bytes
+    val lfs: HfLfsDto? = null, // Present for LFS/Xet files; oid is the file SHA-256
+    val xetHash: String? = null
+)
+
+@Serializable
+data class HfLfsDto(
+    val oid: String? = null, // SHA-256 of the file content
+    val size: Long? = null
 )

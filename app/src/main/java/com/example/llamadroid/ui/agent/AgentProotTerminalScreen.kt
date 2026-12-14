@@ -19,25 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +63,9 @@ import com.example.llamadroid.R
 import com.example.llamadroid.service.AgentForegroundService
 import com.example.llamadroid.service.AgentService
 import com.example.llamadroid.service.AgentWorkspaceBackendType
+import com.example.llamadroid.ui.components.AppChromeDefaults
+import com.example.llamadroid.ui.components.AppScreenScaffold
+import com.example.llamadroid.ui.components.AppSectionCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -78,7 +77,6 @@ private val ProotTerminalAccent = Color(0xFF72F58A)
 private val ProotTerminalMuted = Color(0xFF9AA99E)
 
 /** Full-screen, user-owned PTY terminal; Agent command output remains in the workspace Run tab. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentProotTerminalScreen(navController: NavController) {
     val context = LocalContext.current
@@ -195,88 +193,61 @@ fun AgentProotTerminalScreen(navController: NavController) {
         }
     }
 
-    Scaffold(
-        containerColor = ProotTerminalBackground,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = ProotTerminalBackground,
-                    titleContentColor = ProotTerminalText,
-                    navigationIconContentColor = ProotTerminalText,
-                    actionIconContentColor = ProotTerminalAccent
-                ),
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            stringResource(R.string.agent_proot_terminal_title),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            stringResource(R.string.agent_proot_terminal_screen_subtitle),
-                            color = ProotTerminalMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { terminalHost?.showKeyboard() },
-                        enabled = terminalHost != null
-                    ) {
-                        Icon(Icons.Default.Keyboard, stringResource(R.string.agent_proot_terminal_keyboard))
-                    }
-                    if (isOpening) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(horizontal = 14.dp).size(22.dp),
-                            color = ProotTerminalAccent,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        IconButton(
-                            onClick = ::openNewSession,
-                            enabled = workspaceBackend == AgentWorkspaceBackendType.LOCAL_PROOT
-                        ) {
-                            Icon(Icons.Default.Add, stringResource(R.string.agent_proot_terminal_new_session))
+    AppScreenScaffold(
+        title = stringResource(R.string.agent_proot_terminal_title),
+        subtitle = stringResource(R.string.agent_proot_terminal_screen_subtitle),
+        onBack = { navController.popBackStack() },
+        actions = {
+            IconButton(
+                onClick = { terminalHost?.showKeyboard() },
+                enabled = terminalHost != null
+            ) {
+                Icon(Icons.Default.Keyboard, stringResource(R.string.agent_proot_terminal_keyboard))
+            }
+            if (isOpening) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(horizontal = 14.dp).size(22.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                IconButton(
+                    onClick = ::openNewSession,
+                    enabled = workspaceBackend == AgentWorkspaceBackendType.LOCAL_PROOT
+                ) {
+                    Icon(Icons.Default.Add, stringResource(R.string.agent_proot_terminal_new_session))
+                }
+            }
+            IconButton(
+                onClick = {
+                    selectedSession?.sessionId?.let { sessionId ->
+                        scope.launch {
+                            agentService.closeProotWorkspaceTerminal(sessionId)
+                            selectedSessionId = null
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            selectedSession?.sessionId?.let { sessionId ->
-                                scope.launch {
-                                    agentService.closeProotWorkspaceTerminal(sessionId)
-                                    selectedSessionId = null
-                                }
-                            }
-                        },
-                        enabled = selectedSession != null
-                    ) {
-                        Icon(Icons.Default.Close, stringResource(R.string.agent_proot_terminal_close_session))
-                    }
-                }
-            )
+                },
+                enabled = selectedSession != null
+            ) {
+                Icon(Icons.Default.Close, stringResource(R.string.agent_proot_terminal_close_session))
+            }
         }
     ) { innerPadding ->
         if (workspaceBackend != AgentWorkspaceBackendType.LOCAL_PROOT ||
             conversationId == null || currentProjectFolder.isNullOrBlank()
         ) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(AppChromeDefaults.ScreenPadding)
             ) {
-                Text(
-                    stringResource(R.string.agent_proot_terminal_no_project),
-                    color = ProotTerminalText,
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                AppSectionCard {
+                    Text(
+                        stringResource(R.string.agent_proot_terminal_no_project),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
             }
         } else {
 

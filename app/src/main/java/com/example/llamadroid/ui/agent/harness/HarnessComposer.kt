@@ -1,19 +1,25 @@
 package com.example.llamadroid.ui.agent.harness
 
 import android.content.Context
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,33 +28,50 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Surface
+import com.example.llamadroid.harness.HarnessSubagentConfig
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,10 +79,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.compose.ui.window.PopupProperties
 import com.example.llamadroid.R
-import com.example.llamadroid.ui.components.AppTaskActionFooter
 
 /** A reference supplied by the canonical Harness file/session resolver. */
 data class HarnessComposerReferenceUi(
@@ -188,6 +211,8 @@ private fun clearHarnessComposerToken(
     return TextFieldValue(updated, TextRange(tokenStart))
 }
 
+internal const val HARNESS_COMPOSER_PUSH_DEBOUNCE_MS = 300L
+
 @Composable
 internal fun HarnessComposerSlot(
     state: NativeHarnessUiState,
@@ -196,79 +221,183 @@ internal fun HarnessComposerSlot(
     onReferenceQuery: (String?) -> Unit = {},
     onClientCommand: (String) -> Unit = {},
     onOpenModelSettings: () -> Unit = {},
+    onOpenDetails: () -> Unit = {},
+    /** `/model` target; defaults to the model editor until the shell points it at the pill menu. */
+    onOpenModelPicker: (() -> Unit)? = null,
+    /** Set by the shell after "New chat": focuses the text field and shows the keyboard once. */
+    focusRequested: Boolean = false,
+    onFocusHandled: () -> Unit = {},
 ) {
     val enabled = state.runtime.status != HarnessRuntimeStatus.STOPPING &&
         state.selectedSessionId != null &&
         state.selectedSessionId !in state.deletingSessionIds
-    val modelPickerEnabled = harnessModelPickerEnabled(state)
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(HARNESS_COMPOSER_PREFS, Context.MODE_PRIVATE) }
     var inputHidden by remember { mutableStateOf(prefs.getBoolean(HARNESS_COMPOSER_HIDDEN_KEY, false)) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Compact toggle: hides the whole input area (usage strip + composer) so the conversation can use the space.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(
-                onClick = {
-                    inputHidden = !inputHidden
-                    prefs.edit { putBoolean(HARNESS_COMPOSER_HIDDEN_KEY, inputHidden) }
-                },
-                modifier = Modifier.size(32.dp).testTag("harness_composer_toggle")
-            ) {
-                Icon(
-                    if (inputHidden) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = stringResource(
-                        if (inputHidden) R.string.harness_composer_show else R.string.harness_composer_hide
-                    )
-                )
-            }
-        }
-        HarnessGenerationStatus(
-            activity = state.generationActivity,
+    // Only the fields the composer reads: a streaming tick changes none of them, so the composer
+    // (and its text field) is skipped while the stats line below keeps updating.
+    val stableReferences = rememberStructurallyEqual(references)
+    val input = remember(
+        state.attachments, state.canCancelTurn, state.commands, state.composerMode, state.composerText,
+        state.deletingSessionIds, state.extensions.skills, state.isStoppingTurn, state.permission,
+        state.planMode, state.subagents,
+        state.runtime.status, state.selectedSessionId, stableReferences,
+    ) {
+        HarnessComposerInput(
+            attachments = state.attachments,
             canCancelTurn = state.canCancelTurn,
+            commands = state.commands,
+            composerMode = state.composerMode,
+            composerText = state.composerText,
+            deletingSessionIds = state.deletingSessionIds,
+            skills = state.extensions.skills,
             isStoppingTurn = state.isStoppingTurn,
+            permission = state.permission,
+            planMode = state.planMode,
+            subagents = state.subagents,
+            runtimeStatus = state.runtime.status,
+            selectedSessionId = state.selectedSessionId,
+            references = stableReferences,
         )
-        if (!inputHidden) {
-            HarnessUsageSummaryStrip(state)
+    }
+    // Callbacks and the reference list come from a shell that rebuilds them on every streaming
+    // tick; hand the composer instances that only change when their content does.
+    val currentOnAction by rememberUpdatedState(onAction)
+    val currentOnReferenceQuery by rememberUpdatedState(onReferenceQuery)
+    val currentOnClientCommand by rememberUpdatedState(onClientCommand)
+    val currentOnOpenModel by rememberUpdatedState(onOpenModelPicker ?: onOpenModelSettings)
+    val stable = remember {
+        HarnessComposerCallbacks(
+            onReferenceQuery = { currentOnReferenceQuery(it) },
+            onClientCommand = { currentOnClientCommand(it) },
+            onTextChange = { text, sessionId -> currentOnAction(NativeHarnessUiAction.UpdateComposer(text, sessionId)) },
+            onModeChange = { currentOnAction(NativeHarnessUiAction.SetComposerMode(it)) },
+            onOpenAttachmentPicker = { currentOnAction(NativeHarnessUiAction.OpenAttachmentPicker) },
+            onOpenReferencePicker = { currentOnAction(NativeHarnessUiAction.OpenReferencePicker) },
+            onOpenAttachment = { currentOnAction(NativeHarnessUiAction.OpenAttachment(it)) },
+            onRemoveAttachment = { currentOnAction(NativeHarnessUiAction.RemoveAttachment(it)) },
+            onCancelTurn = { currentOnAction(NativeHarnessUiAction.CancelTurn) },
+            onSubmit = { currentOnAction(NativeHarnessUiAction.SubmitComposer) },
+            onSelectPermission = { currentOnAction(NativeHarnessUiAction.SelectPermissionPreset(it)) },
+            onOpenModelPicker = { currentOnOpenModel() },
+            onRefreshPermissions = { currentOnAction(NativeHarnessUiAction.RefreshPermissionCatalog) },
+            onSetPlanMode = { currentOnAction(NativeHarnessUiAction.SetPlanMode(it)) },
+            onSetSubagents = { enabled, limit -> currentOnAction(NativeHarnessUiAction.SetSubagents(enabled, limit)) },
+        )
+    }
+    // Remembered: a lambda capturing the (unstable) preferences would defeat skipping of the composer.
+    val hideInput = remember(prefs) {
+        {
+            inputHidden = true
+            prefs.edit { putBoolean(HARNESS_COMPOSER_HIDDEN_KEY, true) }
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+        // Approvals and questions dock directly above the composer instead of living in the stream.
+        HarnessDockedRequestPanel(state = state, onAction = onAction)
+        if (inputHidden) {
+            // Hidden input keeps one slim handle so the conversation can use the space.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(
+                    onClick = {
+                        inputHidden = false
+                        prefs.edit { putBoolean(HARNESS_COMPOSER_HIDDEN_KEY, false) }
+                    },
+                    modifier = Modifier.size(32.dp).testTag("harness_composer_toggle"),
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = stringResource(R.string.harness_composer_show))
+                }
+            }
+        } else {
             HarnessComposer(
-                state = state,
+                state = input,
                 enabled = enabled,
-                modelPickerEnabled = modelPickerEnabled,
-                references = references,
-                onReferenceQuery = onReferenceQuery,
-                onClientCommand = onClientCommand,
-                onTextChange = { onAction(NativeHarnessUiAction.UpdateComposer(it)) },
-                onModeChange = { onAction(NativeHarnessUiAction.SetComposerMode(it)) },
-                onOpenAttachmentPicker = { onAction(NativeHarnessUiAction.OpenAttachmentPicker) },
-                onOpenReferencePicker = { onAction(NativeHarnessUiAction.OpenReferencePicker) },
-                onOpenAttachment = { onAction(NativeHarnessUiAction.OpenAttachment(it)) },
-                onRemoveAttachment = { onAction(NativeHarnessUiAction.RemoveAttachment(it)) },
-                onCancelTurn = { onAction(NativeHarnessUiAction.CancelTurn) },
-                onSubmit = { onAction(NativeHarnessUiAction.SubmitComposer) },
-                onSelectModel = { providerId, modelId ->
-                    onAction(NativeHarnessUiAction.SelectSessionModel(providerId, modelId))
-                },
-                onRefreshModelCatalog = { onAction(NativeHarnessUiAction.RefreshModelCatalog) },
-                onSelectReasoning = { onAction(NativeHarnessUiAction.SelectReasoningEffort(it)) },
-                onSelectPermission = { onAction(NativeHarnessUiAction.SelectPermissionPreset(it)) },
-                onOpenModelSettings = onOpenModelSettings,
+                onReferenceQuery = stable.onReferenceQuery,
+                onClientCommand = stable.onClientCommand,
+                onTextChange = stable.onTextChange,
+                onModeChange = stable.onModeChange,
+                onOpenAttachmentPicker = stable.onOpenAttachmentPicker,
+                onOpenReferencePicker = stable.onOpenReferencePicker,
+                onOpenAttachment = stable.onOpenAttachment,
+                onRemoveAttachment = stable.onRemoveAttachment,
+                onCancelTurn = stable.onCancelTurn,
+                onSubmit = stable.onSubmit,
+                onSelectPermission = stable.onSelectPermission,
+                onOpenModelPicker = stable.onOpenModelPicker,
+                onRefreshPermissions = stable.onRefreshPermissions,
+                onSetPlanMode = stable.onSetPlanMode,
+                onSetSubagents = stable.onSetSubagents,
+                onHideInput = hideInput,
+                focusRequested = focusRequested,
+                onFocusHandled = onFocusHandled,
             )
+            if (state.canCancelTurn || state.isStoppingTurn) {
+                HarnessWorkingStatsLine(state, onOpenDetails = onOpenDetails)
+            } else {
+                HarnessUsageSummaryStrip(state, onOpenDetails = onOpenDetails)
+            }
         }
     }
 }
 
+/** Keeps the first of several equal values so unchanged content does not look like a new input. */
+@Composable
+private fun <T> rememberStructurallyEqual(value: T): T {
+    val holder = remember { arrayOf<Any?>(value) }
+    if (holder[0] != value) holder[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return holder[0] as T
+}
+
+private class HarnessComposerCallbacks(
+    val onReferenceQuery: (String?) -> Unit,
+    val onClientCommand: (String) -> Unit,
+    val onTextChange: (String, String?) -> Unit,
+    val onModeChange: (HarnessPromptMode) -> Unit,
+    val onOpenAttachmentPicker: () -> Unit,
+    val onOpenReferencePicker: () -> Unit,
+    val onOpenAttachment: (String) -> Unit,
+    val onRemoveAttachment: (String) -> Unit,
+    val onCancelTurn: () -> Unit,
+    val onSubmit: () -> Unit,
+    val onSelectPermission: (String) -> Unit,
+    val onOpenModelPicker: () -> Unit,
+    val onRefreshPermissions: () -> Unit,
+    val onSetPlanMode: (Boolean) -> Unit,
+    val onSetSubagents: (Boolean, Int) -> Unit,
+)
+
 private const val HARNESS_COMPOSER_PREFS = "harness_ui"
 private const val HARNESS_COMPOSER_HIDDEN_KEY = "composer_hidden"
+
+/** The slice of [NativeHarnessUiState] the composer renders; equal slices let Compose skip it. */
+@Immutable
+internal data class HarnessComposerInput(
+    val attachments: List<HarnessAttachmentUi>,
+    val canCancelTurn: Boolean,
+    val commands: List<HarnessCommandUi>,
+    val composerMode: HarnessPromptMode,
+    val composerText: String,
+    val deletingSessionIds: Set<String>,
+    val skills: List<HarnessSkillUi>,
+    val isStoppingTurn: Boolean,
+    val permission: HarnessPermissionUiState,
+    val planMode: HarnessPlanModeUiState,
+    val subagents: HarnessSubagentConfig,
+    val runtimeStatus: HarnessRuntimeStatus,
+    val selectedSessionId: String?,
+    val references: List<HarnessComposerReferenceUi>,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HarnessComposer(
-    state: NativeHarnessUiState,
+    state: HarnessComposerInput,
     enabled: Boolean,
-    modelPickerEnabled: Boolean,
-    references: List<HarnessComposerReferenceUi>,
     onReferenceQuery: (String?) -> Unit,
     onClientCommand: (String) -> Unit,
-    onTextChange: (String) -> Unit,
+    /** Text plus the session it was typed in, so a late flush cannot land in another session. */
+    onTextChange: (String, String?) -> Unit,
     onModeChange: (HarnessPromptMode) -> Unit,
     onOpenAttachmentPicker: () -> Unit,
     onOpenReferencePicker: () -> Unit,
@@ -276,28 +405,73 @@ private fun HarnessComposer(
     onRemoveAttachment: (String) -> Unit,
     onCancelTurn: () -> Unit,
     onSubmit: () -> Unit,
-    onSelectModel: (providerId: String, modelId: String) -> Unit,
-    onRefreshModelCatalog: () -> Unit,
-    onSelectReasoning: (String?) -> Unit,
     onSelectPermission: (String) -> Unit,
-    onOpenModelSettings: () -> Unit,
+    onOpenModelPicker: () -> Unit,
+    onRefreshPermissions: () -> Unit = {},
+    onSetPlanMode: (Boolean) -> Unit = {},
+    onSetSubagents: (Boolean, Int) -> Unit = { _, _ -> },
+    onHideInput: () -> Unit = {},
+    focusRequested: Boolean = false,
+    onFocusHandled: () -> Unit = {},
 ) {
+    HarnessRecompositionProbe("composer")
     val sessionKey = state.selectedSessionId ?: "no-session"
     var draft by rememberSaveable(sessionKey, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(state.composerText))
     }
+    // Keystrokes stay in local state; the controller copy is pushed on send/debounce so typing does
+    // not re-emit (and recompose) the whole Harness state per character.
+    val pushed = remember(sessionKey) { arrayOf(state.composerText) }
+    val latestDraft by rememberUpdatedState(draft)
+    val latestOnTextChange by rememberUpdatedState(onTextChange)
+    fun push(text: String) {
+        if (pushed[0] == text) return
+        pushed[0] = text
+        latestOnTextChange(text, state.selectedSessionId)
+    }
     // Controller updates are authoritative after submit, session changes, and external inserts.
     LaunchedEffect(state.composerText, state.selectedSessionId) {
-        if (state.composerText != draft.text) {
+        if (state.composerText != pushed[0]) {
+            pushed[0] = state.composerText
             draft = TextFieldValue(state.composerText)
+        }
+    }
+    LaunchedEffect(sessionKey, draft.text) {
+        if (draft.text != pushed[0]) {
+            delay(HARNESS_COMPOSER_PUSH_DEBOUNCE_MS)
+            push(draft.text)
+        }
+    }
+    // Leaving the composition (not a session switch, which must not overwrite the new session) flushes.
+    val flushOnLeave by rememberUpdatedState({ push(latestDraft.text) })
+    DisposableEffect(Unit) { onDispose { flushOnLeave() } }
+    // A session switch cancels the debounce above, so a draft typed just before it would be lost:
+    // push the leaving session's pending text from its own (old-key) holder when the key changes.
+    val leavingSession = state.selectedSessionId
+    val pendingDraft = remember(sessionKey) { arrayOf(draft.text) }
+    SideEffect { pendingDraft[0] = draft.text }
+    DisposableEffect(sessionKey) {
+        onDispose {
+            if (pendingDraft[0] != pushed[0]) {
+                pushed[0] = pendingDraft[0]
+                latestOnTextChange(pendingDraft[0], leavingSession)
+            }
         }
     }
     var explicitTrigger by rememberSaveable(sessionKey) { mutableStateOf<HarnessComposerTrigger?>(null) }
     var dismissedToken by rememberSaveable(sessionKey) { mutableStateOf<String?>(null) }
-    var modelMenu by remember { mutableStateOf(false) }
-    var reasoningMenu by remember { mutableStateOf(false) }
     var permissionMenu by remember { mutableStateOf(false) }
-    var deliveryMenu by remember { mutableStateOf(false) }
+    var subagentSheet by remember { mutableStateOf(false) }
+    var plusMenu by remember { mutableStateOf(false) }
+    val permissionLabel = state.permission.options.firstOrNull { it.value == state.permission.currentValue }?.name
+        ?: state.permission.currentValue
+        ?: stringResource(R.string.harness_pages_permission)
+    // The catalog is otherwise only loaded by the Details sheet; load it so the chip shows the mode.
+    LaunchedEffect(state.selectedSessionId, state.runtimeStatus, state.permission.options.isEmpty()) {
+        if (state.runtimeStatus == HarnessRuntimeStatus.RUNNING && state.selectedSessionId != null &&
+            state.permission.options.isEmpty() && !state.permission.isLoading
+        ) onRefreshPermissions()
+    }
     val typedTrigger = harnessComposerTrigger(draft)
     val rawToken = harnessComposerToken(draft)
     val trigger = explicitTrigger ?: typedTrigger?.takeUnless { rawToken == dismissedToken }
@@ -307,8 +481,7 @@ private fun HarnessComposer(
             if (trigger == HarnessComposerTrigger.AT && state.selectedSessionId != null) token else null,
         )
     }
-    val selectedProvider = state.provider.providers.firstOrNull { it.id == state.provider.selectedProviderId }
-    val slashSuggestions = remember(state.commands, state.extensions.skills) {
+    val slashSuggestions = remember(state.commands, state.skills) {
         buildList {
             HARNESS_CLIENT_COMMANDS.forEach { name ->
                 add(HarnessComposerSuggestion("client:$name", "/$name", "/$name", null, HarnessComposerTrigger.SLASH, name))
@@ -316,14 +489,14 @@ private fun HarnessComposer(
             state.commands.forEach { command ->
                 add(HarnessComposerSuggestion("command:${command.name}", command.name, command.name, command.description, HarnessComposerTrigger.SLASH))
             }
-            state.extensions.skills.forEach { skill ->
+            state.skills.forEach { skill ->
                 val label = skill.name.let { if (it.startsWith("/")) it else "/$it" }
                 add(HarnessComposerSuggestion("skill:${skill.id}", label, label, skill.summary, HarnessComposerTrigger.SLASH))
             }
         }.distinctBy { it.insertion }
     }
-    val referenceSuggestions = remember(references) {
-        references.map { reference ->
+    val referenceSuggestions = remember(state.references) {
+        state.references.map { reference ->
             HarnessComposerSuggestion(
                 key = "ref:${reference.key}",
                 label = reference.title,
@@ -345,14 +518,21 @@ private fun HarnessComposer(
     val suggestions = matchingSuggestions.drop(page * 80).take(80)
 
     fun chooseSuggestion(suggestion: HarnessComposerSuggestion) {
-        suggestion.clientCommand?.let { command ->
+        val insertOnly = suggestion.clientCommand?.let { command ->
+            harnessClientCommandAction(command, state.commands, state.planMode.active).let {
+                it == HarnessClientCommandAction.INSERT || it == HarnessClientCommandAction.INSERT_AND_PLAN
+            }
+        } == true
+        // `/plan` inserts its token and turns plan mode on once; hinted commands (goal, ...) only insert.
+        if (insertOnly && suggestion.clientCommand == "plan" && !state.planMode.active) onClientCommand("plan")
+        suggestion.clientCommand?.takeUnless { insertOnly }?.let { command ->
             val next = clearHarnessComposerToken(draft, suggestion.trigger)
             draft = next
-            onTextChange(next.text)
+            push(next.text)
             explicitTrigger = null
             dismissedToken = null
             when (command) {
-                "model" -> modelMenu = true
+                "model" -> onOpenModelPicker()
                 "permission" -> permissionMenu = true
                 else -> onClientCommand(command)
             }
@@ -368,7 +548,7 @@ private fun HarnessComposer(
         }
         val next = replaceHarnessComposerToken(prepared, suggestion.insertion, suggestion.trigger)
         draft = next
-        onTextChange(next.text)
+        push(next.text)
         explicitTrigger = null
         dismissedToken = null
     }
@@ -381,26 +561,63 @@ private fun HarnessComposer(
         }
         val next = insertHarnessComposerTrigger(draft, nextTrigger)
         draft = next
-        onTextChange(next.text)
+        push(next.text)
         explicitTrigger = nextTrigger
         dismissedToken = null
     }
 
     fun submit() {
         val command = draft.text.trim().removePrefix("/")
-        if (draft.text.trim().startsWith('/') && command in HARNESS_CLIENT_COMMANDS) {
+        val bareClientCommand = draft.text.trim().startsWith('/') && command in HARNESS_CLIENT_COMMANDS
+        if (bareClientCommand && harnessClientCommandAction(command, state.commands, state.planMode.active)
+            .let { it == HarnessClientCommandAction.INSERT || it == HarnessClientCommandAction.INSERT_AND_PLAN }
+        ) {
+            // A bare `/plan` or hinted command is never sent: keep it as an editable "/name " draft.
+            if (command == "plan" && !state.planMode.active) onClientCommand("plan")
+            val text = "/$command "
+            draft = TextFieldValue(text, TextRange(text.length))
+            push(text)
+        } else if (bareClientCommand) {
             chooseSuggestion(HarnessComposerSuggestion("client:$command", "/$command", "/$command", null,
                 HarnessComposerTrigger.SLASH, command))
-        } else onSubmit()
+        } else {
+            push(draft.text)
+            onSubmit()
+        }
     }
 
-    AppTaskActionFooter {
+    val fieldInteraction = remember { MutableInteractionSource() }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val currentEnabled by rememberUpdatedState(enabled)
+    // New chat: wait until the field accepts input (the new session is selected), then focus it
+    // and raise the keyboard, then clear the request so later enabled flips or tab returns never
+    // steal focus.
+    val currentFocusHandled by rememberUpdatedState(onFocusHandled)
+    LaunchedEffect(focusRequested) {
+        if (focusRequested) {
+            snapshotFlow { currentEnabled }.first { it }
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+            currentFocusHandled()
+        }
+    }
+    val focused by fieldInteraction.collectIsFocusedAsState()
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (focused) colors.primary else colors.outlineVariant),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 280.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (state.attachments.isNotEmpty()) {
                 LazyRow(
@@ -430,178 +647,231 @@ private fun HarnessComposer(
                     }
                 }
             }
-            HarnessComposerSessionControls(
-                state = state,
-                enabled = enabled,
-                modelPickerEnabled = modelPickerEnabled,
-                modelExpanded = modelMenu,
-                onModelExpandedChange = { modelMenu = it },
-                reasoningExpanded = reasoningMenu,
-                onReasoningExpandedChange = { reasoningMenu = it },
-                permissionExpanded = permissionMenu,
-                onPermissionExpandedChange = { permissionMenu = it },
-                onSelectModel = onSelectModel,
-                onRefreshModelCatalog = onRefreshModelCatalog,
-                onSelectReasoning = onSelectReasoning,
-                onOpenModelSettings = onOpenModelSettings,
-                selectedProvider = selectedProvider,
-            )
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // Mode chips sit above the field; horizontalScroll is only a fallback for very narrow screens.
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+            Surface(
+                onClick = { permissionMenu = true },
+                enabled = enabled && state.permission.options.isNotEmpty(),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerHighest,
+                modifier = Modifier.widthIn(max = 170.dp).testTag("harness_composer_permission"),
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { next ->
-                                val changed = next.text != draft.text
-                                draft = next
-                                onTextChange(next.text)
-                                if (changed) dismissedToken = null
-                                if (explicitTrigger != null && harnessComposerTrigger(next) == null) explicitTrigger = null
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("harness_composer"),
-                            enabled = enabled,
-                            label = { Text(stringResource(R.string.harness_composer_label)) },
-                            placeholder = { Text(stringResource(R.string.harness_composer_hint)) },
-                            minLines = 1,
-                            maxLines = 3,
+                    Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        permissionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (state.planMode.active) {
+                HarnessComposerChip(
+                    label = stringResource(R.string.harness_r31d_plan_chip),
+                    icon = Icons.Outlined.Map,
+                    enabled = enabled,
+                    tag = "harness_composer_plan",
+                    trailingIcon = Icons.Default.Close,
+                    onClick = { onSetPlanMode(false) },
+                )
+            }
+            HarnessComposerChip(
+                label = if (state.subagents.enabled) {
+                    stringResource(R.string.harness_r31d_subagents_chip_on, state.subagents.maxActiveSubagents)
+                } else stringResource(R.string.harness_r31d_subagents_chip_off),
+                icon = Icons.Outlined.Groups,
+                enabled = enabled,
+                tag = "harness_composer_subagents",
+                onClick = { subagentSheet = true },
+            )
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                TextField(
+                    value = draft,
+                    onValueChange = { next ->
+                        val changed = next.text != draft.text
+                        draft = next
+                        if (changed) dismissedToken = null
+                        if (explicitTrigger != null && harnessComposerTrigger(next) == null) explicitTrigger = null
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).focusRequester(focusRequester).testTag("harness_composer"),
+                    enabled = enabled,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (state.canCancelTurn) R.string.harness_composer_placeholder_steer
+                                else R.string.harness_composer_placeholder_message
+                            ),
+                            fontSize = 15.sp,
                         )
-                        DropdownMenu(
-                            expanded = trigger != null && (suggestions.isNotEmpty() || trigger == HarnessComposerTrigger.AT),
-                            onDismissRequest = {
+                    },
+                    interactionSource = fieldInteraction,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        errorIndicatorColor = Color.Transparent,
+                    ),
+                    minLines = 1,
+                    maxLines = 6,
+                )
+                DropdownMenu(
+                    expanded = trigger != null && (suggestions.isNotEmpty() || trigger == HarnessComposerTrigger.AT),
+                    onDismissRequest = {
+                        dismissedToken = rawToken
+                        explicitTrigger = null
+                    },
+                    modifier = Modifier.widthIn(min = 240.dp, max = 360.dp),
+                    properties = PopupProperties(focusable = false),
+                ) {
+                    suggestions.forEach { suggestion ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(suggestion.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    suggestion.description?.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            },
+                            onClick = { chooseSuggestion(suggestion) },
+                        )
+                    }
+                    if (page > 0) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.harness_history_previous_page)) },
+                        onClick = { suggestionPage = page - 1 },
+                    )
+                    if ((page + 1) * 80 < matchingSuggestions.size) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.harness_history_next_page)) },
+                        onClick = { suggestionPage = page + 1 },
+                    )
+                    if (trigger == HarnessComposerTrigger.AT) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.harness_reference_browse_all)) },
+                            onClick = {
                                 dismissedToken = rawToken
                                 explicitTrigger = null
+                                onOpenReferencePicker()
                             },
-                            modifier = Modifier.widthIn(min = 240.dp, max = 360.dp),
-                            properties = PopupProperties(focusable = false),
-                        ) {
-                            suggestions.forEach { suggestion ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(suggestion.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            suggestion.description?.takeIf { it.isNotBlank() }?.let {
-                                                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                    },
-                                    onClick = { chooseSuggestion(suggestion) },
-                                )
-                            }
-                            if (page > 0) DropdownMenuItem(
-                                text = { Text(stringResource(R.string.harness_history_previous_page)) },
-                                onClick = { suggestionPage = page - 1 },
-                            )
-                            if ((page + 1) * 80 < matchingSuggestions.size) DropdownMenuItem(
-                                text = { Text(stringResource(R.string.harness_history_next_page)) },
-                                onClick = { suggestionPage = page + 1 },
-                            )
-                            if (trigger == HarnessComposerTrigger.AT) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.harness_reference_browse_all)) },
-                                    onClick = {
-                                        dismissedToken = rawToken
-                                        explicitTrigger = null
-                                        onOpenReferencePicker()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    val showStopControl = state.canCancelTurn || state.isStoppingTurn
-                    Column(
-                        modifier = Modifier.width(48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (showStopControl) {
-                            IconButton(
-                                onClick = onCancelTurn,
-                                enabled = state.canCancelTurn && !state.isStoppingTurn,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("harness_stop_turn"),
-                            ) {
-                                Icon(
-                                    Icons.Default.Stop,
-                                    contentDescription = stringResource(
-                                        if (state.isStoppingTurn) R.string.harness_stopping_turn
-                                        else R.string.harness_stop
-                                    ),
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = ::submit,
-                            enabled = enabled && draft.text.isNotBlank(),
-                            modifier = Modifier.size(48.dp).testTag("harness_submit"),
-                        ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.harness_submit)) }
+                        )
                     }
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                TextButton(
-                    onClick = { activateTrigger(HarnessComposerTrigger.SLASH) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("harness_composer_commands"),
-                ) { Text("/") }
-                TextButton(
-                    onClick = { activateTrigger(HarnessComposerTrigger.AT) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("harness_composer_references"),
-                ) { Text("@") }
-                IconButton(
-                    onClick = onOpenAttachmentPicker,
-                    enabled = enabled,
-                    modifier = Modifier.size(48.dp),
-                ) { Icon(Icons.Default.AttachFile, stringResource(R.string.harness_add_attachment)) }
                 Box {
-                    FilterChip(
-                        selected = deliveryMenu,
-                        onClick = { deliveryMenu = true },
+                    IconButton(
+                        onClick = { plusMenu = true },
                         enabled = enabled,
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (state.composerMode == HarnessPromptMode.QUEUE) {
-                                        R.string.harness_queue_mode
-                                    } else {
-                                        R.string.harness_steer_mode
-                                    },
-                                ),
-                                maxLines = 1,
-                            )
-                        },
-                    )
-                    DropdownMenu(
-                        expanded = deliveryMenu,
-                        onDismissRequest = { deliveryMenu = false },
-                    ) {
+                        modifier = Modifier.size(40.dp).testTag("harness_composer_plus"),
+                    ) { Icon(Icons.Default.Add, stringResource(R.string.harness_composer_plus_menu)) }
+                    DropdownMenu(expanded = plusMenu, onDismissRequest = { plusMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.harness_add_attachment)) },
+                            leadingIcon = { Icon(Icons.Default.AttachFile, contentDescription = null) },
+                            onClick = { plusMenu = false; onOpenAttachmentPicker() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.harness_composer_menu_commands)) },
+                            onClick = { plusMenu = false; activateTrigger(HarnessComposerTrigger.SLASH) },
+                            modifier = Modifier.testTag("harness_composer_commands"),
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(R.string.harness_composer_menu_delivery),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            },
+                            onClick = {},
+                            enabled = false,
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.harness_queue_mode)) },
-                            onClick = {
-                                deliveryMenu = false
-                                onModeChange(HarnessPromptMode.QUEUE)
+                            leadingIcon = {
+                                if (state.composerMode == HarnessPromptMode.QUEUE) Icon(Icons.Default.Check, null)
                             },
+                            onClick = { plusMenu = false; onModeChange(HarnessPromptMode.QUEUE) },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.harness_steer_mode)) },
-                            enabled = state.canCancelTurn,
-                            onClick = {
-                                deliveryMenu = false
-                                onModeChange(HarnessPromptMode.STEER)
+                            leadingIcon = {
+                                if (state.composerMode == HarnessPromptMode.STEER) Icon(Icons.Default.Check, null)
                             },
+                            enabled = state.canCancelTurn,
+                            onClick = { plusMenu = false; onModeChange(HarnessPromptMode.STEER) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.harness_composer_hide)) },
+                            leadingIcon = { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) },
+                            onClick = { plusMenu = false; onHideInput() },
+                            modifier = Modifier.testTag("harness_composer_toggle"),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { activateTrigger(HarnessComposerTrigger.AT) },
+                    enabled = enabled,
+                    modifier = Modifier.size(40.dp).testTag("harness_composer_references"),
+                ) { Text("@", style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.weight(1f))
+                val showStopControl = state.canCancelTurn || state.isStoppingTurn
+                FilledIconButton(
+                    onClick = ::submit,
+                    enabled = enabled && draft.text.isNotBlank(),
+                    modifier = Modifier.size(40.dp).testTag("harness_submit"),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        disabledContainerColor = colors.surfaceContainerHighest,
+                        disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    ),
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.harness_submit), modifier = Modifier.size(20.dp)) }
+                if (showStopControl) {
+                    FilledIconButton(
+                        onClick = onCancelTurn,
+                        enabled = state.canCancelTurn && !state.isStoppingTurn,
+                        modifier = Modifier.size(40.dp).testTag("harness_stop_turn"),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Icon(
+                            Icons.Default.Stop,
+                            contentDescription = stringResource(
+                                if (state.isStoppingTurn) R.string.harness_stopping_turn else R.string.harness_stop
+                            ),
                         )
                     }
                 }
             }
         }
+    }
+
+    if (subagentSheet) {
+        HarnessSubagentSheet(
+            config = state.subagents,
+            onChange = onSetSubagents,
+            onDismiss = { subagentSheet = false },
+        )
     }
 
     if (permissionMenu) {
@@ -670,259 +940,4 @@ internal fun harnessModelPickerEnabled(state: NativeHarnessUiState): Boolean {
     val sessionId = state.selectedSessionId
     return state.runtime.status == HarnessRuntimeStatus.RUNNING &&
         (sessionId == null || sessionId !in state.deletingSessionIds)
-}
-
-@Composable
-private fun HarnessComposerSessionControls(
-    state: NativeHarnessUiState,
-    enabled: Boolean,
-    modelPickerEnabled: Boolean,
-    selectedProvider: HarnessProviderOption?,
-    modelExpanded: Boolean,
-    onModelExpandedChange: (Boolean) -> Unit,
-    reasoningExpanded: Boolean,
-    onReasoningExpandedChange: (Boolean) -> Unit,
-    permissionExpanded: Boolean,
-    onPermissionExpandedChange: (Boolean) -> Unit,
-    onSelectModel: (providerId: String, modelId: String) -> Unit,
-    onRefreshModelCatalog: () -> Unit,
-    onSelectReasoning: (String?) -> Unit,
-    onOpenModelSettings: () -> Unit,
-) {
-    val modelId = state.provider.selectedModel
-    val modelLabel = selectedProvider?.let { modelId?.let { id -> harnessModelOptionLabel(it, id) } }
-        ?: stringResource(R.string.harness_choose_model)
-    val efforts = selectedProvider?.let { modelId?.let(it.reasoningEfforts::get) }.orEmpty()
-    val effortLabel = efforts.firstOrNull { it.id == state.provider.selectedReasoningEffort }?.name
-        ?: state.provider.selectedReasoningEffort
-        ?: stringResource(R.string.harness_reasoning_provider_default)
-    val permissionLabel = state.permission.options.firstOrNull { it.value == state.permission.currentValue }?.name
-        ?: state.permission.currentValue
-        ?: stringResource(R.string.harness_choose_value)
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box {
-            FilterChip(
-                selected = modelExpanded,
-                onClick = { onModelExpandedChange(true) },
-                enabled = modelPickerEnabled,
-                label = { Text(stringResource(R.string.harness_chip_model, modelLabel), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-            DropdownMenu(expanded = modelExpanded, onDismissRequest = { onModelExpandedChange(false) }) {
-                DropdownMenuItem(
-                    text = {
-                        Text(stringResource(
-                            if (state.provider.isCatalogLoading) R.string.harness_refreshing_models
-                            else R.string.harness_refresh_models
-                        ))
-                    },
-                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                    onClick = onRefreshModelCatalog,
-                    enabled = !state.provider.isCatalogLoading,
-                )
-                if (state.provider.isCatalogLoading) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.harness_refreshing_models)) },
-                        onClick = {},
-                        enabled = false,
-                    )
-                }
-                if (state.provider.isPreparingModel) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.harness_model_preparing)) },
-                        onClick = {},
-                        enabled = false,
-                    )
-                }
-                if (state.provider.catalogRefreshFailed) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                stringResource(R.string.harness_model_refresh_failed),
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 2,
-                            )
-                        },
-                        onClick = {},
-                        enabled = false,
-                    )
-                }
-                state.provider.catalogFailures.take(3).forEach { failure ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                stringResource(
-                                    R.string.harness_model_catalog_failure,
-                                    failure.providerName,
-                                    failure.message,
-                                ),
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        onClick = {},
-                        enabled = false,
-                    )
-                }
-                harnessSessionModelGroups(state.provider.providers, state.provider.selectedProviderId).forEach { group ->
-                    val provider = group.provider
-                    DropdownMenuItem(
-                        text = { Text(provider.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        onClick = {},
-                        enabled = false,
-                    )
-                    group.selectable.forEach { id ->
-                        DropdownMenuItem(
-                            text = { Text(harnessModelOptionLabel(provider, id), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            onClick = { onSelectModel(provider.id, id); onModelExpandedChange(false) },
-                        )
-                    }
-                    group.needsContext.forEach { id ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(harnessModelOptionLabel(provider, id), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        stringResource(R.string.harness_model_needs_context_open),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            },
-                            // Rendered enabled (secondary style) so a tap opens the Model editor
-                            // instead of silently doing nothing; it never selects the model.
-                            onClick = { onModelExpandedChange(false); onOpenModelSettings() },
-                            modifier = Modifier.testTag("harness_model_needs_context_${provider.id}"),
-                        )
-                    }
-                }
-            }
-        }
-        Box {
-            FilterChip(
-                selected = reasoningExpanded,
-                onClick = { onReasoningExpandedChange(true) },
-                enabled = enabled && efforts.isNotEmpty(),
-                label = { Text(stringResource(R.string.harness_chip_reasoning, effortLabel), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-            DropdownMenu(expanded = reasoningExpanded, onDismissRequest = { onReasoningExpandedChange(false) }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.harness_reasoning_provider_default)) },
-                    onClick = { onSelectReasoning(null); onReasoningExpandedChange(false) },
-                )
-                efforts.forEach { effort ->
-                    DropdownMenuItem(
-                        text = { Text(effort.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        onClick = { onSelectReasoning(effort.id); onReasoningExpandedChange(false) },
-                    )
-                }
-            }
-        }
-        Box {
-            FilterChip(
-                selected = permissionExpanded,
-                onClick = { onPermissionExpandedChange(true) },
-                enabled = enabled && state.permission.options.isNotEmpty(),
-                label = { Text(stringResource(R.string.harness_chip_permission, permissionLabel), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-        }
-    }
-}
-
-/**
- * Session picker dropdown. It is anchored inside the header overflow (the session strip row was
- * removed to give the transcript room) and keeps "New session" as its first entry.
- */
-@Composable
-internal fun HarnessSessionPickerMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    sessions: List<HarnessSessionUiState>,
-    onSelectSession: (String) -> Unit,
-    onNewSession: (() -> Unit)?,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (onNewSession != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_new_session), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(Icons.Default.Add, null) },
-                onClick = { onDismiss(); onNewSession() },
-                modifier = Modifier.testTag("harness_new_session"),
-            )
-        }
-        if (sessions.isEmpty()) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.harness_choose_session)) },
-                onClick = {},
-                enabled = false,
-            )
-        }
-        sessions.forEach { session ->
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(session.projectFolder, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-                leadingIcon = if (session.isSelected) { { Icon(Icons.Default.Check, null) } } else null,
-                onClick = { onDismiss(); onSelectSession(session.id) },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun HarnessSessionOverflowCardActions(
-    session: HarnessSessionUiState,
-    deleting: Boolean,
-    deletionFailed: Boolean = false,
-    onAction: (NativeHarnessUiAction) -> Unit,
-) {
-    var menuOpen by rememberSaveable(session.id) { mutableStateOf(false) }
-    var confirmDelete by rememberSaveable(session.id) { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { menuOpen = true },
-            enabled = !deleting || deletionFailed,
-            modifier = Modifier.testTag("harness_session_actions_${session.id}"),
-        ) { Icon(Icons.Default.MoreVert, stringResource(R.string.harness_session_actions)) }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(stringResource(if (deletionFailed) R.string.harness_session_delete_retry_action else R.string.harness_session_delete))
-                },
-                leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                onClick = { menuOpen = false; confirmDelete = true },
-            )
-        }
-    }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.harness_session_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.harness_session_delete_confirm_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        onAction(NativeHarnessUiAction.DeleteSession(session.id))
-                    },
-                    enabled = !deleting || deletionFailed,
-                ) {
-                    Text(
-                        stringResource(if (deletionFailed) R.string.harness_session_delete_retry_action else R.string.harness_session_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.harness_cancel)) } },
-        )
-    }
 }

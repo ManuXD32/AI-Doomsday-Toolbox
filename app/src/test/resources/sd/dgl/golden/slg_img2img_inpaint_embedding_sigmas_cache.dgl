@@ -1,0 +1,67 @@
+# version: 0.0.0
+# Skip-layer guidance
+
+var {
+    weights = "/models/sd15.safetensors"
+    output_path = "/out/result.png"
+    prompt = "<embedding:/emb/easy\\>negative.pt> a portrait, best quality"
+    negative_prompt = "lowres, bad anatomy"
+    seed = 42
+    rng_type = "cuda"
+    steps = 20
+    cfg_scale = 7.0
+    method = "euler_a"
+    scheduler = "karras"
+    width = 512
+    height = 512
+    input_image_path = "/in/source.png"
+    strength = 0.6
+    input_mask_path = "/in/mask.png"
+    custom_sigmas = [14.6, 7.8, 3.2, 0.0]
+}
+
+
+fn fit_canvas(input, width, height, mode) {
+    shape = tensor::shape(input)
+    crop_width = math::min(shape[1], math::floor(shape[2] * width / height))
+    crop_height = math::min(shape[2], math::floor(shape[1] * height / width))
+    start = [math::floor((shape[1] - crop_width) / 2), math::floor((shape[2] - crop_height) / 2)]
+    cropped = tensor::crop(input, axes = [1, 2], start = start, size = [crop_width, crop_height])
+    return tensor::interpolate(cropped, size = [width, height], axes = [1, 2], mode = mode)
+}
+
+
+fn slice_sigmas_by_strength(sigmas, strength) {
+    steps = tensor::numel(sigmas) - 1
+    retained = math::min(math::floor(steps * strength) + 1, steps)
+    return sigmas[steps - retained:]
+}
+
+fn main() {
+    unet = load_unet(weights, wtype = "q8_0", tensor_type_rules = "^vae\\.=f16")
+    text = load_text_encoder(weights, wtype = "q8_0", tensor_type_rules = "^vae\\.=f16")
+    vae = load_vae(weights, wtype = "q8_0", tensor_type_rules = "^vae\\.=f16")
+    encode_rng = make_rng(rng_type, seed = seed)
+    source = fit_canvas(image::load(input_image_path), width, height, mode = "nearest")
+    base = vae_to_unet_latents(vae, vae_encode(vae, image::to_f32(source, channels = 3), rng = encode_rng))
+    mask_pixels = tensor::threshold(image::to_f32(fit_canvas(tensor::grayscale(image::load(input_mask_path), axis = 0), width, height, mode = "nearest_exact")), threshold = 0.5)
+    base_shape = tensor::shape(base)
+    mask_scale = [math::floor(width / base_shape[0]), math::floor(height / base_shape[1])]
+    mask_latent = tensor::max_pool2d(mask_pixels, kernel = mask_scale, stride = mask_scale)
+    denoise_mask = tensor::max_pool2d(mask_latent, kernel = [3, 3], padding_before = [1, 1], padding_after = [1, 1])
+    positive_text = encode_prompt(text, prompt, width = width, height = height)
+    negative_text = encode_prompt(text, negative_prompt, width = width, height = height)
+    pos = predictor(unet, positive_text)
+    neg = predictor(unet, negative_text)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    skipped = predictor(unet, positive_text, skip_layers = [7, 8])
+    pred = slg(guided, pos, skipped, scale = 2.5, start_step_fraction = 0.01, stop_step_fraction = 0.2)
+    full_sigmas = tensor::vector(custom_sigmas, dtype = "f32")
+    sigmas = slice_sigmas_by_strength(full_sigmas, strength)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = pred, method = method, rng = rng, base = base, denoise_mask = denoise_mask, cache = cache(mode = "ucache", reuse_threshold = 0.25))
+    image = vae_decode(vae, unet_to_vae_latents(vae, latent))
+    image::save(output_path, image)
+    return { image = image, latent = latent }
+}

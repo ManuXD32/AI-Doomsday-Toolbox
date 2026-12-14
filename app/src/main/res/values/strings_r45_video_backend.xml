@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upscaler_backend_realsr">Real-ESRGAN / RealSR</string>
+    <string name="upscaler_backend_realcugan">Real-CUGAN</string>
+    <string name="upscaler_backend_vulkan">%1$s (ncnn, Vulkan GPU)</string>
+    <string name="upscaler_backend_cpu">%1$s (ncnn, CPU)</string>
+    <string name="upscaler_backend_cpu_retry">%1$s (ncnn, CPU after a GPU fault)</string>
+</resources>

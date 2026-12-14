@@ -1,5 +1,8 @@
 package com.example.llamadroid.ui.ai.llama
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,10 +45,13 @@ fun rememberRunningLlamaChatServers(): List<RunningLlamaChatServerUi> {
     val stateStore = remember(context) { LlamaServerSessionStateStore(context) }
     var snapshots by remember { mutableStateOf<Map<String, LlamaServerSessionSnapshot>>(emptyMap()) }
 
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            snapshots = stateStore.readAll().associateBy { it.sessionId }
-            delay(750L)
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                snapshots = stateStore.readAll().associateBy { it.sessionId }
+                delay(750L)
+            }
         }
     }
 

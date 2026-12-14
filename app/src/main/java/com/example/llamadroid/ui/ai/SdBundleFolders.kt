@@ -13,14 +13,14 @@ import com.example.llamadroid.ui.components.BundleFolderBrowser
 import com.example.llamadroid.ui.components.CuratedModelBundleSection
 
 @Composable
-fun SdBundleFolders() {
+fun SdBundleFolders(initialFolderId: String? = null) {
     val groups = remember { SdCuratedBundleCatalog.bundles.groupBy { it.folderCategory() } }
     val folders = BundleCategory.entries.mapNotNull { category ->
         if (category == BundleCategory.DETECTORS) {
             BundleFolder(category.name, category.titleRes, AdetailerCuratedBundleCatalog.bundles.size)
         } else groups[category]?.let { BundleFolder(category.name, category.titleRes, it.size) }
     }
-    BundleFolderBrowser(folders) { id ->
+    BundleFolderBrowser(folders, initialSelectedId = initialFolderId) { id ->
         val category = BundleCategory.valueOf(id)
         if (category == BundleCategory.DETECTORS) {
             CuratedModelBundleSection(

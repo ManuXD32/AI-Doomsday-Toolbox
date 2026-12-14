@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bench_button">Benchmark</string>
+    <string name="bench_progress">Run %1$d/%2$d…</string>
+    <string name="bench_cancel">Cancel</string>
+    <string name="bench_cancelled">Benchmark cancelled.</string>
+    <string name="bench_failed">Benchmark failed: %1$s</string>
+    <string name="bench_result_title">Benchmark result</string>
+    <string name="bench_copy">Copy report</string>
+</resources>

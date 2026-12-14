@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="imagegen_defaults_label">Defaults</string>
+    <string name="imagegen_defaults_plain">SD 1.5</string>
+</resources>

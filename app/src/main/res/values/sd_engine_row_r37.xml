@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_row_label">Engine</string>
+    <string name="sd_engine_row_current">%1$s: %2$s</string>
+    <string name="sd_engine_row_auto_format">Automatic → %1$s</string>
+    <string name="sd_engine_row_hint">Applies to image and video generation. Same setting as Settings → General.</string>
+    <string name="sd_engine_row_locked">The engine can be changed when the current generation finishes.</string>
+    <string name="sd_engine_row_manage">Install or manage engines in Settings</string>
+</resources>

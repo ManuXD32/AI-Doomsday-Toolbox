@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_r31d_plan_chip">Plan</string>
+    <string name="harness_r31d_subagents_chip_on">Subagentes · %1$d</string>
+    <string name="harness_r31d_subagents_chip_off">Subagentes desact.</string>
+    <string name="harness_r31d_subagents_title">Subagentes</string>
+    <string name="harness_r31d_subagents_description">Permite que el agente delegue trabajo en agentes auxiliares. Desactivado bloquea su creación; el límite es cuántos pueden ejecutarse a la vez (1 a 8).</string>
+    <string name="harness_r31d_subagents_switch">Permitir subagentes</string>
+    <string name="harness_r31d_subagents_limit">Subagentes activos a la vez</string>
+    <string name="harness_r31d_subagents_less">Menos subagentes</string>
+    <string name="harness_r31d_subagents_more">Más subagentes</string>
+    <string name="harness_r31d_subagents_failed">No se pudo cambiar el ajuste de subagentes. Se reintentará al abrir un chat.</string>
+    <string name="harness_r31d_plan_failed">No se pudo cambiar el modo plan. Inténtalo de nuevo.</string>
+</resources>

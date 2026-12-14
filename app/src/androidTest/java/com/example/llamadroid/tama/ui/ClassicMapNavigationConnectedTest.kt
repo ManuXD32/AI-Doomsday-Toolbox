@@ -111,6 +111,8 @@ class ClassicMapNavigationConnectedTest {
         val menuLabel = compose.activity.getString(R.string.tama_btn_menu)
         val statusLabel = compose.activity.getString(R.string.tama_menu_status)
 
+        // The room animates continuously, so keep a controlled clock before composing it.
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             LlamaDroidTheme(dynamicColor = false) {
                 Box(Modifier.fillMaxSize()) {
@@ -125,8 +127,6 @@ class ClassicMapNavigationConnectedTest {
         }
 
         // The authored room is the landing surface; the toggle shows the classic map.
-        // The room animates continuously, so keep a controlled clock.
-        compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription(roomMapLabel).performClick()
         compose.mainClock.advanceTimeBy(400L)
         compose.onNodeWithContentDescription(

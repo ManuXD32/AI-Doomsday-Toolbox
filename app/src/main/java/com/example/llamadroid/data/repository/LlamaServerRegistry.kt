@@ -7,6 +7,8 @@ import com.example.llamadroid.data.db.SavedCommandScopes
 import com.example.llamadroid.data.easy.isEasyModeCard
 import com.example.llamadroid.data.model.LlamaServerCardEntity
 import com.example.llamadroid.data.model.LlamaServerEntity
+import com.example.llamadroid.service.LlamaIdleSleepParser
+import com.example.llamadroid.service.LlamaIdleSleepPhase
 import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.service.LlamaServerLauncher
 import com.example.llamadroid.service.LlamaServerSessionOwnerStore
@@ -47,11 +49,21 @@ data class UnifiedServer(
     val errorCode: String?,
     val boundChatCount: Int,
     val allowWearStart: Boolean,
-    val isEasy: Boolean
+    val isEasy: Boolean,
+    /** True when the managed server's saved profile binds 0.0.0.0 (reachable from the LAN). */
+    val lanVisible: Boolean = false,
+    /** Raw engine selection saved in the managed server's profile (null = Auto / not set). */
+    val engineSelection: String? = null,
+    /** Idle-sleep phase of a running managed server (null = not sleeping or waking). */
+    val idlePhase: LlamaIdleSleepPhase? = null
 )
 
 /** Cheap, already-liveness-checked runtime view of a managed card session. */
-data class ManagedRuntimeView(val status: LlamaServerSessionStatus, val error: String? = null)
+data class ManagedRuntimeView(
+    val status: LlamaServerSessionStatus,
+    val error: String? = null,
+    val statusText: String? = null
+)
 
 internal fun managedStatusOf(view: ManagedRuntimeView?): UnifiedServerStatus = when (view?.status) {
     LlamaServerSessionStatus.RUNNING -> UnifiedServerStatus.RUNNING
@@ -116,7 +128,10 @@ internal fun mergeUnifiedServers(
             host = row?.host ?: "127.0.0.1", port = row?.port ?: card.port,
             status = status, errorCode = error ?: view?.error?.takeIf { status == UnifiedServerStatus.ERROR },
             boundChatCount = row?.let { boundCounts[it.id] } ?: 0,
-            allowWearStart = card.allowWearStart, isEasy = card.easyModelId != null
+            allowWearStart = card.allowWearStart, isEasy = card.easyModelId != null,
+            lanVisible = profile?.host == "0.0.0.0",
+            engineSelection = profile?.nativeBinarySelection,
+            idlePhase = LlamaIdleSleepParser.phaseOfStatusText(view?.statusText)
         )
     }
     for (row in rows) {
@@ -166,7 +181,8 @@ class LlamaServerRegistry(
             val stale = snapshot.status == LlamaServerSessionStatus.RUNNING && (owner == null ||
                 !NativeProcessCleanup.recordedLlamaOwnerIsAliveSync(owner.pid, owner.processStartTimeTicks, owner.port))
             snapshot.sessionId to ManagedRuntimeView(
-                if (stale) LlamaServerSessionStatus.STOPPED else snapshot.status, snapshot.error)
+                if (stale) LlamaServerSessionStatus.STOPPED else snapshot.status, snapshot.error,
+                if (stale) null else snapshot.statusText)
         }
     }
 
@@ -205,11 +221,11 @@ class LlamaServerRegistry(
 
     // Actions ------------------------------------------------------------------------------
 
-    suspend fun start(server: UnifiedServer, onStatus: (String) -> Unit = {}, allowLowRam: Boolean = false) {
+    suspend fun start(server: UnifiedServer, onStatus: (String) -> Unit = {}) {
         when (server.kind) {
             UnifiedServerKind.LOCAL_MANAGED -> {
                 val cardId = requireNotNull(server.cardId) { "Managed server has no card." }
-                ManagedLlamaServerCoordinator(context, database).prepare(cardId, onStatus, allowLowRam)
+                ManagedLlamaServerCoordinator(context, database).prepare(cardId, onStatus)
             }
             UnifiedServerKind.LOCAL_LEGACY -> {
                 val row = database.llamaServerDao().getServerById(requireNotNull(server.rowId)) ?: return
@@ -229,13 +245,13 @@ class LlamaServerRegistry(
         }
     }
 
-    suspend fun restart(server: UnifiedServer, onStatus: (String) -> Unit = {}, allowLowRam: Boolean = false) {
+    suspend fun restart(server: UnifiedServer, onStatus: (String) -> Unit = {}) {
         stop(server)
         // Wait (bounded) for the old process to report stopped before launching again.
         withTimeoutOrNull(STOP_WAIT_MS) {
             while (!isStopped(server)) delay(300)
         }
-        start(server, onStatus, allowLowRam)
+        start(server, onStatus)
     }
 
     private suspend fun isStopped(server: UnifiedServer): Boolean = withContext(Dispatchers.IO) {

@@ -73,4 +73,17 @@ class HarnessModelEditorTest {
     fun `missing model does not produce a settings mutation`() {
         assertNull(updateNativeHarnessModelRows("[{\"id\":\"model-a\"}]", "model-b", "1", "1"))
     }
+
+    @Test
+    fun maxOutputIsCappedToAQuarterOfSmallWindows() {
+        assertEquals(1024L, harnessCappedMaxOutput(4096L, 8192L))
+        assertEquals(16384L, harnessCappedMaxOutput(65_536L, 32_000L))
+        assertEquals(32_000L, harnessCappedMaxOutput(131_072L, 32_000L))
+        assertEquals(8192L, harnessCappedMaxOutput(null, 8192L))
+        assertNull(harnessCappedMaxOutput(4096L, null))
+        val row = Json.parseToJsonElement(requireNotNull(
+            updateNativeHarnessModelRows("[{\"id\":\"m\"}]", "m", "8192", "8192")
+        )).jsonArray.single().jsonObject
+        assertEquals(2048L, row.getValue("maxTokens").jsonPrimitive.content.toLong())
+    }
 }

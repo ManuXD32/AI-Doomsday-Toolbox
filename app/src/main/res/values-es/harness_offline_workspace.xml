@@ -1,3 +1,3 @@
 <resources>
-    <string name="harness_workspace_session_required">Puedes explorar y editar estos archivos con Harness detenido. Para usar Ejecutar o las terminales, vuelve a Agente y crea una sesión para este espacio de trabajo.</string>
+    <string name="harness_workspace_session_required">Puedes ver y editar estos archivos con Harness detenido. Para usar Ejecutar o los terminales, vuelve a Agente e inicia un chat en este proyecto.</string>
 </resources>

@@ -6,10 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.view.ViewGroup
 import android.widget.Toast
-import android.widget.VideoView
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,8 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import com.example.llamadroid.ui.components.VideoInlinePlayer
+import com.example.llamadroid.ui.components.loadVideoThumbnail
 import com.example.llamadroid.R
 import com.example.llamadroid.media.MediaGalleryItem
 import com.example.llamadroid.media.MediaGalleryType
@@ -113,7 +111,7 @@ internal fun SdGeneratedMediaCard(
 ) {
     val context = LocalContext.current
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, item.file.absolutePath, item.mimeType) {
-        value = withContext(Dispatchers.IO) { loadSdGalleryThumbnail(item) }
+        value = loadSdGalleryThumbnail(item)
     }
 
     ElevatedCard(
@@ -273,35 +271,12 @@ internal fun SdGeneratedMediaPreview(item: SdGeneratedMediaItem) {
             }
         }
         SdGeneratedMediaKind.VIDEO -> {
-            AndroidView(
-                modifier = Modifier
+            VideoInlinePlayer(
+                item.file,
+                Modifier
                     .fillMaxWidth()
                     .heightIn(min = 220.dp, max = 360.dp)
-                    .background(RenderFarmPalette.graphiteSoft, RoundedCornerShape(8.dp)),
-                factory = { context ->
-                    VideoView(context).apply {
-                        tag = item.file.absolutePath
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        setVideoURI(Uri.fromFile(item.file))
-                        setOnPreparedListener { player ->
-                            player.isLooping = true
-                            start()
-                        }
-                    }
-                },
-                update = { view ->
-                    if (view.tag != item.file.absolutePath) {
-                        view.tag = item.file.absolutePath
-                        view.setVideoURI(Uri.fromFile(item.file))
-                        view.setOnPreparedListener { player ->
-                            player.isLooping = true
-                            view.start()
-                        }
-                    }
-                }
+                    .background(RenderFarmPalette.graphiteSoft, RoundedCornerShape(8.dp))
             )
         }
     }
@@ -350,21 +325,11 @@ internal fun SdGeneratedMediaParameterLine(label: String, value: String) {
     }
 }
 
-internal fun loadSdGalleryThumbnail(item: SdGeneratedMediaItem): android.graphics.Bitmap? =
-    runCatching {
-        when (item.kind) {
-            SdGeneratedMediaKind.IMAGE -> decodeSdGalleryImage(item.file.absolutePath)
-            SdGeneratedMediaKind.VIDEO -> {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(item.file.absolutePath)
-                    retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                } finally {
-                    retriever.release()
-                }
-            }
-        }
-    }.getOrNull()
+internal suspend fun loadSdGalleryThumbnail(item: SdGeneratedMediaItem): android.graphics.Bitmap? =
+    when (item.kind) {
+        SdGeneratedMediaKind.IMAGE -> withContext(Dispatchers.IO) { runCatching { decodeSdGalleryImage(item.file.absolutePath) }.getOrNull() }
+        SdGeneratedMediaKind.VIDEO -> loadVideoThumbnail(item.file)
+    }
 
 internal fun decodeSdGalleryImage(path: String): android.graphics.Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

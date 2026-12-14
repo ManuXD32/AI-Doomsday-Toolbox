@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.llamadroid.R
+import com.example.llamadroid.service.WorkspaceTerminalUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -34,9 +35,64 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** True while [terminalId] has a live attach stream; input and resizes are dropped otherwise. */
+private fun HarnessTerminals.isLive(sessionId: String?, terminalId: String?): Boolean =
+    sessionId != null && terminalId != null &&
+        states.value[sessionId]?.firstOrNull { it.sessionId == terminalId }?.isConnected == true
+
+/**
+ * Builds the native adapter for one terminal. Keystrokes are typed input; emulator replies are not
+ * (viewing an agent terminal must not take control); nothing is sent while the stream is down.
+ */
+@Composable
+private fun rememberHarnessTerminalAdapter(
+    runtime: HarnessAppRuntime,
+    ownerId: String?,
+    terminalId: String?,
+    onFailed: () -> Unit,
+    performResize: (suspend () -> Unit) -> Unit,
+): HarnessTermuxTransportAdapter {
+    val context = LocalContext.current.applicationContext
+    val repository = runtime.terminals
+    val scope = rememberCoroutineScope()
+    val adapter = remember(ownerId, terminalId) {
+        HarnessTermuxTransportAdapter(
+            initialFontSizeSp = loadHarnessTerminalFontSize(context),
+            onFontSizeChanged = { saveHarnessTerminalFontSize(context, it) },
+            onWrite = { data ->
+                if (repository.isLive(ownerId, terminalId)) {
+                    repository.send(requireNotNull(ownerId), requireNotNull(terminalId), data, newline = false, typed = true)
+                }
+            },
+            onTerminalReply = { data ->
+                if (repository.isLive(ownerId, terminalId)) {
+                    repository.send(requireNotNull(ownerId), requireNotNull(terminalId), data, newline = false, typed = false)
+                }
+            },
+            onResize = { columns, rows ->
+                if (repository.isLive(ownerId, terminalId)) {
+                    performResize { repository.resize(requireNotNull(ownerId), requireNotNull(terminalId), columns, rows) }
+                }
+            },
+            onFailure = { error ->
+                scope.launch {
+                    onFailed()
+                    runtime.diagnostics.event(ownerId, "terminal_transport", "FAILED", errorCode = error.javaClass.simpleName)
+                }
+            },
+        )
+    }
+    adapter.setOnResnapshotRequested {
+        if (ownerId != null && terminalId != null) {
+            repository.attach(ownerId, terminalId, reconnect = true, transport = adapter)
+        }
+    }
+    return adapter
+}
+
 /** The retained explorer opens the same terminal identities seen by the original Web UI. */
 @Composable
-fun HarnessTerminalDialog(conversationId: Long, onDismiss: () -> Unit) {
+fun HarnessTerminalDialog(conversationId: Long, onDismiss: () -> Unit, initialDirectory: String? = null) {
     val context = LocalContext.current
     val runtime = remember { HarnessAppRuntime.get(context) }
     val repository = runtime.terminals
@@ -49,56 +105,28 @@ fun HarnessTerminalDialog(conversationId: Long, onDismiss: () -> Unit) {
     var showShells by remember { mutableStateOf(false) }
     var shells by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     val sessions = sessionId?.let(all::get).orEmpty()
-    val current = sessions.firstOrNull { it.sessionId == selected } ?: sessions.lastOrNull()
+    val current = pickCurrentTerminal(repository, sessionId, sessions, selected)
     fun perform(block: suspend () -> Unit) { scope.launch {
         try { failed = false; block() }
         catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) { failed = true; runtime.diagnostics.event(sessionId, "terminal_action", "FAILED", errorCode = error.javaClass.simpleName) }
     } }
-    val nativeTransport = remember(sessionId, current?.sessionId) {
-        HarnessTermuxTransportAdapter(
-            initialScreen = current?.transcript.orEmpty(),
-            onWrite = { data ->
-                val owner = sessionId
-                val terminal = current
-                if (owner != null && terminal != null) {
-                    repository.send(owner, terminal.sessionId, data, newline = false)
-                } else {
-                    error("TERMINAL_NOT_SELECTED")
-                }
-            },
-            onResize = { columns, rows ->
-                val owner = sessionId
-                val terminal = current
-                if (owner != null && terminal != null) {
-                    perform { repository.resize(owner, terminal.sessionId, columns, rows) }
-                }
-            },
-            onFailure = { error ->
-                scope.launch {
-                    failed = true
-                    runtime.diagnostics.event(
-                        sessionId,
-                        "terminal_transport",
-                        "FAILED",
-                        errorCode = error.javaClass.simpleName,
-                    )
-                }
-            },
-        )
-    }
-    nativeTransport.setOnResnapshotRequested {
-        val owner = sessionId
-        val terminal = current
-        if (owner != null && terminal != null) {
-            repository.attach(owner, terminal.sessionId, reconnect = true, transport = nativeTransport)
-        }
-    }
+    val nativeTransport = rememberHarnessTerminalAdapter(runtime, sessionId, current?.sessionId, { failed = true }, ::perform)
     LaunchedEffect(conversationId) {
         try {
-            sessionId = requireNotNull(runtime.dao.sessionForConversation(conversationId)).harnessSessionId
+            val id = requireNotNull(runtime.dao.sessionForConversation(conversationId)).harnessSessionId
+            sessionId = id
+            // "Open terminal here" always starts a fresh shell and changes into the folder once attached.
+            val opened = if (initialDirectory != null) {
+                HarnessTerminals.OpenedShell(repository.create(id, attach = false), created = true)
+            } else repository.openUserShell(id)
+            selected = opened.id
+            repository.refresh(id)
+            if (opened.created && initialDirectory != null) {
+                launch { runCatching { repository.changeDirectory(id, opened.id, initialDirectory) } }
+            }
             while (isActive) {
-                try { repository.refresh(requireNotNull(sessionId)); failed = false }
+                try { repository.refresh(id); failed = false }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { failed = true }
                 delay(3_000)
@@ -131,10 +159,10 @@ fun HarnessTerminalDialog(conversationId: Long, onDismiss: () -> Unit) {
                 } },
                 onNewSession = { perform { shells = repository.shells(requireNotNull(sessionId)); showShells = true } },
                 onSelectSession = { selected = it },
+                onOptions = { showOptions = true },
+                autoShowKeyboard = current?.let { !repository.isAgentOwned(requireNotNull(sessionId), it.sessionId) } ?: true,
+                agentOwnedIds = sessions.filter { repository.isAgentOwned(requireNotNull(sessionId), it.sessionId) }.map { it.sessionId }.toSet(),
                 managementContent = {
-                    TextButton(onClick = { showOptions = true }, enabled = current != null) {
-                        Text(stringResource(R.string.harness_terminal_options))
-                    }
                     if (failed) Text(stringResource(R.string.harness_terminal_failed))
                 },
             )
@@ -168,16 +196,27 @@ fun HarnessTerminalDialog(conversationId: Long, onDismiss: () -> Unit) {
     }
 }
 
+/** The current terminal: the selected one, else the newest the user owns (never an agent-created one by default). */
+private fun pickCurrentTerminal(
+    repository: HarnessTerminals,
+    sessionId: String?,
+    sessions: List<WorkspaceTerminalUiState>,
+    selected: String?,
+): WorkspaceTerminalUiState? = sessions.firstOrNull { it.sessionId == selected }
+    ?: sessions.lastOrNull { sessionId != null && !repository.isAgentOwned(sessionId, it.sessionId) }
+
 /**
- * Route-owned terminal slot for NativeHarnessScreen's Terminal tab. It keeps the native
- * terminal identities in the same repository as the dialog and does not create a second PTY
- * implementation. A null session selects the first workspace returned by the shared guest.
+ * Route-owned terminal slot for NativeHarnessScreen's Terminal tab. Opening it attaches to this
+ * project's user shell or creates one (never an agent-created terminal), raises the keyboard and
+ * lets typing go straight to the terminal. [projectGuestPath], when the host knows it, makes a newly
+ * created shell `cd` into the project folder (DSH already starts in the project folder by default).
  */
 @Composable
 fun HarnessTerminalRoute(
     runtime: HarnessAppRuntime,
     sessionId: String?,
     modifier: Modifier = Modifier,
+    projectGuestPath: String? = null,
 ) {
     val repository = runtime.terminals
     val all by repository.states.collectAsState()
@@ -187,7 +226,7 @@ fun HarnessTerminalRoute(
     var selected by remember(activeSessionId) { mutableStateOf<String?>(null) }
     var failed by remember(activeSessionId) { mutableStateOf(false) }
     val sessions = activeSessionId?.let(all::get).orEmpty()
-    val current = sessions.firstOrNull { it.sessionId == selected } ?: sessions.lastOrNull()
+    val current = pickCurrentTerminal(repository, activeSessionId, sessions, selected)
 
     fun perform(block: suspend () -> Unit) {
         scope.launch {
@@ -203,49 +242,26 @@ fun HarnessTerminalRoute(
         }
     }
 
-    val nativeTransport = remember(activeSessionId, current?.sessionId) {
-        HarnessTermuxTransportAdapter(
-            initialScreen = current?.transcript.orEmpty(),
-            onWrite = { data ->
-                val owner = activeSessionId
-                val terminal = current
-                if (owner != null && terminal != null) {
-                    repository.send(owner, terminal.sessionId, data, newline = false)
-                } else {
-                    error("TERMINAL_NOT_SELECTED")
-                }
-            },
-            onResize = { columns, rows ->
-                val owner = activeSessionId
-                val terminal = current
-                if (owner != null && terminal != null) {
-                    perform { repository.resize(owner, terminal.sessionId, columns, rows) }
-                }
-            },
-            onFailure = { error ->
-                scope.launch {
-                    failed = true
-                    runtime.diagnostics.event(
-                        activeSessionId,
-                        "terminal_transport",
-                        "FAILED",
-                        errorCode = error.javaClass.simpleName,
-                    )
-                }
-            },
-        )
-    }
-    nativeTransport.setOnResnapshotRequested {
-        val owner = activeSessionId
-        val terminal = current
-        if (owner != null && terminal != null) {
-            repository.attach(owner, terminal.sessionId, reconnect = true, transport = nativeTransport)
-        }
-    }
+    val nativeTransport = rememberHarnessTerminalAdapter(runtime, activeSessionId, current?.sessionId, { failed = true }, ::perform)
 
     LaunchedEffect(activeSessionId) {
         val id = activeSessionId ?: return@LaunchedEffect
+        try {
+            val opened = repository.openUserShell(id)
+            selected = opened.id
+            repository.refresh(id)
+            if (opened.created && projectGuestPath != null) {
+                launch { runCatching { repository.changeDirectory(id, opened.id, projectGuestPath) } }
+            }
+            failed = false
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        }
+        // The periodic list only refreshes names and exit state: it never marks a stream connected.
         while (isActive) {
+            delay(3_000)
             try {
                 repository.refresh(id)
                 failed = false
@@ -254,7 +270,6 @@ fun HarnessTerminalRoute(
             } catch (_: Exception) {
                 failed = true
             }
-            delay(3_000)
         }
     }
     LaunchedEffect(activeSessionId, current?.sessionId) {
@@ -281,11 +296,8 @@ fun HarnessTerminalRoute(
         } },
         onNewSession = { activeSessionId?.let { id -> perform { selected = repository.create(id) } } },
         onSelectSession = { selected = it },
-        onResize = { columns, rows ->
-            current?.let { terminal ->
-                perform { repository.resize(requireNotNull(activeSessionId), terminal.sessionId, columns, rows) }
-            }
-        },
+        autoShowKeyboard = current?.let { activeSessionId != null && !repository.isAgentOwned(activeSessionId, it.sessionId) } ?: true,
+        agentOwnedIds = activeSessionId?.let { id -> sessions.filter { repository.isAgentOwned(id, it.sessionId) }.map { it.sessionId }.toSet() }.orEmpty(),
         managementContent = {
             if (activeSessionId == null) Text(stringResource(R.string.harness_terminal_choose_session))
             if (failed) Text(stringResource(R.string.harness_terminal_failed))

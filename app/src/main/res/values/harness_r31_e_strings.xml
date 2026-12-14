@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_menu_open_in_browser">Open in browser</string>
+    <string name="harness_open_in_browser_not_ready">The Harness is not ready yet. Start the runtime first.</string>
+    <string name="harness_open_in_browser_failed">Could not open the Harness in a browser.</string>
+</resources>

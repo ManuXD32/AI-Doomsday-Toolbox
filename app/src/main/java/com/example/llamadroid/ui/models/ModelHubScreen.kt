@@ -92,6 +92,16 @@ fun ModelHubScreen(navController: NavController) {
             )
 
             AppHubRow(
+                title = stringResource(R.string.qnn_models_hub_title),
+                style = AppHubRowStyle.Large,
+                showChevron = false,
+                subtitle = stringResource(R.string.qnn_models_hub_desc),
+                icon = Icons.Default.Memory,
+                sprite = AppSpriteKey.MODEL_ONNX,
+                onClick = { navController.navigate(Screen.QnnModels.route) }
+            )
+
+            AppHubRow(
                 title = stringResource(R.string.models_litert),
                 style = AppHubRowStyle.Large,
                 showChevron = false,

@@ -34,8 +34,17 @@ import androidx.navigation.NavController
 import com.example.llamadroid.R
 import com.example.llamadroid.data.db.SdDistributedMasterSettingsEntity
 import com.example.llamadroid.service.SDGenerationState
+import com.example.llamadroid.data.db.ModelEntity
+import com.example.llamadroid.prompt.rewrite.PromptRewriteContext
+import com.example.llamadroid.prompt.rewrite.PromptRewriteMode
+import com.example.llamadroid.prompt.rewrite.PromptRewriteTarget
+import com.example.llamadroid.sd.resolvedSdFamily
 import com.example.llamadroid.service.SDMode
+import com.example.llamadroid.ui.ai.promptrewrite.PromptRewriteRow
+import com.example.llamadroid.ui.ai.promptrewrite.sdImageRewriteMode
+import com.example.llamadroid.ui.ai.promptrewrite.sdRewriteContext
 import com.example.llamadroid.service.SDModeStateHolder
+import com.example.llamadroid.service.VideoGenerationMode
 import com.example.llamadroid.service.SdCacheMode
 import com.example.llamadroid.service.SdCacheScmPolicy
 import com.example.llamadroid.service.SdDistributedRunMonitor
@@ -65,7 +74,8 @@ internal class SdMasterRunStatus(
 internal class SdMasterRunHooks(
     val status: SdMasterRunStatus,
     val navController: NavController,
-    val onPickInputImage: () -> Unit
+    val onPickInputImage: () -> Unit,
+    val installedModels: List<ModelEntity> = emptyList()
 )
 
 /** Error shown beside the Start button: a blocked launch wins over a service-side run failure; blank counts as none. */
@@ -117,14 +127,21 @@ internal fun LazyListScope.sdMasterRunStepItems(
     val video = state.mode == SdMasterMode.VIDEO
     val imageMode = settings.imageWorkflowMode.toSdMasterImageMode()
     val upscale = !video && imageMode == SDMode.UPSCALE
-    val helperCount = state.workers.count { it.isEnabled }
+    val enabledCount = state.workers.count { it.isEnabled }
     val status = hooks.status
 
-    if (status.running || status.error != null || helperCount > 0) {
+    if (status.running || status.error != null || enabledCount > 0) {
         item(key = "run_status") {
             val logs by SdDistributedService.logs.collectAsState()
+            val active by SdDistributedService.activeWorkers.collectAsState()
+            // Same reachability as the Devices step: enabled AND currently connected.
+            val reachableCount = state.workers.count { worker ->
+                worker.isEnabled &&
+                    active.firstOrNull { it.host == worker.host && it.port == worker.port }?.isConnected == true
+            }
             SdMasterStatusPanel(
-                helperCount = helperCount,
+                helperCount = reachableCount,
+                enabledCount = enabledCount,
                 running = status.running,
                 error = status.error,
                 onAddHelper = { vm.goTo(SdMasterStep.DEVICES) },
@@ -143,7 +160,27 @@ internal fun LazyListScope.sdMasterRunStepItems(
         }
     }
     if (!upscale) {
-        item(key = "run_prompt") { SdMasterPromptCard(settings, video, vm::update) }
+        item(key = "run_prompt") {
+            val modelPath = if (video) settings.videoModelPath else settings.imageModelPath
+            val cfg = (if (video) settings.videoCfg else settings.imageCfg).toFloatOrNull()
+            val rewriteContext = remember(hooks.installedModels, modelPath, video, imageMode, settings.videoWorkflowMode, cfg) {
+                val model = hooks.installedModels.firstOrNull { it.path == modelPath }
+                val (family, variant) = model?.resolvedSdFamily() ?: (null to null)
+                sdRewriteContext(
+                    family = family,
+                    variant = variant,
+                    modelName = model?.filename ?: modelPath.substringAfterLast('/').ifBlank { null },
+                    mode = when {
+                        video && settings.videoWorkflowMode.toSdMasterVideoMode() == VideoGenerationMode.IMG2VID ->
+                            PromptRewriteMode.IMAGE_TO_VIDEO
+                        video -> PromptRewriteMode.TEXT_TO_VIDEO
+                        else -> sdImageRewriteMode(family, transform = imageMode == SDMode.IMG2IMG)
+                    },
+                    cfgScale = cfg
+                )
+            }
+            SdMasterPromptCard(settings, video, vm::update, rewriteContext, enabled = !status.running)
+        }
         item(key = "run_size") { SdMasterSizeCard(settings, video, vm::update) }
         item(key = "run_sampling") { SdMasterSamplingSection(settings, video, imageMode, vm::update) }
     }
@@ -222,8 +259,12 @@ internal fun InputImagePathField(
 private fun SdMasterPromptCard(
     settings: SdDistributedMasterSettingsEntity,
     video: Boolean,
-    onUpdate: SdMasterSettingsUpdate
+    onUpdate: SdMasterSettingsUpdate,
+    rewriteContext: PromptRewriteContext,
+    enabled: Boolean
 ) {
+    val positive = if (video) settings.videoPrompt else settings.imagePrompt
+    val negative = if (video) settings.videoNegativePrompt else settings.imageNegativePrompt
     AppSectionCard {
         SdMasterCardTitle(stringResource(R.string.sd_r8_w08_prompt_title))
         LabeledTextField(
@@ -234,6 +275,15 @@ private fun SdMasterPromptCard(
             },
             R.string.sd_dist_prompt_hint
         )
+        PromptRewriteRow(
+            target = PromptRewriteTarget.POSITIVE,
+            text = positive,
+            context = rewriteContext,
+            enabled = enabled,
+            onReplace = { value ->
+                onUpdate { if (video) it.copy(videoPrompt = value) else it.copy(imagePrompt = value) }
+            }
+        )
         LabeledTextField(
             R.string.sd_dist_negative_prompt,
             if (video) settings.videoNegativePrompt else settings.imageNegativePrompt,
@@ -243,6 +293,18 @@ private fun SdMasterPromptCard(
                 }
             },
             R.string.sd_dist_negative_prompt_hint
+        )
+        PromptRewriteRow(
+            target = PromptRewriteTarget.NEGATIVE,
+            text = negative,
+            context = rewriteContext,
+            positiveForReference = positive,
+            enabled = enabled,
+            onReplace = { value ->
+                onUpdate {
+                    if (video) it.copy(videoNegativePrompt = value) else it.copy(imageNegativePrompt = value)
+                }
+            }
         )
     }
 }

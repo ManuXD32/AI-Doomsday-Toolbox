@@ -2,7 +2,7 @@
 <resources>
     <string name="sd_r4_images_title">Distributed images</string>
     <string name="sd_r4_video_title">Distributed video</string>
-    <string name="sd_r4_hub_images_desc">Make images with your helpers: text to image, image to image, upscale and ADetailer.</string>
+    <string name="sd_r4_hub_images_desc">Make images with your helpers: text to image, image to image, and upscale.</string>
     <string name="sd_r4_hub_video_desc">Make video clips with your helpers: text to video and image to video.</string>
     <string name="sd_r4_open_images">Open images</string>
     <string name="sd_r4_open_video">Open video</string>
@@ -31,4 +31,10 @@
     <string name="sd_r4_placement_none">no module assigned</string>
     <string name="sd_r4_placement_master">This device</string>
     <string name="sd_r4_log_title">Generator output</string>
+    <string name="sd_r4_master_unreachable_title">No helper is reachable</string>
+    <string name="sd_r4_master_unreachable_message">Your helpers are switched on but none answers. Check that sharing is running on them and that both phones are on the same network.</string>
+    <plurals name="sd_r4_master_ready_ratio">
+        <item quantity="one">%1$d of %2$d helper reachable</item>
+        <item quantity="other">%1$d of %2$d helpers reachable</item>
+    </plurals>
 </resources>

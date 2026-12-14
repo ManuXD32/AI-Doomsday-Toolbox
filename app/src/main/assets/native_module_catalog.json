@@ -2,7 +2,7 @@
   "version": 2,
   "build": {
     "ndk": "android-ndk-r26d",
-    "buildCommits": "FFmpeg: 946fcce07b6dcd0331c8cc609192aeff5e1924f8 (requested-ref=n9.0.2, resolved-tag=n9.0.2)\nwhisper.cpp: bd9e1a12352fa57e448bdea6a0649aa9c24c64aa (requested-ref=bd9e1a12352fa57e448bdea6a0649aa9c24c64aa)\nstable-diffusion.cpp: c6dfa9def12fd0cb36ac7149ba30a75792bedbf0 (requested-ref=c6dfa9def12fd0cb36ac7149ba30a75792bedbf0)\nllama.cpp: 5f490d7bfe78844e6390c869454c149fd7e003a8 (requested-ref=5f490d7bfe78844e6390c869454c149fd7e003a8)\nllama.cpp-sd-rpc: 47f5a64ae12833b9092c6c47b54aa9f310c4f6f1 (requested-ref=47f5a64ae12833b9092c6c47b54aa9f310c4f6f1)\nncnn: 5d1c5ad4fd4b4ba32794000cd77a19ba7145d987 (requested-ref=default)\nrealcugan-ncnn-vulkan: 395302c5c70f1bff604c974e92e0a87e45c9f9ee (requested-ref=default, resolved-tag=20220728)\nrealsr-ncnn-vulkan: b7f890ee2704ccea76c73d9fd4d5b3298dd1beca (requested-ref=default, resolved-tag=20220728)\nrife-ncnn-vulkan: a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7 (requested-ref=default, resolved-tag=20221029)\nBranchy.cpp: content-sha256-b5d11e5672a371c6d485bc88e64ac174ebb382a9ccbf5d527975a7e14627f8f5 (requested-ref=local-tree)\n",
+    "buildCommits": "FFmpeg: 946fcce07b6dcd0331c8cc609192aeff5e1924f8 (requested-ref=n9.0.2, resolved-tag=n9.0.2)\nwhisper.cpp: 96ec4d9823e9d0211944172da35f9f29134af990 (requested-ref=96ec4d9823e9d0211944172da35f9f29134af990)\nstable-diffusion.cpp: f93d45bb33bccf15ccfd8df63202b63431c7dc83 (requested-ref=f93d45bb33bccf15ccfd8df63202b63431c7dc83)\nllama.cpp: 3a4d30417d94d6856b60ea3fcf9d4817dd512c58 (requested-ref=3a4d30417d94d6856b60ea3fcf9d4817dd512c58)\nllama.cpp-sd-rpc: 5676dfbe01e7ebe0387913680eee0ed39bf4a363 (requested-ref=5676dfbe01e7ebe0387913680eee0ed39bf4a363)\nncnn: 66836942c4818fc3e13223d329dd9b4642604486 (requested-ref=default)\nrealcugan-ncnn-vulkan: 395302c5c70f1bff604c974e92e0a87e45c9f9ee (requested-ref=default, resolved-tag=20220728)\nrealsr-ncnn-vulkan: b7f890ee2704ccea76c73d9fd4d5b3298dd1beca (requested-ref=default, resolved-tag=20220728)\nrife-ncnn-vulkan: a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7 (requested-ref=default, resolved-tag=20221029)\nBranchy.cpp: content-sha256-b5d11e5672a371c6d485bc88e64ac174ebb382a9ccbf5d527975a7e14627f8f5 (requested-ref=local-tree)\n",
     "pageAlignmentBytes": 16384,
     "catalogueFormat": 2
   },
@@ -33,47 +33,47 @@
         "libwhisper-cli_baseline.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 94185464,
+      "uncompressedNativeBytes": 98830608,
       "libraries": [
         {
           "name": "libllama_server_baseline.so",
-          "sha256": "d2afebeb407fe36de85eac013d9bb92fc28822dfdcce0646d8a341058db0308c",
-          "bytes": 16437480
+          "sha256": "35991544019232e6d3a6262e68efa593a933a2d2496c0aa679ee789c20d65895",
+          "bytes": 17341744
         },
         {
           "name": "librpc-server_baseline.so",
-          "sha256": "07c005ef8c368cabd9217a1d999c330b0da728bf362c83b4fd57427a6403c391",
-          "bytes": 2488816
+          "sha256": "86ba79d2b53d519a90a96d228343675d11a582fd0a394377e0c5b2a6d3c41a5a",
+          "bytes": 2546176
         },
         {
           "name": "libmtmd_baseline.so",
-          "sha256": "833b9096cf81148430c05eba33e2bf14d91d9c3014b4a145f17a7d06b5d82855",
-          "bytes": 11086592
+          "sha256": "f045974d187a6b36d74d76559eaa9135ff0eddb31117b03441d71c4b5c5533cd",
+          "bytes": 12096288
         },
         {
           "name": "libwhisper-cli_baseline.so",
-          "sha256": "ccb65e45f84ade54c271c13e3a29ccdef6b35565cd59c682fbba0556d58acc94",
-          "bytes": 3079504
+          "sha256": "02225f62b2464c385d9f0dcc239fced55b2561c448e50311104506ccde1b35c6",
+          "bytes": 3078016
         },
         {
           "name": "libllama-bench_baseline.so",
-          "sha256": "9c6cffd43defb4d90b81b406a6488c70cd2ede69fa836c443d2e4a4f95ed8641",
-          "bytes": 9821832
+          "sha256": "5071b95f01075899965a63c44a58c47a5c732d437103f9f273e5d4f66a06afd2",
+          "bytes": 10463848
         },
         {
           "name": "libllama-quantize_baseline.so",
-          "sha256": "852cc6261d484b76239d5770e51655590822eb0bacffa1baa4d1ac1ccf9a1a49",
-          "bytes": 6611520
+          "sha256": "5ad3f121c09b43c37fa31328bb026bfab4600268328e72a974d474609a93e69d",
+          "bytes": 7145960
         },
         {
           "name": "libllama-branchy-helper_baseline.so",
-          "sha256": "69a0bf8c4ce53d9d40438dad47fc3ea5346a1860dad984d6950193be9010bd01",
-          "bytes": 5954200
+          "sha256": "8aba139edb1ea6529178c6d26b4a797bc6b7031f1d121913ae1f2d32ed2e8284",
+          "bytes": 6314208
         },
         {
           "name": "libllama-tts_baseline.so",
-          "sha256": "12b639a953d13160a324df3b0863ae9ff770d03fc8b9057fbd5b3e67d24d7c34",
-          "bytes": 11131216
+          "sha256": "c1e6d9f3f31b184cef2a2727ba43b01b48fc25a534b21f08d48975c232c65447",
+          "bytes": 12270064
         },
         {
           "name": "libquadtrix_trainer_baseline.so",
@@ -113,47 +113,47 @@
         "libwhisper-cli_dotprod.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 94300136,
+      "uncompressedNativeBytes": 98942944,
       "libraries": [
         {
           "name": "libllama_server_dotprod.so",
-          "sha256": "38003ec9da00dede02090b17ff13e78738e69cd21581dc0b6333197966d6481a",
-          "bytes": 16448104
+          "sha256": "da13f0db7811aec08f3855dd1bacfdbe6a3159830f2530003fd6e859cda31d3f",
+          "bytes": 17352416
         },
         {
           "name": "librpc-server_dotprod.so",
-          "sha256": "2840b87b0c783657ff24c2fd669c901e2ea9ae040cdc8d985afd4157efdc3cd5",
-          "bytes": 2530112
+          "sha256": "d21e1becbc75881900ecde21899bb27b00c322fb3b35efbd0d1cdf14fd686869",
+          "bytes": 2585120
         },
         {
           "name": "libmtmd_dotprod.so",
-          "sha256": "1af7b8cbf65470e3b825173d2aaf4ca4a18bfe586ffcac84a7a18cc648379867",
-          "bytes": 11099312
+          "sha256": "cd18bcb02f60c65c4ff55eb558baacf7d724f484ac941b99e3dcd78404fe1c31",
+          "bytes": 12108992
         },
         {
           "name": "libwhisper-cli_dotprod.so",
-          "sha256": "525e13aeca173ee813d38a80e26874d32b4bf5a9006b8959f9f157d268af61e5",
-          "bytes": 3077104
+          "sha256": "0141d1e0fcae5d6c8cf5072984164802b2f0bd7196d7e637d8cfd59b8966e56b",
+          "bytes": 3075648
         },
         {
           "name": "libllama-bench_dotprod.so",
-          "sha256": "32884e4d858b16fa795e79c1b156d5f64aa41310a4b6efe9f3826d8b1f28335c",
-          "bytes": 9834472
+          "sha256": "2c4693ce782263e0f6a7b1ff49e035ac97957b06f1189160147e0a67f0c2ba43",
+          "bytes": 10476456
         },
         {
           "name": "libllama-quantize_dotprod.so",
-          "sha256": "f0e25196fa97136ce11f4d051f8499ce67e68f8c797ccf701583399edf4ed0ac",
-          "bytes": 6625216
+          "sha256": "798b9d3564d60858637a0a291c4ff1c8caae2c1e819d5fb829acc7cd7ddacbfd",
+          "bytes": 7159544
         },
         {
           "name": "libllama-branchy-helper_dotprod.so",
-          "sha256": "bad7779cb7d8c55b3d48cdc1d94f1910fd385fca5151951a0c5dda0786d2d571",
-          "bytes": 5967848
+          "sha256": "4c26e3538e0f50236defa4d659b4be7576e1f15ea0867919b2030274ad2070b6",
+          "bytes": 6327952
         },
         {
           "name": "libllama-tts_dotprod.so",
-          "sha256": "bd3cd3a56be585d7fba633d60623b37a4328148d58e2906195905f00e44e3b07",
-          "bytes": 11143872
+          "sha256": "73ce7a66ba66d279de6c83b0efd7c6988883c5e14cbef352d872b22467671708",
+          "bytes": 12282720
         },
         {
           "name": "libquadtrix_trainer_dotprod.so",
@@ -193,47 +193,47 @@
         "libwhisper-cli_armv9.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 94045976,
+      "uncompressedNativeBytes": 98756848,
       "libraries": [
         {
           "name": "libllama_server_armv9.so",
-          "sha256": "4787d85fb32bfa761bd3b16b0e56b945c2fec3f811fff31b5ddc30968f8cde83",
-          "bytes": 16436960
+          "sha256": "9d184e86983714d14ca6533f533dce358ca1775bb234d60faed2c11f63841ba4",
+          "bytes": 17359032
         },
         {
           "name": "librpc-server_armv9.so",
-          "sha256": "dc318d42a42634050d4042cf5b7b42851abce931e5a3ac1fb431c95771cb45c9",
-          "bytes": 2441624
+          "sha256": "d0a9abbbaf3b194052ae681ae3edab3ee0edc53e85b0c49b9b11a4e4ac571442",
+          "bytes": 2499064
         },
         {
           "name": "libmtmd_armv9.so",
-          "sha256": "74cabdb63a3f354477dda9e268eb9a9f027d9de92f020d20bb38bf23b757588a",
-          "bytes": 11075272
+          "sha256": "b943a1ff207b0c315de197da6ac2345c6d55a3859827bd7df2355696b20d80bf",
+          "bytes": 12097544
         },
         {
           "name": "libwhisper-cli_armv9.so",
-          "sha256": "a124a0f6b3243e246b7ff6ebb0c75261d96ec34e144267c40f430e5c83729aaa",
-          "bytes": 3076264
+          "sha256": "3eae1da26ca04cdbd0ee95b73cf48935225b21e1f21a279d318878dce99ee47e",
+          "bytes": 3075096
         },
         {
           "name": "libllama-bench_armv9.so",
-          "sha256": "b154842bdf1c79d14853f3f22b4245378605a3112f206f869e50b4b56f9566c0",
-          "bytes": 9797984
+          "sha256": "453b503f5d0d0ff643ba68cb6d234a730dce913ec06b00796c0e1035faabaa13",
+          "bytes": 10447376
         },
         {
           "name": "libllama-quantize_armv9.so",
-          "sha256": "ff2e0bb730d8524e51ff4433b1c5c8ac4ea26484b46628ae9d5b98c73ba60705",
-          "bytes": 6578456
+          "sha256": "bfef1d1a09eb2554dbbe5d01949a0468ad754742b4c2411de8eb526b4e448856",
+          "bytes": 7119568
         },
         {
           "name": "libllama-branchy-helper_armv9.so",
-          "sha256": "1ce78ed5043a97b23c8385d6270ae814f10180f0052619264926fbd241392896",
-          "bytes": 5905344
+          "sha256": "4c21e3254b3c8abbe3be8edbe5216e4c875492076ea98891499f765f5448fb50",
+          "bytes": 6269352
         },
         {
           "name": "libllama-tts_armv9.so",
-          "sha256": "46cc0fe49764082065bc7f7dcd39c3a079dd597decd0999aed772effdaa76588",
-          "bytes": 11120808
+          "sha256": "7a4a8eeaf780e6e44e93026c3b240c2f5b98ac25edaacbfe474372a8e909ab6b",
+          "bytes": 12276552
         },
         {
           "name": "libquadtrix_trainer_armv9.so",
@@ -273,47 +273,47 @@
         "libwhisper-cli_i8mm.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 95302056,
+      "uncompressedNativeBytes": 99944400,
       "libraries": [
         {
           "name": "libllama_server_i8mm.so",
-          "sha256": "2262fd30dfc6a1d4c614e7ec074ed95533639e84cd66ebf285f1d3911ff1979c",
-          "bytes": 16589448
+          "sha256": "95754cda935f528789cc54d149fc11b00bd0d007fe93b0f9b4da75bba6d0542a",
+          "bytes": 17493680
         },
         {
           "name": "librpc-server_i8mm.so",
-          "sha256": "f387b13890ec4ca1822498d6894e63a0c6b2e8aa3056564b2caf1f6c68c944b2",
-          "bytes": 2455840
+          "sha256": "cc78f2ff088de150bdcf7c165c16b697b83ef95286ed06014ccb3ab31d2fee96",
+          "bytes": 2510736
         },
         {
           "name": "libmtmd_i8mm.so",
-          "sha256": "26e5e5834a6be3353b82bfb58056001eb651f6aa03ca84bdea544b2793e48a61",
-          "bytes": 11240608
+          "sha256": "8240260326a40a7893d3a58bb5235c40f4e0c5407dfbd7d5decc78df65c8ad58",
+          "bytes": 12250272
         },
         {
           "name": "libwhisper-cli_i8mm.so",
-          "sha256": "3b59bbaa93041cd93778affec647f0561b73682a4f84419859f294a2f809a868",
-          "bytes": 3305200
+          "sha256": "10d4d8aa0bf599af2ad5ee2dcc45d6151ad8bafbffe7268a3963370775317d79",
+          "bytes": 3303728
         },
         {
           "name": "libllama-bench_i8mm.so",
-          "sha256": "2ef36b2c58da3cc2f4c7b41723d2a496a27e08e49ed08a6a06e6d1ee874168b8",
-          "bytes": 9975784
+          "sha256": "84cf378545889338c53234c426ae87bfb2f7e9e8a6e6f1da67007808839f2153",
+          "bytes": 10617720
         },
         {
           "name": "libllama-quantize_i8mm.so",
-          "sha256": "f5377ba47a3a7555d2bbefa91cebe69ea52df7b7000aac7d2d3aa5ad669249cf",
-          "bytes": 6766560
+          "sha256": "6f6ff9edab95abfb8e8f624eba2fa1806dd2cafe1c1fa895ea70ba6e97736d30",
+          "bytes": 7300808
         },
         {
           "name": "libllama-branchy-helper_i8mm.so",
-          "sha256": "80e71d32a37e166aea6a0ef6c327f2046c80cd536be9297daa28b1aa174e5a14",
-          "bytes": 6109160
+          "sha256": "5635ec185d8b613c598839dd997f529e729e38d614fb1f74e137512459fb0abf",
+          "bytes": 6469248
         },
         {
           "name": "libllama-tts_i8mm.so",
-          "sha256": "c5c7533c26ce7a2e82a147e3a20c6809ca432084fd98da75e76a652818191458",
-          "bytes": 11285216
+          "sha256": "902245747a75ffdfe43478fb558a253873e332c0dd492dc72552bd1a77b1d493",
+          "bytes": 12423968
         },
         {
           "name": "libquadtrix_trainer_i8mm.so",
@@ -346,17 +346,17 @@
         "libmediandk.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 33455232,
+      "uncompressedNativeBytes": 35656760,
       "libraries": [
         {
           "name": "libllama_server_snapdragon_opencl.so",
-          "sha256": "174028e1a7bcb14fbea1fdb539e952d87bddc5d354a5288901798177d5258378",
-          "bytes": 20026104
+          "sha256": "3b83c0de63fe78f40f0112b31d4959b6bb0f131f910fbea6049312359f21a96e",
+          "bytes": 21258008
         },
         {
           "name": "libllama-bench_snapdragon_opencl.so",
-          "sha256": "b10c976f88cb340494d0edcb0dadcd014a7f37a99d388202588ad45b7ac81fbf",
-          "bytes": 13411448
+          "sha256": "4523f7b6d5c33c684534e01443153a62a654684490012d520567352eb00a1e3a",
+          "bytes": 14381072
         },
         {
           "name": "libAIDOCL.so",
@@ -386,17 +386,17 @@
         "libwhisper-cli_baseline.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 85503248,
+      "uncompressedNativeBytes": 97445848,
       "libraries": [
         {
           "name": "libsd_baseline.so",
-          "sha256": "b903b8e2e35c62e278839b7a4273196c20f1a8bf3df6abb5efae998776ecdfba",
-          "bytes": 40178704
+          "sha256": "7aefc0780ab8dcee5e43fb30502fa1b0020cd086f043f9f462f394aadaf5928a",
+          "bytes": 52077808
         },
         {
           "name": "libsd-rpc-server_baseline.so",
-          "sha256": "1ece9cf0dacb1524b16ec18b02414241af9b025ca3306659bfb4f3af3d98983a",
-          "bytes": 2417128
+          "sha256": "8e99bc82f333cf6517cd1c1da748a79abae44e1b19e91abab34e7cf5eff243be",
+          "bytes": 2462112
         },
         {
           "name": "libffmpeg_baseline.so",
@@ -410,8 +410,8 @@
         },
         {
           "name": "libwhisper-cli_baseline.so",
-          "sha256": "ccb65e45f84ade54c271c13e3a29ccdef6b35565cd59c682fbba0556d58acc94",
-          "bytes": 3079504
+          "sha256": "02225f62b2464c385d9f0dcc239fced55b2561c448e50311104506ccde1b35c6",
+          "bytes": 3078016
         }
       ]
     },
@@ -436,17 +436,17 @@
         "libwhisper-cli_dotprod.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 85507904,
+      "uncompressedNativeBytes": 97445448,
       "libraries": [
         {
           "name": "libsd_dotprod.so",
-          "sha256": "0bd5bf48e7c7f7cd001f884a5ee89f4ecefb2d51b8c5517e8f73ea57564b8972",
-          "bytes": 40165872
+          "sha256": "718fcda6ffd5018e1d1585da460e303e19704d9a28cd54bb79638bbda856c13b",
+          "bytes": 52059760
         },
         {
           "name": "libsd-rpc-server_dotprod.so",
-          "sha256": "7882f9b5d5797e6a4f02e5e4426841e70d85bf7c0c0d213d3f47bff481889551",
-          "bytes": 2444152
+          "sha256": "4014cb9112a434d02d8eb2e18da57717c2799a322494a532e33a5a01f89fb593",
+          "bytes": 2489264
         },
         {
           "name": "libffmpeg_dotprod.so",
@@ -460,8 +460,8 @@
         },
         {
           "name": "libwhisper-cli_dotprod.so",
-          "sha256": "525e13aeca173ee813d38a80e26874d32b4bf5a9006b8959f9f157d268af61e5",
-          "bytes": 3077104
+          "sha256": "0141d1e0fcae5d6c8cf5072984164802b2f0bd7196d7e637d8cfd59b8966e56b",
+          "bytes": 3075648
         }
       ]
     },
@@ -486,17 +486,17 @@
         "libwhisper-cli_armv9.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 85591720,
+      "uncompressedNativeBytes": 97558960,
       "libraries": [
         {
           "name": "libsd_armv9.so",
-          "sha256": "d8dc325c458eec2e0815173761d748e998435dbc03a463d2b0da99f7d507e055",
-          "bytes": 40247160
+          "sha256": "dc31936b19ef1fc3d1c37e994ab8a307c5ff443a710db7e474b5d35d8fb9985e",
+          "bytes": 52171656
         },
         {
           "name": "libsd-rpc-server_armv9.so",
-          "sha256": "2223ee590c7bdae3995af2cfefa0a77b3659b66ad260a08428fa9c5d36710a4d",
-          "bytes": 2443856
+          "sha256": "433d2596e4fcb8cbb7e60d569b8a0f730e8274e26db929e4ccba1e1da4a0776b",
+          "bytes": 2487768
         },
         {
           "name": "libffmpeg_armv9.so",
@@ -510,8 +510,8 @@
         },
         {
           "name": "libwhisper-cli_armv9.so",
-          "sha256": "a124a0f6b3243e246b7ff6ebb0c75261d96ec34e144267c40f430e5c83729aaa",
-          "bytes": 3076264
+          "sha256": "3eae1da26ca04cdbd0ee95b73cf48935225b21e1f21a279d318878dce99ee47e",
+          "bytes": 3075096
         }
       ]
     },
@@ -532,12 +532,12 @@
         "libsd_i8mm.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 40393072,
+      "uncompressedNativeBytes": 52287808,
       "libraries": [
         {
           "name": "libsd_i8mm.so",
-          "sha256": "ba5d85410493a4841344d2f4c1ab5b8a0652a2e5b9f3be9590bc344e895a9694",
-          "bytes": 40393072
+          "sha256": "54bbb98d2a649409ff3b6a03c859e3bb65aa40898ceeeb68be300225c6aa29f5",
+          "bytes": 52287808
         }
       ]
     },
@@ -559,12 +559,12 @@
         "libsd_snapdragon_opencl.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 43204456,
+      "uncompressedNativeBytes": 56064088,
       "libraries": [
         {
           "name": "libsd_snapdragon_opencl.so",
-          "sha256": "0108d5dcc09cb04a6bf27c61a30791f3260652f897ba7d838c63c36daaedaa39",
-          "bytes": 43186776
+          "sha256": "dbbfa7429243e254db375f8df507c40cd02327caf9d51c7fc7fb19939ed4f49c",
+          "bytes": 56046408
         },
         {
           "name": "libAIDOCL.so",
@@ -591,12 +591,211 @@
         "libvulkan.so",
         "libz.so"
       ],
-      "uncompressedNativeBytes": 82297496,
+      "uncompressedNativeBytes": 95339176,
       "libraries": [
         {
           "name": "libsd_snapdragon_vulkan.so",
-          "sha256": "46352749f90974438d7ba23cbe16158f144f4495e960925b14304f2132cf8e3c",
-          "bytes": 82297496
+          "sha256": "9151d384aa51a88bdf147e256c772e99cb99718fdc5cfd4b0300e39cf0e33faf",
+          "bytes": 95339176
+        }
+      ]
+    },
+    {
+      "moduleName": "feature_llm_snapdragon_hexagon",
+      "family": "llm",
+      "backend": "hexagon",
+      "tier": null,
+      "compileFlags": "-march=armv8.2-a+dotprod -DGGML_HEXAGON=ON -DGGML_OPENMP=OFF (Hexagon SDK 6.7.0.0, HTP v73/v75/v79/v81/v85)",
+      "approvedElfDependencies": [
+        "libandroid.so",
+        "libc.so",
+        "libcamera2ndk.so",
+        "libdl.so",
+        "libggml-htp-v73.so",
+        "libggml-htp-v75.so",
+        "libggml-htp-v79.so",
+        "libggml-htp-v81.so",
+        "libllama-bench_snapdragon_hexagon.so",
+        "libllama_server_snapdragon_hexagon.so",
+        "liblog.so",
+        "libm.so",
+        "libmediandk.so",
+        "libz.so"
+      ],
+      "uncompressedNativeBytes": 36232676,
+      "libraries": [
+        {
+          "name": "libllama_server_snapdragon_hexagon.so",
+          "sha256": "fb405803aef1c8a7ecf1486deb1f042e0e7ffe85fbe6ed164a7aff17af1031fd",
+          "bytes": 17903984
+        },
+        {
+          "name": "libllama-bench_snapdragon_hexagon.so",
+          "sha256": "dda99f4f4884ecd498278f87274ac98396b37fe24186060312a6777baa7ca6c6",
+          "bytes": 10961288
+        },
+        {
+          "name": "libggml-htp-v73.so",
+          "sha256": "f027c97bb1967be951038c40db64f2f3cb3733c106da5f95b65cddf16bb45ef6",
+          "bytes": 1834676
+        },
+        {
+          "name": "libggml-htp-v75.so",
+          "sha256": "47f9dc90c99cda22b9196e77cfe09228a211d8064300b1aa8bffeb7d0d06477b",
+          "bytes": 1838772
+        },
+        {
+          "name": "libggml-htp-v79.so",
+          "sha256": "5e45e319839a4439c8e1b428922de1dafac1b3e729cf965bf452ddbc0b3a75b9",
+          "bytes": 1834688
+        },
+        {
+          "name": "libggml-htp-v81.so",
+          "sha256": "bdd9231579cb4fde3ee09029bd12b7a7af0769c15ce3d6641d3cecb98ee74b65",
+          "bytes": 1859268
+        }
+      ]
+    },
+    {
+      "moduleName": "feature_media_snapdragon_hexagon",
+      "family": "media",
+      "backend": "hexagon",
+      "tier": null,
+      "compileFlags": "-march=armv8.2-a+dotprod -DGGML_HEXAGON=ON -DGGML_OPENMP=OFF (Hexagon SDK 6.7.0.0, HTP v73/v75/v79/v81/v85)",
+      "approvedElfDependencies": [
+        "libandroid.so",
+        "libc.so",
+        "libcamera2ndk.so",
+        "libdl.so",
+        "liblog.so",
+        "libm.so",
+        "libmediandk.so",
+        "libsd_snapdragon_hexagon.so",
+        "libsdhtp-v73.so",
+        "libsdhtp-v75.so",
+        "libsdhtp-v79.so",
+        "libsdhtp-v81.so",
+        "libsdhtp-v85.so",
+        "libz.so"
+      ],
+      "uncompressedNativeBytes": 57201588,
+      "libraries": [
+        {
+          "name": "libsd_snapdragon_hexagon.so",
+          "sha256": "ecf700f4e1035e4d626c138b40497d3d6151d56e4b25c1b1742bdd4f49938bc0",
+          "bytes": 52584512
+        },
+        {
+          "name": "libsdhtp-v73.so",
+          "sha256": "ad712dd465d216173f45a3e63cf0c619dd8a0068747fc9bf37c72b1a81b23ff8",
+          "bytes": 903748
+        },
+        {
+          "name": "libsdhtp-v75.so",
+          "sha256": "704cdc412021442a3456baefe7c2fcd50989fa33edad8631dede76331e07300d",
+          "bytes": 907844
+        },
+        {
+          "name": "libsdhtp-v79.so",
+          "sha256": "ffc3e05a8db102d0b795516571b62a6d4cba395c68f14db547be56654fd69f56",
+          "bytes": 924236
+        },
+        {
+          "name": "libsdhtp-v81.so",
+          "sha256": "ff7af4684dfe9632e0b54fec53d513859221fe9ba44821f325959c5ce5b3cda3",
+          "bytes": 940624
+        },
+        {
+          "name": "libsdhtp-v85.so",
+          "sha256": "5d27f828f8a7f8d2aba7da78bd767ad1205fa4a0a792f43bcdc36eaa0f1d6177",
+          "bytes": 940624
+        }
+      ]
+    },
+    {
+      "moduleName": "feature_media_snapdragon_qnn",
+      "family": "media",
+      "backend": "qnn",
+      "tier": null,
+      "compileFlags": "-march=armv8-a -std=c++17 -O3 (QAIRT 2.52 HTP v75, SM8650)",
+      "approvedElfDependencies": [
+        "libQnnHtp.so",
+        "libQnnHtpV69Skel.so",
+        "libQnnHtpV69Stub.so",
+        "libQnnHtpV75Skel.so",
+        "libQnnHtpV75Stub.so",
+        "libQnnHtpV79Skel.so",
+        "libQnnHtpV79Stub.so",
+        "libQnnHtpV81Skel.so",
+        "libQnnHtpV81Stub.so",
+        "libQnnSystem.so",
+        "libandroid.so",
+        "libc.so",
+        "libcamera2ndk.so",
+        "libcdsprpc.so",
+        "libdl.so",
+        "liblog.so",
+        "libm.so",
+        "libmediandk.so",
+        "libsd_qnn.so",
+        "libz.so"
+      ],
+      "uncompressedNativeBytes": 67988004,
+      "libraries": [
+        {
+          "name": "libsd_qnn.so",
+          "sha256": "627b9e57d74753f987a87e89b122eb76a921829cfc8184066b57b4499186471a",
+          "bytes": 481120
+        },
+        {
+          "name": "libQnnHtp.so",
+          "sha256": "1f39073711e87bca212fef7a1d3dc21a5aa18ba4ab60f2750639eff4e6bfbb52",
+          "bytes": 4902104
+        },
+        {
+          "name": "libQnnSystem.so",
+          "sha256": "a727710c45e3c8d92e555475c2476a7d68c5470a06103a2a32971632c2b88dff",
+          "bytes": 4225544
+        },
+        {
+          "name": "libQnnHtpV69Stub.so",
+          "sha256": "ef9e7f868141d506abbc27d59abd523b895fa07e66c75e5476868f42992ef51f",
+          "bytes": 806256
+        },
+        {
+          "name": "libQnnHtpV69Skel.so",
+          "sha256": "a5a7d11eb221a2ee2215d886267c351e9223b71c55cccece63d6a22e16315688",
+          "bytes": 13429084
+        },
+        {
+          "name": "libQnnHtpV75Stub.so",
+          "sha256": "cf01a5d77fcc7fe9fd04a197150d0b1663a26360bfa390b17b37a1c815abf3c3",
+          "bytes": 813736
+        },
+        {
+          "name": "libQnnHtpV75Skel.so",
+          "sha256": "d469c99cd295fc2d9fa5a576bc977ad78a42505afb12729b19028fd429e0f92f",
+          "bytes": 13411540
+        },
+        {
+          "name": "libQnnHtpV79Stub.so",
+          "sha256": "5be5c57919b456a5bf1552e93082972018bd98eaf65f04fb5632da67f9b2655a",
+          "bytes": 813736
+        },
+        {
+          "name": "libQnnHtpV79Skel.so",
+          "sha256": "f4fd254a5e1571a9c62e1e10c06228ff89a29c08168d67bcabf5fd7f6c8a69b3",
+          "bytes": 13637920
+        },
+        {
+          "name": "libQnnHtpV81Stub.so",
+          "sha256": "5cbb74b70e276b671b3001f8680addb9d96c3461ae31cd631cf408ba3cd14ae4",
+          "bytes": 838360
+        },
+        {
+          "name": "libQnnHtpV81Skel.so",
+          "sha256": "7e7f3400b302d023e406b6f2581950ce4e6c456a0f460167fb3cae3c232c6610",
+          "bytes": 14628604
         }
       ]
     }

@@ -126,11 +126,11 @@ class ToolCatalogTest {
         listOf("native_llama", "agent", "knowledge", "onnx_tts", "servers_hub", "file_server").forEach {
             assertEquals("$it should be a tile", ToolVisibility.GRID, byId.getValue(it).visibility)
         }
-        listOf("llama_scheduler", "model_library", "all_media_gallery", "generation_queue", "organizer", "workflow_dubbing", "settings_llm", "settings_about")
+        listOf("llama_scheduler", "model_library", "all_media_gallery", "generation_queue", "organizer", "workflow_dubbing", "settings_about")
             .forEach { assertEquals("$it should be search only", ToolVisibility.SEARCH, byId.getValue(it).visibility) }
         assertEquals(ToolVisibility.HIDDEN, byId.getValue("chat").visibility)
         assertTrue(ToolCatalog.settingsPages.all { it.visibility == ToolVisibility.SEARCH })
-        assertEquals(12, ToolCatalog.settingsPages.size)
+        assertEquals(11, ToolCatalog.settingsPages.size)
         assertTrue(ToolCatalog.gridTools.none { it.isSettingsPage })
         assertTrue(ToolCatalog.searchableTools.none { it.visibility == ToolVisibility.HIDDEN || it.isSettingsPage })
         assertTrue(ToolCatalog.matchesRoute(Screen.Agent.route))

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_distributed_start_failed">The image engine could not start with the helpers %1$s (memory budgets %2$s). Check that sharing is running on each helper and that the budgets fit.</string>
+    <string name="sd_distributed_budget_auto">automatic</string>
+</resources>

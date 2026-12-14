@@ -48,7 +48,7 @@ data class SdDistributedWorkerAssignment(
     val estimatedLayerShare: Int
 )
 
-class SdDistributedService : Service() {
+class SdDistributedService : com.example.llamadroid.util.LocalizedService() {
 
     @Volatile private var heartbeatServer: SdHelperHeartbeatServer? = null
 

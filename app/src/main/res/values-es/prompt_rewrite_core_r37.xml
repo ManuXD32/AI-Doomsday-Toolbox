@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prompt_rewrite_core_start_failed">No se pudo iniciar el servidor: %1$s</string>
+    <string name="prompt_rewrite_core_start_timeout">El servidor tardó demasiado en iniciar. Inténtalo de nuevo o elige otro servidor.</string>
+    <string name="prompt_rewrite_core_connection_failed">No se pudo conectar con el servidor. Comprueba que esté en marcha e inténtalo de nuevo.</string>
+    <string name="prompt_rewrite_core_http_error">El servidor devolvió un error (HTTP %1$d).</string>
+    <string name="prompt_rewrite_core_empty_result">El modelo no devolvió un prompt utilizable. Inténtalo de nuevo.</string>
+    <string name="prompt_rewrite_core_unchanged">El modelo devolvió el mismo prompt. Inténtalo de nuevo.</string>
+    <string name="prompt_rewrite_core_negative_unsupported">Este modelo ignora los prompts negativos.</string>
+    <string name="prompt_rewrite_core_empty_input">Escribe primero un prompt.</string>
+</resources>

@@ -3,6 +3,12 @@ package com.example.llamadroid.ui.agent.harness
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /** Raw history cursors must survive transcript filtering and bounded rendering. */
@@ -103,13 +109,34 @@ internal class HarnessAssistantStreamTracker {
     }
 }
 
-/** Keeps stream-frame parsing out of the controller's lifecycle and action code. */
+/**
+ * Keeps stream-frame parsing out of the controller's lifecycle and action code.
+ *
+ * Text deltas are appended to a per-session [StringBuilder] and published at most once per
+ * [flushIntervalMs]; every other transcript mutation must call [flush] first so ordering is kept.
+ */
 internal class NativeHarnessAssistantStreamUi(
     private val trackers: ConcurrentHashMap<String, HarnessAssistantStreamTracker>,
+    private val scope: CoroutineScope,
+    private val flushIntervalMs: Long = HARNESS_STREAM_FLUSH_INTERVAL_MS,
     private val mutate: suspend ((NativeHarnessUiState) -> NativeHarnessUiState) -> Unit
 ) {
+    private class Pending(val text: StringBuilder = StringBuilder()) {
+        var dirty = false
+        var timer: Job? = null
+        val lock = Mutex()
+    }
+
+    private val pending = ConcurrentHashMap<String, Pending>()
+
     suspend fun showBaseline(sessionId: String, text: String) {
-        if (text.isNotBlank()) update(sessionId, text, isStreaming = true)
+        if (text.isBlank()) return
+        val entry = pendingFor(sessionId)
+        entry.lock.withLock {
+            entry.text.setLength(0)
+            entry.text.append(text)
+            publish(sessionId, entry, isStreaming = true)
+        }
     }
 
     suspend fun apply(sessionId: String, frame: JsonObject) {
@@ -120,44 +147,91 @@ internal class NativeHarnessAssistantStreamUi(
             else -> Unit
         }
         when (frame.string("type")) {
-            "start" -> update(sessionId, "", isStreaming = true)
+            "start" -> {
+                val entry = pendingFor(sessionId)
+                entry.lock.withLock {
+                    entry.text.setLength(0)
+                    publish(sessionId, entry, isStreaming = true)
+                }
+            }
             "chunk" -> harnessAssistantChunkText(frame["chunk"] ?: JsonNull)
                 .takeIf(String::isNotEmpty)
-                ?.let { update(sessionId, it, isStreaming = true, append = true) }
-            "end" -> mutate { current ->
-                current.copy(
-                    canCancelTurn = false,
-                    transcript = current.transcript.map { item ->
-                        if (item.id.startsWith("stream-$sessionId")) item.copy(isStreaming = false) else item
-                    }
-                )
+                ?.let { append(sessionId, it) }
+            "end" -> {
+                flush(sessionId)
+                discard(sessionId)
+                mutate { current ->
+                    // turn/start and turn/end (and snapshots) own canCancelTurn; an assistant
+                    // stream ending mid-turn (tools follow) must not hide Stop.
+                    current.copy(
+                        transcript = current.transcript.map { item ->
+                            if (item.id.startsWith("stream-$sessionId")) item.copy(isStreaming = false) else item
+                        }
+                    )
+                }
             }
         }
     }
 
-    private suspend fun update(
-        sessionId: String,
-        text: String,
-        isStreaming: Boolean,
-        append: Boolean = false
-    ) {
+    /** Publishes buffered text now; call before any other transcript mutation for ordering. */
+    suspend fun flush(sessionId: String) {
+        val entry = pending[sessionId] ?: return
+        entry.lock.withLock {
+            if (entry.dirty) publish(sessionId, entry, isStreaming = true)
+        }
+    }
+
+    /** Drops the buffer (snapshot replaced the transcript, or the stream ended). */
+    fun discard(sessionId: String) {
+        pending.remove(sessionId)?.timer?.cancel()
+    }
+
+    private fun pendingFor(sessionId: String): Pending = pending.computeIfAbsent(sessionId) { Pending() }
+
+    private suspend fun append(sessionId: String, text: String) {
+        val entry = pendingFor(sessionId)
+        entry.lock.withLock {
+            // Keep memory bounded; boundedHarnessMessage truncates to this size anyway.
+            if (entry.text.length <= HARNESS_MAX_RENDERED_MESSAGE_CHARACTERS) entry.text.append(text)
+            entry.dirty = true
+            if (entry.timer?.isActive != true) {
+                entry.timer = scope.launch {
+                    delay(flushIntervalMs)
+                    entry.lock.withLock {
+                        if (entry.dirty && pending[sessionId] === entry) {
+                            publish(sessionId, entry, isStreaming = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Caller holds [Pending.lock]. Only the touched message is rebuilt. */
+    private suspend fun publish(sessionId: String, entry: Pending, isStreaming: Boolean) {
+        entry.dirty = false
+        val full = entry.text.toString()
+        val id = "stream-$sessionId"
         mutate { current ->
-            val id = "stream-$sessionId"
-            val existing = current.transcript.firstOrNull { it.id == id }
-            val nextText = if (append) (existing?.text.orEmpty() + text) else text
+            val index = current.transcript.indexOfFirst { it.id == id }
+            val existing = current.transcript.getOrNull(index)
             val item = HarnessTranscriptItem(
                 id = id,
                 role = HarnessTranscriptRole.ASSISTANT,
-                text = boundedHarnessMessage(nextText),
+                text = boundedHarnessMessage(full),
                 label = "Harness",
                 isStreaming = isStreaming,
-                isExpandable = nextText.length > 2_000,
+                isExpandable = full.length > 2_000,
                 isExpanded = existing?.isExpanded ?: false
             )
-            current.copy(
-                transcript = boundedHarnessTranscript(current.transcript.filterNot { it.id == id } + item),
-                canCancelTurn = isStreaming
-            )
+            val next = when {
+                index < 0 -> current.transcript + item
+                index == current.transcript.lastIndex -> current.transcript.dropLast(1) + item
+                else -> current.transcript.filterNot { it.id == id } + item
+            }
+            current.copy(transcript = boundedHarnessTranscript(next))
         }
     }
 }
+
+const val HARNESS_STREAM_FLUSH_INTERVAL_MS = 50L

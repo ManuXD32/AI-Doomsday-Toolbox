@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_cpu_fallback_status">Running on CPU: %1$s</string>
+    <string name="sd_cpu_fallback_not_snapdragon">this phone is not a supported Snapdragon device</string>
+    <string name="sd_cpu_fallback_module_missing">the selected accelerator engine is not installed</string>
+</resources>

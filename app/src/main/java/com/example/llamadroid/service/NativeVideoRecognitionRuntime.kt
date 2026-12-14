@@ -44,6 +44,7 @@ class NativeVideoRecognitionRuntime(
         .writeTimeout(5, TimeUnit.MINUTES)
         .readTimeout(20, TimeUnit.MINUTES)
         .callTimeout(25, TimeUnit.MINUTES)
+        .addInterceptor(LlamaServerAuth.interceptor)
         .build()
     private val ownedSessions = ConcurrentHashMap<String, OwnedSession>()
     @Volatile private var activeCall: Call? = null

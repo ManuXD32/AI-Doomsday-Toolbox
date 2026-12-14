@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="hexagon_nohost_title" tools:ignore="TypographyDashes">NPU: no mapear búferes del host (--no-host)</string>
+    <string name="hexagon_nohost_hint">Corrige los errores \"out of IOVA space\" con modelos grandes. Carga algo más lenta; se activa solo tras ese error.</string>
+    <string name="hexagon_nohost_retrying">Reintentando en la NPU sin búferes del host</string>
+</resources>

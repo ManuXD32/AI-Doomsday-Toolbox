@@ -109,7 +109,8 @@ fun VideoRuntimeOptionsEditor(
         profile = profile,
         binaryCapabilities = binaryCapabilities,
         binaryProbePending = binaryProbePending,
-        binaryProbeUnavailable = binaryProbeUnavailable
+        binaryProbeUnavailable = binaryProbeUnavailable,
+        options = options
     )
     val readiness = videoGenerationReadiness(options)
     val requestedTarget = LocalWalkthroughTargets.current?.requestedId
@@ -162,13 +163,24 @@ fun VideoRuntimeOptionsEditor(
                     }
                 }
             }
-            availability.unavailableFlags.isNotEmpty() -> Text(
+            profile != null && availability.unavailableFlags.isNotEmpty() -> Text(
                 text = stringResource(
                     R.string.video_controls_binary_unavailable,
                     availability.unavailableFlags.size
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
+            )
+        }
+        availability.dglGateReasons.filter { it != VideoDglGateReason.HIGH_NOISE_IMG_CFG }.forEach { reason ->
+            Text(
+                text = stringResource(reason.messageRes()),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (reason == VideoDglGateReason.CONFLICT || reason == VideoDglGateReason.NAMED_SIGMAS) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
         Text(
@@ -254,7 +266,8 @@ fun VideoRuntimeOptionsEditor(
         AppAdvancedSection(
             title = stringResource(R.string.video_controls_advanced),
             modifier = Modifier.fillMaxWidth().walkthroughTarget("video.advanced"),
-            revealContent = requestedTarget == "video.loras"
+            revealContent = requestedTarget == "video.loras",
+            persistKey = "video_gen_advanced"
         ) {
             VideoFamilyOverride(
                 family = options.videoFamily,
@@ -588,6 +601,11 @@ private fun DecoderAndPassEditor(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text(
+                stringResource(R.string.video_controls_decoder_tae_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
     VideoOptionalNumberField(
@@ -620,7 +638,7 @@ private fun DecoderAndPassEditor(
         options.vaeTileOverlap.toString(),
         KeyboardType.Decimal,
         enabled = availability.vaeTilingEnabled && availability.isFlagEnabled("--vae-tile-overlap")
-    ) { onOptionsChange(options.copy(vaeTileOverlap = it.toFloatOrNull() ?: options.vaeTileOverlap)) }
+    ) { onOptionsChange(options.copy(vaeTileOverlap = it.toFloatOrNull()?.coerceIn(0f, 0.9f) ?: options.vaeTileOverlap)) }
     VideoOptionalTextField(
         stringResource(R.string.video_controls_relative_tile_size),
         options.vaeRelativeTileSize,

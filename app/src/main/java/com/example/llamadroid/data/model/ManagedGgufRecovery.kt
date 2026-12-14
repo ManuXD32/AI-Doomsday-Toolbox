@@ -55,6 +55,7 @@ internal suspend fun recoverManagedGgufModels(context: Context, modelDao: ModelD
                 .filter { file ->
                     val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return@filter false
                     canonical.parentFile == root &&
+                        !com.example.llamadroid.data.model.GgufSplitFiles.isNonFirstShard(canonical.path) &&
                         isRecoverableGgufFile(canonical)
                 }
                 .filter { file ->

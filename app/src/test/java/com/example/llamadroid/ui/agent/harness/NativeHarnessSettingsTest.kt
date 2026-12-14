@@ -192,7 +192,19 @@ class NativeHarnessSettingsTest {
 
     @Test
     fun creatingCustomProviderRefreshesSettingsAndModelCatalog() = runBlocking {
-        val client = RecordingClient()
+        val client = RecordingClient().also {
+            it.describeResult = HarnessRpcResult.Success(buildJsonObject {
+                put("writable", true)
+                putJsonArray("namespaces") {
+                    add(buildJsonObject {
+                        put("ns", "llm-pi-ai")
+                        put("revision", 7)
+                        putJsonObject("value") {}
+                        putJsonObject("user") {}
+                    })
+                }
+            })
+        }
         val refreshes = mutableListOf<String>()
         val errors = mutableListOf<String>()
         var latest = defaultState().copy(
@@ -226,11 +238,8 @@ class NativeHarnessSettingsTest {
 
         assertEquals(listOf("settings", "catalog"), refreshes)
         assertTrue(errors.isEmpty())
-        assertEquals(
-            listOf("adt/providerCreate"),
-            client.calls.filter { it.namespace == "adt" }.map { "${it.namespace}/${it.method}" },
-        )
-        assertEquals(0, client.calls.count { it.namespace == "settings" && it.method == "mutate" })
+        assertEquals(0, client.calls.count { it.namespace == "adt" })
+        assertEquals(1, client.calls.count { it.namespace == "settings" && it.method == "mutate" })
         assertTrue(latest.provider.customProviderDiscovery.candidates.isEmpty())
         assertTrue(latest.provider.customProviderDiscovery.selectedIds.isEmpty())
     }
@@ -479,9 +488,6 @@ class NativeHarnessSettingsTest {
             calls += Call(namespace, method, args)
             if (namespace == "settings" && method == "describe") return describeResult
             if (namespace == "settings" && method == "mutate") return mutateResult
-            if (namespace == "adt" && method == "providerCreate") {
-                return HarnessRpcResult.Success(buildJsonObject { put("saved", true) })
-            }
             return HarnessRpcResult.Success(JsonNull)
         }
 

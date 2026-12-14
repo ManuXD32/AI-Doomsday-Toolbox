@@ -10,7 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/** Immutable wire constants from DeepSeek Harness alpha2. */
+/** Immutable wire constants from DeepSeek Harness 0.2.2 (unchanged since alpha2 except the client uplink frames). */
 object HarnessWire {
     const val API_CHANNEL = "/api"
     const val REMOTE_MUX_PATH = "/api/remote.mux"
@@ -209,6 +209,25 @@ internal fun streamCancelJson(streamId: String): String = HarnessJson.encodeToSt
     JsonElement.serializer(),
     buildJsonObject {
         put("type", HarnessWire.STREAM_CANCEL)
+        put("streamId", streamId)
+    }
+)
+
+/** Client uplink item: `{type:'item', streamId, value}` (0.2.2 bidirectional streams). */
+internal fun streamUplinkItemJson(streamId: String, value: JsonElement): String = HarnessJson.encodeToString(
+    JsonElement.serializer(),
+    buildJsonObject {
+        put("type", HarnessWire.STREAM_ITEM)
+        put("streamId", streamId)
+        put("value", value)
+    }
+)
+
+/** Client uplink half-close: `{type:'end', streamId}`. */
+internal fun streamUplinkEndJson(streamId: String): String = HarnessJson.encodeToString(
+    JsonElement.serializer(),
+    buildJsonObject {
+        put("type", HarnessWire.STREAM_END)
         put("streamId", streamId)
     }
 )

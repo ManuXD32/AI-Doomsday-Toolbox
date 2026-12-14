@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import com.example.llamadroid.data.proot.AgentProotEnvironmentPaths
+import com.example.llamadroid.harness.runtime.HarnessPayloadMarker
 import com.example.llamadroid.harness.runtime.HarnessRuntimePaths
 import com.example.llamadroid.harness.runtime.HarnessRuntimeScope
 import com.example.llamadroid.harness.transfer.*
@@ -161,7 +162,10 @@ internal class HarnessInstallationTransfer private constructor(private val conte
                                 .any { file.toPath().startsWith(it.canonicalFile.toPath()) }) { "HARNESS_TRANSFER_ATTACHMENT_PATH_INVALID" }
                             attachment.archivePath to file
                         },
-                        runtimeVersion = PAYLOAD_VERSION, abi = ABI,
+                        // A FULL archive carries the rootfs as it is: stamp the marker's real version, so an
+                        // install that was never updated is not mislabelled as the bundled one.
+                        runtimeVersion = if (full) HarnessPayloadMarker.read(File(rootfs, "opt/adt-harness"))?.version ?: PAYLOAD_VERSION
+                            else PAYLOAD_VERSION, abi = ABI,
                     ), TransferExportOptions(
                         mode = if (full) TransferArchiveMode.FULL else TransferArchiveMode.PORTABLE,
                         password = chars,
@@ -266,7 +270,9 @@ internal class HarnessInstallationTransfer private constructor(private val conte
         require(name == HarnessInstallationManager.normalizeName(name)) { "HARNESS_RUNTIME_NAME_INVALID" }
         require(inspection.manifest.compatibilityVersion == 1) { "HARNESS_TRANSFER_VERSION_UNSUPPORTED" }
         if (inspection.manifest.mode == TransferArchiveMode.FULL) {
-            require(inspection.manifest.abi == ABI && inspection.manifest.runtimeVersion == PAYLOAD_VERSION) { "HARNESS_TRANSFER_RUNTIME_INCOMPATIBLE" }
+            // Older payloads are accepted: the imported runtime then reports needsUpdate and the
+            // journalled update (backup, swap, rollback) migrates it; a newer one cannot be run.
+            require(inspection.manifest.abi == ABI && inspection.manifest.runtimeVersion?.let { HarnessVersionOrder.isSameOrOlder(it, PAYLOAD_VERSION) } == true) { "HARNESS_TRANSFER_RUNTIME_INCOMPATIBLE" }
             require(inspection.entries.any { it.kind == "rootfs" }) { "HARNESS_TRANSFER_ROOTFS_MISSING" }
         }
         require("credentials" !in inspection.metadata || inspection.manifest.encrypted) { "TRANSFER_CREDENTIALS_REQUIRE_PASSWORD" }
@@ -280,7 +286,7 @@ internal class HarnessInstallationTransfer private constructor(private val conte
 
     companion object {
         private const val ABI = "arm64-v8a"
-        private const val PAYLOAD_VERSION = "0.1.6-alpha.2"
+        private const val PAYLOAD_VERSION = "0.2.2-rc.5"
         @SuppressLint("StaticFieldLeak") @Volatile private var instance: HarnessInstallationTransfer? = null
         fun get(context: Context): HarnessInstallationTransfer = instance ?: synchronized(this) {
             instance ?: HarnessInstallationTransfer(HarnessRuntimeScope.host(context)).also { instance = it }

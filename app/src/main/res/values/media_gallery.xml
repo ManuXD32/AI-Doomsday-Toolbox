@@ -30,10 +30,15 @@
     <string name="media_gallery_created_label">Created</string>
     <string name="media_gallery_prompt_label">Prompt</string>
     <string name="media_gallery_file_label">File</string>
+    <string name="media_gallery_tool_interpolation">Frame interpolation</string>
+    <string name="media_gallery_tool_upscale">Video upscale</string>
+    <string name="media_gallery_tool_subtitles">Subtitles</string>
     <string name="media_gallery_generation_settings_label">Generation settings</string>
-    <string name="media_gallery_generation_settings_unavailable">Generation settings are unavailable for this legacy output.</string>
+    <string name="media_gallery_generation_settings_unavailable">No detailed generation settings were recorded for this output.</string>
     <string name="media_gallery_open_with">Open with</string>
     <string name="media_gallery_open_failed">Could not open this media: %1$s</string>
+    <string name="video_output_play_description">Play video</string>
+    <string name="video_output_play_failed">This video cannot be played here. Use Open with to play it in another app.</string>
     <string name="media_gallery_fastsd_link_title">Open FastSD gallery</string>
     <string name="media_gallery_fastsd_link_desc">Remote FastSD results appear after its connection is opened.</string>
     <string name="soft_studio_library_open_all_media">Gallery</string>

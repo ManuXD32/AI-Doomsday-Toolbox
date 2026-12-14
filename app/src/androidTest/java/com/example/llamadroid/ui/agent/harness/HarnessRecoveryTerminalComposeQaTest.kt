@@ -101,7 +101,7 @@ class HarnessRecoveryTerminalComposeQaTest {
             composeRule.runOnIdle { transport.setImeVisible(true) }
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("harness_terminal_controls").assertIsDisplayed()
-            composeRule.onNodeWithText(context.getString(R.string.harness_terminal_key_shift))
+            composeRule.onNodeWithText(context.getString(R.string.harness_terminal_key_ctrl))
                 .assertIsDisplayed()
             composeRule.onNodeWithText(context.getString(R.string.agent_proot_terminal_new_session))
                 .assertDoesNotExist()

@@ -248,6 +248,9 @@
     <string name="imagegen_seed">Semilla</string>
     <string name="imagegen_seed_label">Semilla (-1 = aleatoria)</string>
     <string name="imagegen_random_seed">Semilla aleatoria</string>
+    <string name="imagegen_dimension_range">Rango permitido: %1$s a %2$s px</string>
+    <string name="imagegen_dimension_out_of_range">Fuera de rango: usa %1$s a %2$s px</string>
+    <string name="imagegen_generation_size">Tamaño de generación: %1$s</string>
     <string name="imagegen_resolution">Resolución</string>
     <string name="imagegen_width">Ancho</string>
     <string name="imagegen_width_label">Ancho</string>
@@ -309,7 +312,7 @@
     <string name="status_generating">Generando...</string>
     <string name="gen_status_calculating_eta">Iniciando, calculando ETA</string>
     <string name="gen_status_progress_with_eta">%1$d%% • ETA %2$s</string>
-    <string name="gen_status_diffusion_progress_with_eta">%1$d%% • ETA de difusion %2$s</string>
+    <string name="gen_status_diffusion_progress_with_eta">%1$d%% • ETA %2$s</string>
     <string name="gen_status_vae_progress_with_eta">%1$d%% • ETA de VAE %2$s</string>
     <string name="gen_status_preparing">Preparando el modelo nativo…</string>
     <string name="gen_status_inspecting_model">Inspeccionando el artefacto del modelo…</string>
@@ -361,7 +364,6 @@
     <string name="imagegen_upscale_repeats_warn">Más repeticiones = más tiempo de proceso</string>
     <string name="imagegen_final_factor">Factor final:</string>
     <string name="imagegen_output_res">Resolución de salida:</string>
-    <string name="imagegen_original_base">Original: %1$s×%2$s → Base: %3$s×%4$s</string>
     <string name="imagegen_generated_title">Imagen generada</string>
     <string name="imagegen_vae_optional">VAE (Opcional)</string>
     <string name="imagegen_select_vae">Seleccionar VAE (o sistema)</string>
@@ -833,8 +835,6 @@
     <string name="settings_subtitle">Preferencias globales y valores compartidos</string>
     <string name="settings_general">General</string>
     <string name="settings_general_desc">Carpeta, tema, idioma</string>
-    <string name="settings_llm">LLM / Chat</string>
-    <string name="settings_llm_desc">Modelo, hilos, contexto</string>
     <string name="settings_imagegen_desc">Modelo SD, sampler</string>
     <string name="settings_whisper">Whisper</string>
     <string name="settings_whisper_desc">Modelo, idioma</string>
@@ -928,7 +928,7 @@
     <string name="general_acceleration_mode_auto">Automático</string>
     <string name="general_acceleration_mode_cpu">Solo CPU</string>
     <string name="general_acceleration_mode_gpu_opencl">GPU, OpenCL</string>
-    <string name="general_acceleration_hint">Automático y los inicios por defecto usan el nivel CPU detectado. Snapdragon OpenCL y Vulkan son opciones experimentales explícitas; pueden ser más lentas, inestables, fallar, calentar mucho el dispositivo o volver a CPU.</string>
+    <string name="general_acceleration_hint">Automático y los inicios por defecto usan el nivel CPU detectado. Snapdragon OpenCL, Vulkan y la NPU Hexagon son opciones experimentales explícitas; pueden ser más lentas, inestables, fallar o calentar mucho el dispositivo. Si una falla, el vídeo y otros generadores se detienen con un error. La generación de imágenes reintenta una vez en la CPU y te avisa cuando lo hace.</string>
     <string name="general_native_binary_cpu_auto">Nivel CPU automático</string>
     <string name="general_native_binary_cpu_baseline">CPU base (lib%s_baseline.so)</string>
     <string name="general_native_binary_cpu_dotprod">CPU dotprod (lib%s_dotprod.so)</string>
@@ -954,8 +954,16 @@
     <string name="general_native_binary_device_unsupported">Este dispositivo no se detecta como Snapdragon compatible.</string>
     <string name="general_native_binary_previous_failure">Intento GPU anterior: %1$s</string>
     <string name="general_native_binary_install_gpu">Instalar binarios GPU</string>
+    <string name="general_native_binary_hexagon_experimental">Experimental (NPU)</string>
+    <string name="general_native_binary_hexagon_module_missing">El módulo del motor NPU todavía no está instalado.</string>
+    <string name="general_native_binary_hexagon_install">Instalar motores NPU (Hexagon)</string>
+    <string name="general_native_binary_hexagon_hint">La NPU solo ejecuta las multiplicaciones de matrices de las cuantizaciones compatibles (Q4_0, Q8_0, MXFP4, IQ4_NL, K-quants); el resto de operaciones sigue en la CPU. El modo automático nunca la elige salvo que un benchmark demuestre que es más rápida.</string>
     <string name="general_native_binary_experimental_warning_title">Acelerador GPU experimental</string>
-    <string name="general_native_binary_experimental_warning_body">Este acelerador no es el valor por defecto soportado. Las pruebas actuales muestran que puede ser más lento que CPU, inestable, fallar, calentar mucho el teléfono o volver a CPU. Úsalo solo para benchmarks o depuración.</string>
+    <string name="general_native_binary_experimental_warning_body">Este acelerador no es el valor por defecto soportado. Las pruebas actuales muestran que puede ser más lento que CPU, inestable, fallar o calentar mucho el teléfono. Si falla, el servidor o la generación se detienen con un error; la app nunca cambia a CPU por su cuenta. Úsalo solo para benchmarks o depuración.</string>
+    <string name="general_native_binary_npu_warning_title">Motor NPU experimental</string>
+    <string name="general_native_binary_npu_warning_body" tools:ignore="TypographyDashes">La NPU solo ejecuta los tipos de peso compatibles (Q4_0, Q8_0, K-quants, F16 y alguno más); las demás capas se quedan en la CPU. La primera carga de un modelo puede tardar más mientras la NPU lo prepara. Los modelos grandes pueden necesitar \"NPU: no mapear búferes del host (--no-host)\" en la tarjeta Motor del servidor si la NPU se queda sin espacio de direcciones. Si falla, el servidor se detiene con un error; la app nunca cambia a CPU por su cuenta.</string>
+    <string name="general_native_binary_npu_image_warning_body">La NPU solo ejecuta los tipos de peso compatibles (Q4_0, Q8_0, K-quants, F16 y alguno más); las demás capas se quedan en la CPU. La primera carga de un modelo puede tardar más mientras la NPU lo prepara. Si falla, la generación de imágenes se detiene con un error; la app nunca cambia a CPU por su cuenta.</string>
+    <string name="general_native_binary_npu_confirm">Usar NPU experimental</string>
     <string name="general_native_binary_experimental_confirm">Usar GPU experimental</string>
     <string name="general_mtp_decoding_title">Decodificación MTP</string>
     <string name="general_mtp_decoding_desc">Usa las cabezas Multi-Token Prediction integradas de llama.cpp para acelerar la inferencia local.</string>
@@ -1031,7 +1039,6 @@
     <string name="backup_hint">💡 Haz copias de seguridad regularmente antes de actualizar la app. Los registros y archivos de modelos se omiten en ambos tipos de copia; se conservan la multimedia generada y los datos de la app.</string>
 
     <!-- LLM Settings -->
-    <string name="llm_settings_title">Ajustes LLM</string>
     <string name="llm_model">Modelo</string>
     <string name="llm_select_model">Seleccionar</string>
     <string name="llm_no_model">Ninguno</string>
@@ -1041,8 +1048,6 @@
     <string name="llm_gpu_layers">Capas GPU</string>
     <string name="llm_vision">Visión</string>
     <string name="llm_vision_model">Proyector</string>
-    <string name="llm_remote_access">Acceso remoto</string>
-    <string name="llm_remote_hint">Conexiones desde otros dispositivos</string>
     <string name="llm_active_model">Modelo Activo</string>
     <string name="llm_context_hint">Tokens (128 - 131072)</string>
     <string name="llm_kv_cache_warning">⚠️ El caché cuantizado usa menos memoria pero puede reducir la precisión</string>
@@ -1068,7 +1073,6 @@
     <string name="action_resume">Reanudar</string>
     <string name="action_discard">Descartar</string>
     <string name="action_pause">Pausar</string>
-    <string name="llm_port">Puerto</string>
     <string name="llm_system_prompt">Prompt del sistema</string>
     
     <!-- Image Gen Settings -->
@@ -2249,8 +2253,6 @@
     
     <!-- Remote Access -->
     <string name="remote_access">Acceso Remoto</string>
-    <string name="remote_access_enabled">Accesible desde otros dispositivos (0.0.0.0)</string>
-    <string name="remote_access_disabled">Solo local (127.0.0.1)</string>
     
     <!-- KV Cache -->
     <string name="kv_cache_title">Cuantización KV Cache</string>
@@ -2325,6 +2327,7 @@
 
     <!-- Agent Workspace -->
     <string name="agent_workspace_title">Espacio de trabajo</string>
+    <string name="agent_workspace_open_terminal_here">Abrir terminal aquí</string>
     <string name="agent_workspace_terminal_title">Terminal del espacio de trabajo</string>
     <string name="agent_workspace_terminal_status_connecting">Conectando</string>
     <string name="agent_workspace_terminal_status_connected">Conectado</string>
@@ -2931,6 +2934,8 @@
     <string name="upscaler_status_rebuilding">Reconstruyendo video con audio…</string>
     <string name="upscaler_error_no_video">Por favor seleccione un video</string>
     <string name="upscaler_error_no_model">Por favor seleccione un modelo</string>
+    <string name="upscaler_error_native_exit">El escalador terminó con código %1$d.</string>
+    <string name="upscaler_error_no_output">El escalador no generó fotogramas de salida.</string>
     <string name="upscaler_error_not_found">Archivo escalado no encontrado en caché</string>
     <string name="upscaler_error_save_folder">No se pudo guardar en la carpeta de salida. Video en caché.</string>
     <string name="upscaler_error_save_generic">Error al guardar: %s. El video puede estar en caché.</string>
@@ -3131,7 +3136,7 @@
     <string name="onnx_image_gen_backend_label">Backend De Ejecución</string>
     <string name="onnx_image_gen_backend_cpu">CPU</string>
     <string name="onnx_image_gen_backend_nnapi">NNAPI</string>
-    <string name="onnx_image_gen_backend_hint">NNAPI solo se usa para UNet y VAE. Si crear la sesión falla, la app reintenta con CPU y muestra una advertencia al terminar.</string>
+    <string name="onnx_image_gen_backend_hint">NNAPI solo se usa para UNet y VAE. Usa un driver de hardware solo si el teléfono lo tiene; si no, es la CPU de referencia lenta de Android. Si crear la sesión falla, la app reintenta con CPU y muestra una advertencia al terminar.</string>
     <string name="onnx_image_gen_sdai_defaults_hint">Valores alineados con SDAI: usa CPU como backend principal, deja los overrides por componente en Default, mantén el modo secuencial y toca los hilos solo si estás depurando rendimiento o compatibilidad del dispositivo.</string>
     <string name="onnx_image_gen_expert_parity_warning">Los overrides expertos pueden ayudar en algunos teléfonos, pero también pueden cambiar bastante el orden de ejecución, el comportamiento del provider o el manejo de memoria como para reducir la paridad con SDAI.</string>
     <string name="onnx_image_gen_runtime_threads_label">Hilos de ejecución</string>
@@ -3149,7 +3154,7 @@
     <string name="onnx_image_gen_execution_mode_title">Modo de ejecución</string>
     <string name="onnx_image_gen_memory_pattern_label">Optimización por patrón de memoria</string>
     <string name="onnx_image_gen_cpu_arena_label">Arena allocator de CPU</string>
-    <string name="onnx_image_gen_nnapi_cpu_disabled_label">Desactivar fallback a CPU en NNAPI</string>
+    <string name="onnx_image_gen_nnapi_cpu_disabled_label">Desactivar el dispositivo CPU de referencia de NNAPI</string>
     <string name="onnx_image_gen_nnapi_fp16_label">Preferir FP16 en NNAPI</string>
     <string name="onnx_image_gen_ram_title">Recomendaciones para poca RAM</string>
     <string name="onnx_image_gen_ram_desc">Empieza con 512x512, unos 20 pasos y CPU en dispositivos pequeños. Usa NNAPI solo si el dispositivo maneja bien el modelo.</string>
@@ -3216,7 +3221,7 @@
     <string name="onnx_image_gen_info_expert_title">Controles expertos</string>
     <string name="onnx_image_gen_info_expert_body">Los overrides por componente te dejan forzar UNet, VAE decoder o VAE encoder a CPU o NNAPI de forma independiente, lo que afecta principalmente a la velocidad, a la presión de memoria y a la compatibilidad. La optimización por patrón de memoria puede reducir el trabajo del asignador cuando las formas se repiten. El arena allocator de CPU puede mejorar el rendimiento, pero en algunos dispositivos desactivarlo ayuda a la estabilidad o reduce picos.</string>
     <string name="onnx_image_gen_info_nnapi_title">Flags de NNAPI</string>
-    <string name="onnx_image_gen_info_nnapi_body">Desactivar el fallback a CPU en NNAPI le dice a ONNX Runtime que no baje silenciosamente el trabajo no soportado a CPU, lo que ayuda a depurar pero aumenta el riesgo de fallos. Preferir FP16 en NNAPI le pide al proveedor que use media precisión cuando la soporta, lo que puede mejorar velocidad y memoria pero cambiar ligeramente el comportamiento numérico. Estas opciones afectan más a la compatibilidad y al riesgo de cierre que a la calidad artística.</string>
+    <string name="onnx_image_gen_info_nnapi_body">Desactivar el dispositivo CPU de referencia de NNAPI evita que NNAPI use la CPU de referencia integrada de Android, que es lenta. No impide que ONNX Runtime ejecute las partes no soportadas del modelo en su propio proveedor de CPU, así que la ejecución puede acabar casi toda en CPU. Preferir FP16 en NNAPI le pide al proveedor que use media precisión cuando la soporta, lo que puede mejorar velocidad y memoria pero cambiar ligeramente el comportamiento numérico. Estas opciones afectan más a la compatibilidad y al riesgo de cierre que a la calidad artística.</string>
     <string name="onnx_image_gen_info_ram_title">Guía de RAM</string>
     <string name="onnx_image_gen_info_ram_body">Empieza con 512x512 y unos 20 pasos en dispositivos con poca RAM. CPU es la opción más segura. NNAPI puede ayudar en algunos teléfonos, pero modelos o drivers incompatibles pueden hacer que vuelva a CPU.</string>
     <string name="onnx_image_gen_info_storage_title">Almacenamiento</string>
@@ -3250,7 +3255,7 @@
     <string name="onnx_image_gen_info_vae_encoder_override_item_desc">El override del VAE encoder solo importa en img2img. Afecta a cómo la imagen base se proyecta a latentes antes de empezar el denoise. Si estás depurando la paridad de img2img, déjalo primero en Default para que la codificación se mantenga más cerca del camino alineado con SDAI.</string>
     <string name="onnx_image_gen_info_memory_pattern_item_desc">La optimización por patrón de memoria intenta reutilizar patrones predecibles de asignación. Suele afectar más a la velocidad y al reciclado de RAM que a la calidad de la imagen. Desactivarla puede ayudar a depurar problemas concretos del dispositivo, pero normalmente reduce algo el rendimiento.</string>
     <string name="onnx_image_gen_info_cpu_arena_item_desc">El arena allocator de CPU mantiene pools de memoria para reutilizarlos. Eso a menudo mejora el rendimiento, pero también puede crear picos mayores en algunos dispositivos. Si el teléfono es inestable, tocarlo es un experimento de compatibilidad, no un control de calidad artística.</string>
-    <string name="onnx_image_gen_info_nnapi_cpu_disabled_item_desc">Desactivar el fallback a CPU en NNAPI obliga a ONNX Runtime a fallar en vez de mandar silenciosamente el trabajo no soportado a CPU. Sirve para depurar soporte del provider, pero aumenta el riesgo de fallos y cierres. No mejora por sí mismo la calidad artística.</string>
+    <string name="onnx_image_gen_info_nnapi_cpu_disabled_item_desc">Desactivar el dispositivo CPU de referencia de NNAPI solo quita de NNAPI la implementación de referencia lenta de Android. ONNX Runtime sigue ejecutando en su propio proveedor de CPU los nodos que el driver de NNAPI no soporta, y si no hay driver de hardware NNAPI no aporta nada útil. No mejora por sí mismo la calidad artística.</string>
     <string name="onnx_image_gen_info_nnapi_fp16_item_desc">Preferir FP16 en NNAPI pide al provider que use media precisión cuando la soporte. Eso puede reducir RAM y mejorar velocidad, pero también puede cambiar ligeramente el comportamiento numérico y por tanto alejar el resultado de una salida estrictamente parecida a SDAI.</string>
     <string name="onnx_image_gen_info_recommended_defaults_label">Valores recomendados</string>
     <string name="onnx_image_gen_info_recommended_defaults_desc">Para una base lo más parecida posible a SDAI, usa CPU como backend principal, deja los overrides por componente en Default, mantén el modo secuencial, empieza por 512x512 y 20 pasos, y cambia solo un control cada vez manteniendo la misma semilla.</string>
@@ -4747,6 +4752,7 @@
     <string name="video_gen_running_title">Generación de video en curso</string>
     <string name="video_gen_generate_txt2vid">Generar txt2vid</string>
     <string name="video_gen_generate_img2vid">Generar img2vid</string>
+    <string name="video_gen_generate_first_last">Generar video de primer–último fotograma</string>
     <string name="video_gen_success">Video generado correctamente.</string>
     <string name="video_gen_gallery_all">Todo</string>
     <string name="video_gen_gallery_empty">Los videos generados aparecerán aquí.</string>
@@ -4784,6 +4790,7 @@
     <string name="video_gen_status_generating_eta">Generando video… %1$d%% • ETA %2$s</string>
     <string name="video_gen_status_diffusion_eta">Generando video… %1$d%% • ETA de difusion %2$s</string>
     <string name="video_gen_status_vae_eta">Generando video… %1$d%% • ETA de VAE %2$s</string>
+    <string name="video_vae_auto_tiling">El mosaico del VAE se activó automáticamente: una decodificación sin mosaico necesita unos %1$s GiB, más de lo que permite la RAM libre.</string>
     <string name="video_gen_status_copying">Copiando el video generado a la carpeta de salida…</string>
     <string name="video_gen_notification_complete">Generación de video completada</string>
     <string name="generation_battery_dialog_title">¿Permitir batería sin restricciones para generar?</string>
@@ -5235,6 +5242,7 @@
     <string name="imagegen_no_controlnet">No hay modelos ControlNet compatibles instalados</string>
     <string name="imagegen_control_strength_label">Intensidad de control</string>
     <string name="imagegen_no_lora">No hay modelos LoRA compatibles instalados</string>
+    <string name="imagegen_lora_none_selected">Ninguna LoRA seleccionada. Usa Añadir para aplicar una de tus LoRA instaladas.</string>
     <string name="imagegen_lora_strength_label">Intensidad de LoRA</string>
     <string name="imagegen_lora_stack_label">Pila de LoRAs ordenada</string>
     <string name="imagegen_runtime_title">Opciones de ejecución</string>
@@ -5298,7 +5306,7 @@
     <string name="sd_models_params_backend_label">Backend de parámetros</string>
     <string name="sd_models_params_backend_help">El modo Disco usa --params-backend disk para que los pesos puedan cargarse progresivamente en dispositivos con poca RAM.</string>
     <string name="sd_models_runtime_backend_label">Backend de ejecución</string>
-    <string name="sd_models_runtime_backend_help">CPU añade --backend cpu. Déjalo en Auto salvo que necesites evitar la selección de acelerador.</string>
+    <string name="sd_models_runtime_backend_help">Auto deja que los motores con acelerador pongan el codificador de texto en CPU y la difusión y el VAE en el acelerador (consulta la línea de ubicación en Generación de imagen y vídeo). CPU añade --backend cpu y ejecuta todos los componentes en CPU, lo que es muy lento para vídeo.</string>
     <string name="sd_models_backend_auto">Auto</string>
     <string name="sd_models_params_backend_disk">Disco</string>
     <string name="sd_models_runtime_backend_cpu">CPU</string>
@@ -6969,6 +6977,9 @@
     <string name="general_quadtrix_workspace_hint">Cambiar esta carpeta actualiza la ubicación compartida de sincronización/exportación de Quadtrix. El runtime nativo sigue usando su espacio gestionado por la app.</string>
     <string name="title_feature_llm_snapdragon">Aceleración LLM Snapdragon</string>
     <string name="title_feature_media_snapdragon">Aceleración multimedia Snapdragon</string>
+    <string name="title_feature_media_snapdragon_qnn">Motor de imagen NPU Snapdragon (QNN)</string>
+    <string name="title_feature_llm_snapdragon_hexagon">Aceleración LLM en NPU Snapdragon (Hexagon)</string>
+    <string name="title_feature_media_snapdragon_hexagon">Aceleración multimedia en NPU Snapdragon (Hexagon)</string>
     <string name="llama_tool_status_kb_search">Buscando en base de conocimiento: %1$s</string>
     <string name="llama_tool_status_kb_read">Leyendo fragmento de base de conocimiento</string>
     <string name="llama_tool_status_kb_sources">Listando fuentes de bases de conocimiento</string>
@@ -7784,7 +7795,6 @@
     <string name="wear_bridge_command_failed_with_detail">El comando del reloj fallo: %1$s: %2$s</string>
     <string name="wear_bridge_protocol_mismatch">Actualiza la app del telefono y la del reloj a versiones compatibles.</string>
     <string name="wear_bridge_audio_channel_pending">La transferencia de audio sin procesar del reloj aun no esta conectada. Usa dictado de texto en esta build.</string>
-    <string name="wear_bridge_no_llama_model">Selecciona un modelo llama.cpp en el telefono antes de iniciar el servidor desde el reloj.</string>
     <string name="wear_bridge_no_wear_server">Ningun servidor esta habilitado para el reloj. En el telefono, abre tus servidores llama.cpp y activa "Permitir inicio desde el reloj" en uno de ellos.</string>
     <string name="wear_bridge_wear_server_missing_preset">El servidor habilitado para el reloj no tiene un preset valido. Corrigelo en el telefono e intentalo de nuevo.</string>
     <string name="wear_bridge_unknown_path">El reloj envio una solicitud de puente desconocida.</string>
@@ -8590,6 +8600,7 @@
     <string name="imagegen_adetailer_lora_stack_help">Estas LoRA ordenadas solo se aplican a las regiones detectadas y conservan su propia fuerza.</string>
     <string name="imagegen_adetailer_lora_model">Modelo LoRA de detalle</string>
     <string name="imagegen_adetailer_confidence">Confianza</string>
+    <string name="imagegen_adetailer_no_detections">El detector no encontró caras ni objetos, así que la imagen queda sin cambios. Prueba con menos confianza u otro detector.</string>
     <string name="imagegen_adetailer_denoising">Eliminación de ruido del detalle</string>
     <string name="imagegen_adetailer_crop_resolution">Las regiones detectadas se reparan a %1$d × %2$d. La fuente conserva su resolución original.</string>
     <string name="imagegen_adetailer_resize_source">Redimensionar toda la fuente</string>
@@ -8629,6 +8640,7 @@
     <string name="imagegen_reference_image_remove">Quitar referencia</string>
     <string name="imagegen_source_image_remove">Quitar imagen de origen</string>
     <string name="imagegen_reference_import_failed">No se pudieron importar una o varias imágenes de referencia. Elige imágenes PNG, JPEG, WebP o BMP legibles.</string>
+    <string name="imagegen_input_image_unreadable">No se pudo leer la imagen seleccionada. Elige una imagen PNG, JPEG, WebP o BMP legible.</string>
     <string name="imagegen_reference_image_too_large">Cada imagen de referencia debe ocupar 128 MiB o menos.</string>
     <string name="imagegen_reference_image_size_limit">Cada imagen de referencia puede ocupar hasta 128 MiB.</string>
     <string name="imagegen_reference_images_limit_error">Selecciona un máximo de 10 imágenes, incluida la imagen de origen.</string>
@@ -9180,4 +9192,62 @@
     <string name="media_picker_img2img_needs_projector">Imagen a imagen con este modelo necesita un proyector de visión; elige uno en Archivos del modelo.</string>
     <string name="sd_dist_error_img2img_not_supported">El modelo seleccionado no admite imagen a imagen. Cambia a Generar o elige otro modelo.</string>
     <string name="sd_dist_error_img2img_needs_projector">Imagen a imagen con este modelo necesita un proyector de visión. Elígelo en el paso Modelo.</string>
+    <string name="onnx_qnn_engine_title">Motor</string>
+    <string name="onnx_qnn_engine_onnx">ONNX Runtime</string>
+    <string name="onnx_qnn_engine_npu">NPU Snapdragon</string>
+    <string name="onnx_qnn_license_title">Antes de descargar o usar este modelo</string>
+    <string name="onnx_qnn_license_body">Este modelo Stable Diffusion 1.5 se publica bajo la licencia CreativeML OpenRAIL-M. No debes usarlo para infringir la ley, dañar o explotar a menores, generar información falsa para engañar, acosar o difamar a personas, ni discriminar. Eres responsable de lo que generes.</string>
+    <string name="onnx_qnn_license_link">Leer la licencia completa y sus restricciones de uso</string>
+    <string name="onnx_qnn_license_runtime">El motor NPU incluye el Qualcomm AI Runtime (QAIRT), proporcionado por Qualcomm bajo la Qualcomm AI Stack License y usado solo dentro de esta app.</string>
+    <string name="onnx_qnn_license_accept">Entendido</string>
+    <string name="onnx_qnn_model_title">Modelo NPU</string>
+    <string name="onnx_qnn_model_missing">El paquete SD1.5 NPU (Snapdragon 8 Gen 3) no está instalado. Descárgalo desde el gestor de modelos.</string>
+    <string name="onnx_qnn_model_ready">Paquete %1$s listo</string>
+    <string name="onnx_qnn_model_name">SD1.5 NPU</string>
+    <string name="onnx_qnn_model_name_sd21">SD2.1 NPU</string>
+    <string name="gallery_details_path_label">Ruta</string>
+    <string name="gallery_details_size_label">Tamaño del archivo</string>
+    <string name="gallery_details_engine_label">Motor utilizado</string>
+    <string name="gallery_engine_cpu">CPU</string>
+    <string name="gallery_engine_vulkan">GPU Vulkan</string>
+    <string name="gallery_engine_opencl">GPU OpenCL</string>
+    <string name="gallery_engine_hexagon">NPU Hexagon</string>
+    <string name="gallery_details_adetailer_detector">Detector de ADetailer</string>
+    <string name="gallery_details_adetailer_detected">Regiones detectadas por ADetailer</string>
+    <string name="gallery_details_adetailer_denoising">Eliminación de ruido de detalle de ADetailer</string>
+    <string name="onnx_qnn_fixed_size_note">El tamaño de imagen es fijo en 512x512 con este motor.</string>
+    <string name="onnx_qnn_no_img2img_note">Imagen a imagen no está disponible en el motor NPU: el paquete no incluye codificador VAE.</string>
+    <string name="onnx_qnn_sampler_title">Muestreador</string>
+    <string name="onnx_qnn_sampler_euler">Euler</string>
+    <string name="onnx_qnn_sampler_euler_a">Euler a</string>
+    <string name="onnx_qnn_sampler_dpmpp_2m">DPM++ 2M</string>
+    <string name="onnx_qnn_error_invalid_options">Los pasos deben ser de 1 a 50 y CFG entre 0 y 30.</string>
+    <string name="onnx_qnn_error_bad_arguments">El motor NPU rechazó los ajustes de la solicitud.</string>
+    <string name="onnx_qnn_error_runtime_load">El runtime de la NPU Snapdragon no pudo iniciarse en este teléfono. Usa el motor ONNX Runtime (CPU).</string>
+    <string name="onnx_qnn_error_model_load">No se pudieron cargar los archivos del modelo NPU. Reinstala el paquete SD1.5 NPU.</string>
+    <string name="onnx_qnn_error_inference">La NPU falló al generar la imagen.</string>
+    <string name="onnx_qnn_error_output_write">No se pudo guardar la imagen.</string>
+    <string name="onnx_qnn_error_module_missing">El módulo del motor NPU no está instalado. Inténtalo de nuevo cuando termine la descarga.</string>
+    <string name="onnx_qnn_error_tokenizer">No se pudieron descargar los archivos del tokenizador. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="onnx_qnn_error_unknown">El motor NPU se detuvo inesperadamente.</string>
+    <string name="onnx_qnn_status_preparing">Preparando la generación en NPU</string>
+    <string name="onnx_qnn_status_installing">Instalando el motor NPU</string>
+    <string name="onnx_qnn_status_tokenizer">Comprobando los archivos del tokenizador</string>
+    <string name="onnx_qnn_status_encoding">Codificando el prompt en la NPU</string>
+    <string name="onnx_qnn_status_denoising">Eliminando ruido: %1$d / %2$d</string>
+    <string name="onnx_qnn_status_decoding">Decodificando la imagen</string>
+    <string name="onnx_models_archive_checksum_mismatch">El archivo de modelo descargado no superó la comprobación SHA-256. Bórralo y vuelve a descargarlo.</string>
+    <string name="video_job_progress_title">Procesando vídeo</string>
+    <string name="video_job_frames_done">Fotogramas: %1$d / %2$d</string>
+    <string name="video_job_percent_eta">%1$d%% · ETA %2$s</string>
+    <string name="video_job_percent_only">%1$d%%</string>
+    <string name="video_job_result_title">Resultado</string>
+    <string name="video_job_meta_resolution">Resolución: %s</string>
+    <string name="video_job_meta_fps">Fotogramas por segundo: %s</string>
+    <string name="video_job_meta_size">Tamaño: %s</string>
+    <string name="video_job_meta_time">Tiempo empleado: %s</string>
+    <string name="video_job_meta_backend">Motor: %s</string>
+    <string name="video_job_open_failed">Ninguna aplicación puede abrir este vídeo.</string>
+    <string name="interpolation_progress_stage">Interpolando fotogramas</string>
+    <string name="interpolation_progress_stage_backend">Interpolando fotogramas (%1$s)</string>
 </resources>

@@ -39,6 +39,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.llamadroid.ui.ai.QnnLicenseDialog
+import com.example.llamadroid.ui.ai.QnnLicensePrefs
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -122,6 +124,21 @@ fun EasyModelsScreen(initialKind: EasyModelKind, onBack: () -> Unit) {
     val imageId by settings.imageModelIdFlow.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var pendingQnnLicense by remember { mutableStateOf<EasyModelEntry?>(null) }
+    pendingQnnLicense?.let { licenseEntry ->
+        val licenseFailedMessage = stringResource(
+            R.string.easy_models_download_failed,
+            EasyModelCatalog.onnxEntry(licenseEntry)?.title ?: licenseEntry.id
+        )
+        QnnLicenseDialog(
+            onAccept = {
+                QnnLicensePrefs.accept(context)
+                pendingQnnLicense = null
+                if (!state.start(licenseEntry)) scope.launch { snackbar.showSnackbar(licenseFailedMessage) }
+            },
+            onDismiss = { pendingQnnLicense = null }
+        )
+    }
     var voicePath by remember { mutableStateOf(settings.whisperModelPath) }
     val repository = remember { ModelRepository(context, AppDatabase.getDatabase(context).modelDao()) }
     var pendingRemoval by remember { mutableStateOf<EasyRemovalRequest?>(null) }
@@ -290,7 +307,9 @@ fun EasyModelsScreen(initialKind: EasyModelKind, onBack: () -> Unit) {
                         requiredRamBytes = entry.recommendedMinRamBytes,
                         onSelect = { installed?.let { select(entry, it) } },
                         onGet = {
-                            if (!state.start(entry)) scope.launch { snackbar.showSnackbar(failedMessage) }
+                            if (EasyModelCatalog.isQnnEntry(entry) && !QnnLicensePrefs.isAccepted(context)) {
+                                pendingQnnLicense = entry
+                            } else if (!state.start(entry)) scope.launch { snackbar.showSnackbar(failedMessage) }
                         },
                         onCancel = { state.cancel(entry) },
                         onRemove = { requestRemoval(name, planEasyEntryRemoval(entry, state.installedModels), entry.id) }
@@ -313,7 +332,7 @@ fun EasyModelsScreen(initialKind: EasyModelKind, onBack: () -> Unit) {
                 }
                 local.forEach { model ->
                     EasyModelRow(
-                        name = model.filename,
+                        name = easyLocalImageDisplayName(model),
                         sizeBytes = model.sizeBytes,
                         recommended = false,
                         installed = true,
@@ -408,7 +427,13 @@ private fun EasyRemoveDialog(
 }
 
 /** Every ManuXD32 ONNX bundle: the curated Easy entry when one exists, otherwise a catalog-backed entry. */
-internal fun easyOnnxEntries(): List<EasyModelEntry> = OnnxCatalog.entriesFor(OnnxCatalogProvider.MANUXD32).map { onnx ->
+internal fun easyOnnxEntries(): List<EasyModelEntry> = easyOnnxEntries(OnnxCatalog.deviceSupportsQnnSd15)
+
+/** [qnnSupported] adds the Snapdragon NPU entry (SM8650 only) after the ManuXD32 bundles. */
+internal fun easyOnnxEntries(qnnSupported: Boolean): List<EasyModelEntry> =
+    easyManuOnnxEntries() + EasyModelCatalog.entriesFor(EasyModelKind.IMAGE, qnnSupported).filter { EasyModelCatalog.isQnnEntry(it) }
+
+private fun easyManuOnnxEntries(): List<EasyModelEntry> = OnnxCatalog.entriesFor(OnnxCatalogProvider.MANUXD32).map { onnx ->
     EasyModelCatalog.entriesFor(EasyModelKind.IMAGE).firstOrNull {
         val source = it.source
         source is EasyModelSource.Onnx && source.provider == onnx.provider && source.bundleId == onnx.bundleId

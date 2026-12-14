@@ -72,7 +72,8 @@ class ShimejiPetBridge(context: Context) {
             dao = database.tamaDao(),
             farmEngine = FarmEngine(farmRepository),
             farmRepository = farmRepository,
-            settingsRepo = SettingsRepository(appContext)
+            settingsRepo = SettingsRepository(appContext),
+            tickInBackground = true // overlay foreground service shows the pet over other apps
         )
     }
     private val transferStateDao = TamaDatabase.getInstance(appContext).transferStateDao()

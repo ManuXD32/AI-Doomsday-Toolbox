@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Uses a persistent notification to satisfy Android's requirements for
  * long-running background work.
  */
-class AgentForegroundService : Service() {
+class AgentForegroundService : com.example.llamadroid.util.LocalizedService() {
     
     companion object {
         private const val TAG = "AgentForegroundService"

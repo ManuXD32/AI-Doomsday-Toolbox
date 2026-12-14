@@ -7,6 +7,7 @@ object ModelManagerModelTypes {
     val llama: List<ModelType> = listOf(
         ModelType.LLM,
         ModelType.LLM_DRAFT,
+        ModelType.LLM_ENGRAM,
         ModelType.LORA,
         ModelType.EMBEDDING,
         ModelType.VISION,

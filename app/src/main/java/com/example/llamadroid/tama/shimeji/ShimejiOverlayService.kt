@@ -59,7 +59,7 @@ import kotlin.random.Random
  * Foreground service hosting the desktop-pet overlay: one TYPE_APPLICATION_OVERLAY window that
  * follows [ShimejiMotion], driven at about 30 Hz while the screen is on.
  */
-class ShimejiOverlayService : Service() {
+class ShimejiOverlayService : com.example.llamadroid.util.LocalizedService() {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val rng = Random(System.nanoTime())

@@ -165,6 +165,13 @@ fun VideoAdditionalOptionsEditor(
                 enabled = availability.isEnabled(VideoAdditionalControl.HIGH_NOISE_IMG_CFG_SCALE),
                 onValueChange = { onOptionsChange(options.copy(highNoiseImgCfgScale = it)) }
             )
+            if (VideoDglGateReason.HIGH_NOISE_IMG_CFG in availability.dglGateReasons) {
+                Text(
+                    text = stringResource(VideoDglGateReason.HIGH_NOISE_IMG_CFG.messageRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             OptionalFloatField(
                 label = stringResource(R.string.video_controls_high_noise_guidance),
                 value = options.highNoiseGuidance,
@@ -244,6 +251,11 @@ fun VideoAdditionalOptionsEditor(
         Text(
             text = stringResource(R.string.video_controls_reference_controls),
             style = MaterialTheme.typography.labelLarge
+        )
+        Text(
+            text = stringResource(R.string.video_controls_ref_options_unavailable),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         OptionalStringField(
             label = stringResource(R.string.video_controls_ref_image_args),

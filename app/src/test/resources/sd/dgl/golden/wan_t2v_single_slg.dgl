@@ -1,0 +1,42 @@
+# version: 0.0.0
+# Wan text to video
+
+var {
+    model_path = "/models/Wan2.2-T2V-A14B-LowNoise-Q8_0.gguf"
+    text_path = "/models/umt5-xxl-encoder-Q8_0.gguf"
+    vae_path = "/models/wan_2.1_vae.safetensors"
+    output_path = "/out/wan.avi"
+    prompt = "a lovely cat"
+    negative_prompt = "blurry, static"
+    seed = 42
+    rng_type = "cuda"
+    width = 832
+    height = 480
+    frames = 33
+    fps = 16
+    steps = 18
+    cfg_scale = 6.0
+    method = "euler"
+    scheduler = "discrete"
+}
+
+fn main() {
+    model = load_dit(model_path, family = "wan2", params_backend = "cpu")
+    text = load_text_encoder(text_path, family = "wan2", t5_path = text_path, params_backend = "cpu")
+    vae = load_vae(vae_path, family = "wan2", params_backend = "cpu")
+    base = tensor::zeros(latent_shape(vae, width = width, height = height, frames = frames))
+    positive = encode_prompt(text, prompt, width = width, height = height)
+    negative = encode_prompt(text, negative_prompt, width = width, height = height)
+    pos = predictor(model, positive)
+    neg = predictor(model, negative)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    skipped = predictor(model, positive, skip_layers = [7, 8, 9])
+    pred = slg(guided, pos, skipped, scale = 2.8, start_step_fraction = 0.01, stop_step_fraction = 0.8)
+    sigmas = make_sigmas(guided, latent = base, steps = steps, scheduler = scheduler, flow_shift = 3.0)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = pred, method = method, rng = rng)
+    output_frames = vae_decode(vae, dit_to_vae_latents(vae, latent))
+    video::save(output_path, {frames = output_frames, fps_num = fps, fps_den = 1}, audio = {})
+    return {video = {frames = output_frames, fps_num = fps, fps_den = 1}, latent = latent, audio = {}}
+}

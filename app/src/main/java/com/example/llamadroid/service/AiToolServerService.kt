@@ -136,7 +136,7 @@ private fun JSONObject.readSdLoras(
     }.orEmpty()
 }
 
-class AiToolServerService : Service() {
+class AiToolServerService : com.example.llamadroid.util.LocalizedService() {
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val servers = mutableMapOf<String, ToolHttpServer>()

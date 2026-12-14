@@ -8,8 +8,9 @@ internal fun parseHarnessJob(value: JsonObject, hooks: NativeHarnessJobHooks): H
     title = value.string("label") ?: value.string("kind") ?: "Job",
     statusLabel = value.string("status") ?: "unknown",
     detail = value.string("detail"),
-    canRead = hooks.canRead,
-    canKill = hooks.canKill && (value.string("status") == "running" || value.string("status") == "stopping")
+    canKill = hooks.canKill && (value.string("status") == "running" || value.string("status") == "stopping"),
+    startedAtMillis = value.long("startedAt"),
+    finishedAtMillis = value.long("finishedAt"),
 )
 
 internal fun parseHarnessJobsForSession(

@@ -51,6 +51,7 @@ internal fun modelPromotionChoices(family: ModelFamily): List<ModelPromotionChoi
     ModelFamily.LLM -> listOf(
         ModelPromotionChoice("llm", "llm", ModelType.LLM, R.string.models_type_llm),
         ModelPromotionChoice("draft", "draft", ModelType.LLM_DRAFT, R.string.models_type_mtp),
+        ModelPromotionChoice("engram", "engram_table", ModelType.LLM_ENGRAM, R.string.models_type_engram),
         ModelPromotionChoice("lora", "lora", ModelType.LORA, R.string.models_type_lora),
         ModelPromotionChoice("embedding", "embedding", ModelType.EMBEDDING, R.string.models_type_embedding),
         ModelPromotionChoice("projector", "vision_projector", ModelType.VISION_PROJECTOR, R.string.models_type_vision_projector)

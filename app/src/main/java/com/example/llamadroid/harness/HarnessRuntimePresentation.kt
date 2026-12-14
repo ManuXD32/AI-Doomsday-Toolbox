@@ -163,7 +163,8 @@ private fun runtimeEventText(event: String): Int = when (event) {
     "client_connected" -> R.string.harness_connection_connected
     "startup_output" -> R.string.harness_event_startup_output
     "process_exited" -> R.string.harness_event_process_exited
-    "app_start_failed", "start_failed", "app_operation_failed" -> R.string.harness_event_failed
+    "app_start_failed", "start_failed", "app_operation_failed", "app_background_failed" -> R.string.harness_event_failed
+    "app_error_cleared" -> R.string.harness_event_recovered
     "recovered" -> R.string.harness_event_recovered
     "stopped" -> R.string.harness_event_stopped
     "force_stopped" -> R.string.harness_event_force_stopped

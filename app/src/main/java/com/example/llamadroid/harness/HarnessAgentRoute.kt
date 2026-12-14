@@ -1,8 +1,6 @@
 package com.example.llamadroid.harness
 
 import android.net.Uri
-import android.content.Context
-import android.content.Intent
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -41,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,7 +54,6 @@ import com.example.llamadroid.harness.client.HarnessRpcResult
 import com.example.llamadroid.harness.runtime.HarnessEndpoint
 import com.example.llamadroid.service.AgentService
 import com.example.llamadroid.service.AgentForegroundService
-import com.example.llamadroid.service.HarnessRecoveryTerminalSessionManager
 import com.example.llamadroid.ui.agent.harness.HarnessProjectUi
 import com.example.llamadroid.ui.agent.harness.HarnessComposerReferenceUi
 import com.example.llamadroid.ui.agent.harness.HarnessProjectActionDialog
@@ -60,20 +61,11 @@ import com.example.llamadroid.ui.agent.harness.HarnessProjectBatchRemovalDialog
 import com.example.llamadroid.ui.agent.harness.HarnessRecoveryFileServerPanel
 import com.example.llamadroid.ui.agent.harness.HarnessRecoveryTerminalScreen
 import com.example.llamadroid.ui.agent.harness.HarnessRootfsFileBrowser
-import com.example.llamadroid.ui.agent.harness.HarnessRuntimeReinstallDialog
-import com.example.llamadroid.ui.agent.harness.HarnessWorkspaceUiState
 import com.example.llamadroid.ui.agent.harness.HarnessInlineTarget
 import com.example.llamadroid.ui.agent.harness.LocalHarnessInlineAction
-import com.example.llamadroid.ui.agent.harness.parseHarnessInlineDestination
-import com.example.llamadroid.ui.agent.harness.NativeHarnessController
-import com.example.llamadroid.ui.agent.harness.NativeHarnessNavigationHooks
-import com.example.llamadroid.ui.agent.harness.NativeHarnessOfflineSession
-import com.example.llamadroid.ui.agent.harness.nativeHarnessProviderAuthHooks
-import com.example.llamadroid.ui.agent.harness.NativeHarnessRuntimeCallbacks
 import com.example.llamadroid.ui.agent.harness.NativeHarnessScreen
-import com.example.llamadroid.ui.agent.harness.NativeHarnessSessionProjectionReader
 import com.example.llamadroid.ui.agent.harness.NativeHarnessUiAction
-import com.example.llamadroid.ui.agent.harness.NativeHarnessWorkspaceHooks
+import com.example.llamadroid.ui.agent.harness.HarnessRuntimeStatus
 import com.example.llamadroid.ui.agent.harness.HarnessRuntimeInstallationsHost
 import com.example.llamadroid.ui.agent.harness.HarnessRuntimeInstallationsUiState
 import com.example.llamadroid.ui.agent.harness.HarnessRuntimeInstallationAction
@@ -84,11 +76,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -96,7 +86,6 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.ConcurrentHashMap
 
 /** Canonical Agent entry point. Reuses the existing explorer and model manager. */
 @Composable
@@ -113,7 +102,7 @@ fun HarnessAgentRoute(
     val revision by manager.contentRevision.collectAsState()
     val installationOperation by manager.operation.collectAsState()
     val binding = rememberHarnessInstallations(manager)
-    var ready by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(initialConversationId == null && manager.isReady) }
     LaunchedEffect(manager, initialConversationId) {
         manager.ready()
         if (initialConversationId != null) {
@@ -128,18 +117,21 @@ fun HarnessAgentRoute(
     // Hide the focused runtime's UI only when the running operation affects it (or is not scoped to one runtime).
     val operationAffectsFocus = installationOperation.busy &&
         (installationOperation.runtimeId == null || installationOperation.runtimeId == id)
-    if (!ready || id == null || operationAffectsFocus || unavailable || installationOperation.errorCode == "HARNESS_OPERATION_INVALID") {
+    if (!ready) {
+        // Not the environments page: its rows start empty and would read as "stopped" for a moment.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    } else if (id == null || operationAffectsFocus || unavailable || installationOperation.errorCode == "HARNESS_OPERATION_INVALID") {
         com.example.llamadroid.ui.components.AppScreenScaffold(
             title = stringResource(R.string.harness_installations_title), onBack = { navController.popBackStack() },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HarnessRuntimeInstallationsHost(binding.state.copy(isLoading = !ready), binding.onAction)
+                HarnessRuntimeInstallationsHost(binding.state, binding.onAction)
             }
         }
     } else key(id, revision) {
         HarnessRuntimeContent(id) {
-            HarnessCapturedAgentRoute(navController, initialConversationId, initialAttentionTab, returnToCaller, binding.state, binding.onAction)
+            HarnessCapturedAgentRoute(navController, initialConversationId, initialAttentionTab, returnToCaller, revision, binding.state, binding.onAction)
         }
     }
 }
@@ -150,6 +142,7 @@ private fun HarnessCapturedAgentRoute(
     initialConversationId: Long?,
     initialAttentionTab: String?,
     returnToCaller: Boolean,
+    contentRevision: Long,
     installations: HarnessRuntimeInstallationsUiState,
     onInstallationAction: (HarnessRuntimeInstallationAction) -> Unit,
 ) {
@@ -157,16 +150,25 @@ private fun HarnessCapturedAgentRoute(
     val locale = LocalConfiguration.current.locales[0]
     val localWorkspaceLabel by rememberUpdatedState(stringResource(R.string.harness_workspace_local))
     val sshWorkspaceLabel by rememberUpdatedState(stringResource(R.string.harness_workspace_ssh))
-    val copyLabel by rememberUpdatedState(stringResource(R.string.harness_turn_copy))
-    val diagnosticsLabel by rememberUpdatedState(stringResource(R.string.harness_runtime_diagnostics_title))
     val runtime = remember { HarnessAppRuntime.get(context) }
     // Own the persisted LAN preference for the whole Harness route so an enabled gateway
     // follows runtime lifecycle even when the user is not currently viewing the Runtime tab.
-    val lanAccess = remember { HarnessLanAccessManager.get(context) }
+    remember { HarnessLanAccessManager.get(context) }
     val projectManager = remember(runtime) {
         HarnessProjectManagement(context.applicationContext, runtime.database, runtime.workspaces, runtime.files)
     }
-    val projectionReader = remember(runtime) { NativeHarnessSessionProjectionReader() }
+    // Process-death restore only: copies of the ids, seeded into a FRESH session. A live session wins.
+    var savedProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedTab by rememberSaveable { mutableStateOf<String?>(null) }
+    val session = remember(runtime, contentRevision) {
+        runtime.uiSession(contentRevision).also { it.seedFromSaved(savedProjectId, savedSessionId, savedTab) }
+    }
+    val controller = session.controller
+    // A canonical workspace id, never a display-name key. It is cleared as soon as Room confirms
+    // the workspace was removed so a recreated same-name project cannot inherit the selection.
+    val activeProjectId by session.activeProjectId.collectAsState()
+    val lastTab by session.lastTab.collectAsState()
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
     val runtimeState by runtime.status.collectAsState()
@@ -174,13 +176,11 @@ private fun HarnessCapturedAgentRoute(
     val runtimeError by runtime.errorCode.collectAsState()
     val startupInProgress by runtime.startupInProgress.collectAsState()
     val reinstallState by runtime.reinstallState.collectAsState()
-    val runtimeJournal by runtime.diagnostics.runtimeEntries.collectAsState()
     // Keep the first Room emission distinguishable from the provisional empty value. The native
     // project route must not clear a deep-linked project while this query is still loading.
     val workspaceRowsSnapshot by produceState<List<HarnessWorkspaceEntity>?>(null, runtime) {
         runtime.dao.observeWorkspaces().collect { value = it }
     }
-    val workspaceRows = workspaceRowsSnapshot.orEmpty()
     val legacy by runtime.dao.observeLegacyConversations().collectAsState(initial = emptyList())
     val sessionRows by runtime.dao.observeSessions().collectAsState(initial = emptyList())
     val deletingSessions by runtime.sessionDeletion.pending.collectAsState()
@@ -188,26 +188,26 @@ private fun HarnessCapturedAgentRoute(
     val deletionStore = remember(context) { HarnessSessionDeletionStore(context) }
     val titleSync = remember(context) { HarnessWorkspaceTitleSyncStore(context) }
     var projectRevision by remember { mutableStateOf(0) }
-    val visibleWorkspaceRows by produceState(emptyList<HarnessWorkspaceEntity>(), workspaceRows, projectRevision) {
+    // Null until the first Room snapshot has been filtered: "not null" is the single loaded signal.
+    val visibleWorkspaceRows by produceState<List<HarnessWorkspaceEntity>?>(null, workspaceRowsSnapshot, projectRevision) {
+        val rows = workspaceRowsSnapshot ?: return@produceState
         value = withContext(Dispatchers.IO) {
-            val visibleIds = projectManager.visibleWorkspaceIds(workspaceRows)
-            workspaceRows.filter { it.id in visibleIds }
+            val visibleIds = projectManager.visibleWorkspaceIds(rows)
+            rows.filter { it.id in visibleIds }
         }
     }
-    // This is a canonical workspace id, never a display-name key. Clear a saved selection as
-    // soon as Room confirms that the workspace was removed so a recreated same-name project
-    // cannot inherit the previous controller selection.
-    var activeProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     // Only explicit Android renames create a pending receipt. A runtime restart
-    // resets the in-memory retry guard while the receipt survives process death.
-    val repairedDshGroups = remember(runtimeState) { ConcurrentHashMap.newKeySet<String>() }
-    val groupRevisions = remember(runtimeState) { HarnessWorkspaceGroupRevisionGuard() }
+    // resets the in-memory retry guard (session-owned) while the receipt survives process death.
+    val titleRepairs = session.titleRepairs
     var showProjectCreator by remember { mutableStateOf(false) }
+    // Projects created here are selected before Room emits their row; they stay protected from the
+    // "workspace is gone" clearing below until the row shows up (or a grace period passes).
+    var pendingCreatedProjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var projectAction by remember { mutableStateOf<Pair<HarnessProjectUi, Boolean>?>(null) }
     var projectRemovalPreview by remember { mutableStateOf<HarnessProjectRemovalPreview?>(null) }
     var projectBatchPreviews by remember { mutableStateOf<List<HarnessProjectRemovalPreview>?>(null) }
     val projectChoices = remember(visibleWorkspaceRows, sessionRows, localWorkspaceLabel, sshWorkspaceLabel) {
-        visibleWorkspaceRows.groupBy { row ->
+        visibleWorkspaceRows.orEmpty().groupBy { row ->
             if (row.backend == "REMOTE_SSH") "ssh:${row.connectionKey}:${row.projectFolder}"
             else "local:${com.example.llamadroid.service.AgentLocalWorkspaceSupport.sanitizeProjectFolder(row.projectFolder)}"
         }.values.map { rows ->
@@ -228,29 +228,33 @@ private fun HarnessCapturedAgentRoute(
     // recreated same-name project cannot briefly render the old conversation.
     val displayedProjectChoices = if (reinstallInProgress) emptyList() else projectChoices
     LaunchedEffect(reinstallInProgress) {
-        if (reinstallInProgress) activeProjectId = null
+        if (reinstallInProgress) session.setActiveProject(null)
+    }
+    LaunchedEffect(projectChoices.map { it.id }, pendingCreatedProjectIds) {
+        val known = projectChoices.mapTo(mutableSetOf()) { it.id }
+        val stillPending = pendingCreatedProjectIds - known
+        if (stillPending.size != pendingCreatedProjectIds.size) pendingCreatedProjectIds = stillPending
+        else if (stillPending.isNotEmpty()) {
+            delay(HARNESS_NEW_PROJECT_GRACE_MS)
+            pendingCreatedProjectIds = emptySet()
+        }
     }
     LaunchedEffect(
         projectChoices.map { it.id },
         visibleWorkspaceRows,
-        workspaceRowsSnapshot,
         reinstallInProgress,
+        pendingCreatedProjectIds,
     ) {
-        // A restored selection is valid until Room has emitted its first authoritative snapshot.
-        // The provisional empty value must not turn a deep link into the unselected landing route.
-        if (workspaceRowsSnapshot == null || reinstallInProgress) return@LaunchedEffect
-        if (activeProjectId != null && projectChoices.none { it.id == activeProjectId }) {
-            activeProjectId = null
+        // A restored selection is valid until Room has emitted its first authoritative snapshot and
+        // the project filter has run. The provisional empty value must not turn a deep link into
+        // the unselected landing route.
+        if (shouldClearHarnessActiveProject(activeProjectId, projectChoices.map { it.id }, visibleWorkspaceRows != null, reinstallInProgress, pendingCreatedProjectIds)) {
+            session.setActiveProject(null)
         }
     }
     var showError by remember { mutableStateOf(false) }
-    val openProjectFiles: (String) -> Unit = { id -> scope.launch {
-        // Shared implementation (HarnessProjectFilesNavigator) also serves the delegation viewer.
-        val opened = runCatching {
-            HarnessProjectFilesNavigator.openProjectFiles(context, navController, runtime.runtimeId, id)
-        }.getOrDefault(false)
-        if (!opened) showError = true
-    } }
+    // Last folder per project for the embedded Files tab; survives tab switches while the route lives.
+    val filesFolders = remember { mutableStateMapOf<String, String>() }
     var showJournal by remember { mutableStateOf(false) }
     var showLegacy by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
@@ -258,7 +262,6 @@ private fun HarnessCapturedAgentRoute(
     var showRecoveryTerminal by rememberSaveable { mutableStateOf(false) }
     var showRecoveryFileBrowser by rememberSaveable { mutableStateOf(false) }
     var showRecoveryFileServer by rememberSaveable { mutableStateOf(false) }
-    var showRuntimeReinstall by rememberSaveable { mutableStateOf(false) }
     var integrationSession by remember { mutableStateOf<HarnessSessionScope?>(null) }
     var showAppToolsSettings by rememberSaveable { mutableStateOf(false) }
     var referenceSession by remember { mutableStateOf<HarnessSessionScope?>(null) }
@@ -266,7 +269,6 @@ private fun HarnessCapturedAgentRoute(
     var composerReferences by remember { mutableStateOf<List<HarnessComposerReferenceUi>>(emptyList()) }
     var attachmentSession by remember { mutableStateOf<String?>(null) }
     var downloaded by remember { mutableStateOf<HarnessDownloadedFile?>(null) }
-    var presetFiles by remember { mutableStateOf<HarnessPresetFiles?>(null) }
     var inlineDocument by remember { mutableStateOf<HarnessInlineDocumentRequest?>(null) }
     val receiveDownload: (String) -> Unit = { url -> scope.launch {
         runCatching { downloadHarnessFile(context, requireNotNull(endpoint), url) }
@@ -275,259 +277,58 @@ private fun HarnessCapturedAgentRoute(
     var workspaceRequest by remember { mutableStateOf<CompletableDeferred<JsonObject>?>(null) }
     var sshWorkspace by remember { mutableStateOf<HarnessWorkspaceEntity?>(null) }
     var initialHandled by remember(initialConversationId) { mutableStateOf(false) }
-    var controllerRef by remember { mutableStateOf<NativeHarnessController?>(null) }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val capturedSession = attachmentSession
         attachmentSession = null
         if (uri != null) scope.launch {
             runCatching {
-                val controller = requireNotNull(controllerRef)
                 val sessionId = requireNotNull(capturedSession)
                 val receipt = uploadHarnessAttachment(runtime, uri, sessionId)
                 controller.addAttachment(sessionId, receipt)
             }.onFailure { showError = true }
         }
     }
-    val controller = remember(runtime, navController) {
-        NativeHarnessController(
-            parentScope = runtime.scope,
-            clientProvider = { runtime.client },
-            sharedAttention = runtime.attention,
-            liveCommandOutput = runtime.liveCommandOutput,
-            runtime = NativeHarnessRuntimeCallbacks(
-                current = { runtime.dao.runtime().toRuntimePresentation(context, runtime.errorCode.value, runtime.diagnostics.runtimeEntries.value, runtime.startupInProgress.value) },
-                start = { runtime.start(); runtime.dao.runtime().toRuntimePresentation(context, runtime.errorCode.value, runtime.diagnostics.runtimeEntries.value, runtime.startupInProgress.value) },
-                stop = { runtime.stop(); runtime.dao.runtime().toRuntimePresentation(context, runtime.errorCode.value, runtime.diagnostics.runtimeEntries.value, runtime.startupInProgress.value) },
-                forceStop = { runtime.forceStop(); runtime.dao.runtime().toRuntimePresentation(context, runtime.errorCode.value, runtime.diagnostics.runtimeEntries.value, runtime.startupInProgress.value) }
-            ),
-            workspace = NativeHarnessWorkspaceHooks(
-                isSessionRemoved = { id, cwd -> deletionStore.read(id)?.removed == true || projectManager.isSessionRemoved(id, cwd) },
-                reconcileWorkspaceGroup = reconcile@{ group ->
-                    if (!groupRevisions.accept(group.workspaceId, group.updatedAt)) return@reconcile
-                    val pendingTitle = withContext(Dispatchers.IO) {
-                        titleSync.pending(group.workspaceId, group.path)?.title
-                    }
-                    val mapped = withContext(Dispatchers.IO) {
-                        runtime.workspaces.reconcileHarnessWorkspace(
-                            group.workspaceId, group.path,
-                            if (pendingTitle == null) group.title else null,
-                        )
-                    }
-                    if (mapped?.harnessWorkspaceId != group.workspaceId || pendingTitle == null) {
-                        return@reconcile
-                    }
-                    if (pendingTitle == group.title.trim()) {
-                        withContext(Dispatchers.IO) {
-                            runtime.workspaces.reconcileHarnessWorkspace(
-                                group.workspaceId, group.path, group.title,
-                            )
-                            titleSync.clear(group.workspaceId)
-                        }
-                        repairedDshGroups.remove(group.workspaceId)
-                        return@reconcile
-                    }
-                    val client = runtime.client
-                    if (client == null || !repairedDshGroups.add(group.workspaceId)) return@reconcile
-                    val result = client.call("workspace", "rename", buildJsonObject {
-                        putJsonObject("request") {
-                            put("workspaceId", group.workspaceId)
-                            put("title", pendingTitle)
-                        }
-                    })
-                    if (result is HarnessRpcResult.Failure) repairedDshGroups.remove(group.workspaceId)
-                },
-                resolveSession = resolveSession@{ id, title, cwd, archived ->
-                    if (deletionStore.read(id)?.removed == true || projectManager.isSessionRemoved(id, cwd)) return@resolveSession null
-                    if (cwd != null) {
-                        val dao = runtime.dao
-                        val sessionAlreadyIndexed = dao.session(id) != null
-                        val isNewManagedProject = isManagedProjectGuestPath(cwd.trim())
-                        val cwdMatchesRegisteredWorkspace = !sessionAlreadyIndexed &&
-                            !isNewManagedProject && cwd.trim().startsWith('/') &&
-                            dao.workspaces().any { workspace ->
-                                harnessSessionPathMatchesProject(cwd, workspace.guestPath, exact = false)
-                            }
-                        if (!shouldImportHarnessSessionWorkspace(
-                                sessionAlreadyIndexed = sessionAlreadyIndexed,
-                                cwdMatchesRegisteredWorkspace = cwdMatchesRegisteredWorkspace,
-                                cwd = cwd,
-                            )
-                        ) {
-                            return@resolveSession null
-                        }
-                        runtime.workspaces.importSession(id, title, cwd, archived = archived)
-                    }
-                    if (runtime.dao.session(id) != null) {
-                        val mapped = runtime.workspaces.scope(id)
-                        HarnessWorkspaceUiState(mapped.workspace.projectFolder,
-                            if (mapped.workspace.backend == "REMOTE_SSH") sshWorkspaceLabel else localWorkspaceLabel,
-                            rootLabel = mapped.workspace.guestPath, previewAvailable = true)
-                        } else null
-                },
-                readSessionProjection = { sessionId ->
-                    projectionReader.read(runtime.client, sessionId)
-                },
-                invalidateSessionProjection = { projectionReader.invalidate() },
-                readOfflineSessions = {
-                    runtime.dao.observeSessions().first().mapNotNull { session ->
-                        if (deletionStore.read(session.harnessSessionId)?.removed == true || projectManager.isSessionRemoved(session.harnessSessionId)) return@mapNotNull null
-                        val workspace = runtime.dao.workspace(session.workspaceId) ?: return@mapNotNull null
-                        val conversation = runtime.database.agentChatDao().getConversation(session.conversationId)
-                            ?: return@mapNotNull null
-                        NativeHarnessOfflineSession(
-                            sessionId = session.harnessSessionId,
-                            title = conversation.title.ifBlank { workspace.title },
-                            cwd = workspace.guestPath,
-                            archived = session.archived
-                        )
-                    }
-                },
-                createSessionArgs = {
-                    val selected = activeProjectId?.let { runtime.dao.workspace(it) }
-                    if (selected != null) prepareHarnessProject(runtime, selected)
-                    else {
-                        val request = CompletableDeferred<JsonObject>()
-                        withContext(Dispatchers.Main) { workspaceRequest = request }
-                        request.await()
-                    }
-                },
-                openWorkspace = {
-                    withContext(Dispatchers.Main) { showWorkspaceBrowser = true }
-                },
-                openLegacyHistory = { withContext(Dispatchers.Main) { showLegacy = true } }
-            ),
-            prepareLocalModel = { wireId ->
-                withContext(Dispatchers.IO) {
-                    Json.parseToJsonElement(runtime.models.prepare(wireId).toString()).jsonObject
-                }
-            },
-            localModelCatalog = {
-                runCatching {
-                    runtime.localModelCapabilities.apply(
-                        Json.parseToJsonElement(runtime.models.models().toString()).jsonObject
-                    )
-                }.getOrNull()
-            },
-            updateLocalModelCapability = { wireId, contextTokens, maxOutputTokens, mtpEnabled, thinkingEnabled ->
-                runtime.updateLocalModelCapability(
-                    wireId,
-                    contextTokens,
-                    maxOutputTokens,
-                    mtpEnabled,
-                    thinkingEnabled,
-                )
-            },
-            navigation = NativeHarnessNavigationHooks(
-                openOriginalWebUi = { withContext(Dispatchers.Main) { showOriginal = true } },
-                // `models` is a legacy alias and is not registered in the
-                // current graph. Route directly to the canonical Model Hub.
-                openModelManager = { withContext(Dispatchers.Main) { navController.navigate(Screen.ModelHub.route) } },
-                openManagedLocalServers = { withContext(Dispatchers.Main) { navController.navigate(Screen.Chats.route) { launchSingleTop = true } } }
-            ),
-            providerAuth = nativeHarnessProviderAuthHooks({ runtime.client }, context),
-            handleExternalAction = { action ->
-                when (action) {
-                    is NativeHarnessUiAction.DeleteSession -> runtime.sessionDeletion.request(action.sessionId)
-                    NativeHarnessUiAction.RefreshRuntimeDiagnostics -> {
-                        withContext(Dispatchers.IO) { runtime.diagnostics.loadRuntimeJournal() }
-                        controllerRef?.setRuntimeState(runtime.dao.runtime().toRuntimePresentation(
-                            context, runtime.errorCode.value, runtime.diagnostics.runtimeEntries.value, runtime.startupInProgress.value
-                        ))
-                    }
-                    NativeHarnessUiAction.OpenRuntimeJournal -> withContext(Dispatchers.Main) { showJournal = true }
-                    NativeHarnessUiAction.CopyRuntimeDiagnostics -> {
-                        val metadata = "appVersion=${com.example.llamadroid.BuildConfig.VERSION_NAME} " +
-                            "androidApi=${android.os.Build.VERSION.SDK_INT} " +
-                            "abi=${android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}\n" +
-                            runtimeDiagnosticsText(runtime.diagnostics.runtimeEntries.value.takeLast(200))
-                        withContext(Dispatchers.Main) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
-                                diagnosticsLabel, metadata
-                            ))
-                        }
-                    }
-                    is NativeHarnessUiAction.OpenTranscriptLink -> {
-                        val capturedClient = requireNotNull(runtime.client)
-                        val fileScope = action.workspaceSessionId ?: action.sessionId
-                        when (val target = action.target) {
-                            is HarnessInlineTarget.External -> withContext(Dispatchers.Main) {
-                                require(parseHarnessInlineDestination(target.url) == target)
-                                context.startActivity(Intent(Intent.ACTION_VIEW, target.url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                            else -> {
-                                val file = when (target) {
-                                    is HarnessInlineTarget.File -> target
-                                    is HarnessInlineTarget.Skill -> HarnessInlineTarget.File(
-                                        HarnessInlineDocumentReader(capturedClient, fileScope).skillPath(target.name),
-                                    )
-                                    is HarnessInlineTarget.External -> error("INLINE_LINK_INVALID")
-                                }
-                                withContext(Dispatchers.Main) {
-                                    if (controllerRef?.state?.value?.selectedSessionId == action.sessionId && runtime.client === capturedClient) {
-                                        inlineDocument = HarnessInlineDocumentRequest(fileScope, file.path, file.line ?: 1, action.sessionId)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is NativeHarnessUiAction.OpenAgentPresetDirectory -> {
-                        val files = openHarnessPresetFiles(context, requireNotNull(runtime.client), action.presetId)
-                        withContext(Dispatchers.Main) { presetFiles = files }
-                    }
-                    NativeHarnessUiAction.OpenReferencePicker -> {
-                        val selected = requireNotNull(controllerRef?.state?.value?.selectedSessionId)
-                        val captured = runtime.workspaces.scope(selected)
-                        withContext(Dispatchers.Main) { referenceSession = captured }
-                    }
-                    NativeHarnessUiAction.OpenAttachmentPicker -> withContext(Dispatchers.Main) {
-                        attachmentSession = requireNotNull(controllerRef?.state?.value?.selectedSessionId)
-                        attachmentPicker.launch(arrayOf("*/*"))
-                    }
-                    NativeHarnessUiAction.OpenProjectIntegration -> {
-                        val selected = requireNotNull(controllerRef?.state?.value?.selectedSessionId)
-                        val captured = runtime.workspaces.scope(selected)
-                        withContext(Dispatchers.Main) { integrationSession = captured }
-                    }
-                    is NativeHarnessUiAction.ExportSessionLog -> {
-                        try {
-                            val currentEndpoint = requireNotNull(runtime.endpoint.value)
-                            val file = downloadHarnessFile(
-                                context,
-                                currentEndpoint,
-                                buildHarnessSessionLogExportUrl(currentEndpoint, action.sessionId)
-                            )
-                            withContext(Dispatchers.Main) { downloaded = file }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Throwable) {
-                            withContext(Dispatchers.Main) { showError = true }
-                        }
-                    }
-                    else -> error("HARNESS_ACTION_NOT_CONNECTED")
-                }
-            },
-            deliverAttachment = { _, _, value ->
-                val download = decodeHarnessAttachment(context, value)
-                withContext(Dispatchers.Main) { downloaded = download }
-            },
-            deliverCopiedText = { sessionId, text ->
-                withContext(Dispatchers.Main) {
-                    if (controllerRef?.state?.value?.selectedSessionId == sessionId) {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(copyLabel, text))
-                        if (android.os.Build.VERSION.SDK_INT < 33) {
-                            android.widget.Toast.makeText(context, R.string.harness_transcript_copied, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            },
-            onDiagnostic = { session, event, status, errorClass ->
-                runtime.diagnostics.event(session, event, status, errorCode = errorClass)
+    val host = remember(session, navController) {
+        object : HarnessUiHost {
+            override fun openOriginalWebUi() { showOriginal = true }
+            // `models` is a legacy alias and is not registered in the
+            // current graph. Route directly to the canonical Model Hub.
+            override fun openChats() { navController.navigate(Screen.Chats.route) { launchSingleTop = true } }
+            override fun openJournal() { showJournal = true }
+            override fun openLegacyHistory() { showLegacy = true }
+            override fun openWorkspaceBrowser() { showWorkspaceBrowser = true }
+            override fun openReferencePicker(captured: HarnessSessionScope) { referenceSession = captured }
+            override fun openAttachmentPicker(sessionId: String) {
+                attachmentSession = sessionId
+                attachmentPicker.launch(arrayOf("*/*"))
             }
-        ).also { controllerRef = it }
+            override fun openProjectIntegration(captured: HarnessSessionScope) { integrationSession = captured }
+            override fun showDownloaded(file: HarnessDownloadedFile) { downloaded = file }
+            override fun showInlineDocument(request: HarnessInlineDocumentRequest) { inlineDocument = request }
+            override fun showError() { showError = true }
+            override fun chooseWorkspace(request: CompletableDeferred<JsonObject>) { workspaceRequest = request }
+        }
     }
+    // Attach for as long as this screen is composed. The token keeps an older screen from
+    // detaching a newer one; detaching cancels a pending project request and starts the pause timer.
+    DisposableEffect(session, host) {
+        val token = session.attach(host)
+        onDispose { session.detach(token) }
+    }
+    LaunchedEffect(locale) { session.refreshRuntimePresentation(runtime, context) }
     val state by controller.state.collectAsState()
+    LaunchedEffect(activeProjectId) { savedProjectId = activeProjectId }
+    LaunchedEffect(lastTab) { savedTab = lastTab }
+    LaunchedEffect(state.selectedSessionId) { savedSessionId = state.selectedSessionId }
+    // After process death the fresh session reselects the saved chat once its project is known.
+    LaunchedEffect(projectChoices) {
+        val wanted = session.pendingRestoreSession ?: return@LaunchedEffect
+        if (state.selectedSessionId != null) { session.takeRestoreSession(); return@LaunchedEffect }
+        if (projectChoices.any { wanted in it.threadIds }) {
+            session.takeRestoreSession()
+            controller.dispatch(NativeHarnessUiAction.SelectSession(wanted))
+        }
+    }
     LaunchedEffect(sessionRows.map { it.harnessSessionId }, deletingSessions) {
         val removedVisibleSession = withContext(Dispatchers.IO) {
             controller.state.value.sessions.any { deletionStore.read(it.id)?.removed == true }
@@ -580,15 +381,6 @@ private fun HarnessCapturedAgentRoute(
             }
         }
     }
-    LaunchedEffect(runtimeState, runtimeError, runtimeJournal, locale, startupInProgress) {
-        controller.setRuntimeState(runtimeState.toRuntimePresentation(context, runtimeError, runtimeJournal, startupInProgress))
-    }
-    LaunchedEffect(endpoint) {
-        controller.setOriginalWebUiState(endpoint.toWebUiPresentation())
-        controller.onEndpointChanged()
-    }
-    LaunchedEffect(legacy.isNotEmpty()) { controller.setLegacyHistoryAvailable(legacy.isNotEmpty()) }
-    LaunchedEffect(deletingSessions) { controller.setDeletingSessions(deletingSessions.mapTo(mutableSetOf()) { it.sessionId }, deletingSessions.filter { it.error }.mapTo(mutableSetOf()) { it.sessionId }) }
     LaunchedEffect(initialConversationId, endpoint, projectChoices) {
         if (!initialHandled && initialConversationId != null) {
             val mapping = runtime.dao.sessionForConversation(initialConversationId)
@@ -598,7 +390,7 @@ private fun HarnessCapturedAgentRoute(
                 // Open the canonical project card that owns this thread, not a hidden alias.
                 val project = projectChoices.firstOrNull { mapping.harnessSessionId in it.threadIds }
                     ?: return@LaunchedEffect // Wait for the Room project/session flows to load.
-                activeProjectId = project.id
+                session.setActiveProject(project.id)
                 controller.dispatch(NativeHarnessUiAction.SelectSession(mapping.harnessSessionId))
                 initialHandled = true
             }
@@ -607,6 +399,8 @@ private fun HarnessCapturedAgentRoute(
     DisposableEffect(controller, lifecycle) {
         var wasPaused = false
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) session.onScreenStopped()
+            if (event == Lifecycle.Event.ON_START) session.onScreenStarted()
             if (event == Lifecycle.Event.ON_PAUSE) wasPaused = true
             if (event == Lifecycle.Event.ON_RESUME && wasPaused && runtime.endpoint.value != null) {
                 wasPaused = false
@@ -614,7 +408,7 @@ private fun HarnessCapturedAgentRoute(
             }
         }
         lifecycle.lifecycle.addObserver(observer)
-        onDispose { lifecycle.lifecycle.removeObserver(observer); controller.close(); controllerRef = null }
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
     Column(Modifier.fillMaxSize()) {
         if (runtimeError == "SSH_CLEANUP_PENDING" || runtimeError == "INFERENCE_CLEANUP_PENDING") {
@@ -631,13 +425,23 @@ private fun HarnessCapturedAgentRoute(
                 Unit
             }
         }
+        val dispatchAction: (NativeHarnessUiAction) -> Unit = remember(controller) { controller::dispatch }
         CompositionLocalProvider(LocalHarnessInlineAction provides openInline) {
-            NativeHarnessScreen(state.copy(generationActivity = generationActivities.values
-                .filter { it.sessionId != null && it.sessionId == state.selectedSessionId }
-                .maxByOrNull { it.updatedAtMs }), controller::dispatch, modifier = Modifier.weight(1f), returnToCallerOnBack = returnToCaller, onBack = {
-                if (returnToCaller && navController.popBackStack()) return@NativeHarnessScreen
-                if (!navController.popBackStack(Screen.Dashboard.route, false)) navController.navigate(Screen.Dashboard.route) {
-                    popUpTo(navController.graph.id) { inclusive = false }; launchSingleTop = true
+            // Derived once per (state, activity) change instead of copying the full state on every
+            // route recomposition; the lookup itself only re-runs when the activity map changes.
+            val selectedActivity = remember(generationActivities, state.selectedSessionId) {
+                generationActivities.values
+                    .filter { it.sessionId != null && it.sessionId == state.selectedSessionId }
+                    .maxByOrNull { it.updatedAtMs }
+            }
+            val screenState = remember(state, selectedActivity) { state.copy(generationActivity = selectedActivity) }
+            NativeHarnessScreen(screenState, dispatchAction, modifier = Modifier.weight(1f), returnToCallerOnBack = returnToCaller, onBack = {
+                if (navController.previousBackStackEntry != null) {
+                    navController.popBackStack()
+                } else {
+                    navController.navigate(Screen.Dashboard.route) {
+                        popUpTo(navController.graph.id) { inclusive = false }; launchSingleTop = true
+                    }
                 }
             }, initialAttentionTab = initialAttentionTab,
                 installations = installations, onInstallationAction = onInstallationAction,
@@ -650,8 +454,12 @@ private fun HarnessCapturedAgentRoute(
                 // `/plan` in the current session so its review event is rendered in
                 // Conversation rather than navigating away to the Plan artifact tab.
                 onClientCommand = { command ->
-                    controller.dispatch(NativeHarnessUiAction.UpdateCommandLine("/$command"))
-                    controller.dispatch(NativeHarnessUiAction.ExecuteCommand)
+                    // `/plan` toggles plan mode through commands/execute without touching the draft.
+                    if (command == "plan") controller.dispatch(NativeHarnessUiAction.SetPlanMode(true))
+                    else {
+                        controller.dispatch(NativeHarnessUiAction.UpdateCommandLine("/$command"))
+                        controller.dispatch(NativeHarnessUiAction.ExecuteCommand)
+                    }
                 }, originalWebUiContent = {
                 endpoint?.let { HarnessOriginalWebView(it, onDownload = receiveDownload, onDiagnostic = runtime.diagnostics::webView,
                     onBootDiagnostic = runtime.diagnostics::webBoot) }
@@ -661,11 +469,13 @@ private fun HarnessCapturedAgentRoute(
                 }) },
                 projects = displayedProjectChoices,
                 projectNavigationEnabled = true,
-                projectsLoaded = workspaceRowsSnapshot != null && !reinstallInProgress,
+                projectsLoaded = visibleWorkspaceRows != null && !reinstallInProgress,
                 initialProjectId = activeProjectId,
-                onOpenProject = { activeProjectId = it },
+                initialTab = lastTab,
+                onTabChanged = session::setLastTab,
+                onOpenProject = { session.setActiveProject(it) },
                 onOpenAppToolsSettings = { showAppToolsSettings = true },
-                onCloseProject = { activeProjectId = null },
+                onCloseProject = { session.setActiveProject(null) },
                 onCreateProject = { showProjectCreator = true },
                 onRenameProject = { project ->
                     projectRemovalPreview = null
@@ -685,22 +495,10 @@ private fun HarnessCapturedAgentRoute(
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { showError = true }
                 } },
-                onOpenProjectFiles = openProjectFiles,
+                filesContent = { id -> HarnessProjectFilesPane(navController, runtime.runtimeId, id, filesFolders) },
                 terminalContent = { id -> HarnessTerminalRoute(runtime, id) },
                 onOpenRecoveryTerminal = { showRecoveryTerminal = true },
                 onOpenRecoveryFileServer = { showRecoveryFileBrowser = true },
-                onReinstallRuntime = {
-                    scope.launch {
-                        try {
-                            runtime.prepareRuntimeReinstallConfirmation()
-                            showRuntimeReinstall = true
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            showError = true
-                        }
-                    }
-                },
             )
         }
     }
@@ -730,7 +528,7 @@ private fun HarnessCapturedAgentRoute(
                 val client = runtime.client
                 if (client != null) {
                     groupIds.forEach { harnessWorkspaceId ->
-                        repairedDshGroups.add(harnessWorkspaceId)
+                        titleRepairs.repairedGroups.add(harnessWorkspaceId)
                         val result = client.call("workspace", "rename", buildJsonObject {
                             putJsonObject("request") {
                                 put("workspaceId", harnessWorkspaceId)
@@ -738,7 +536,7 @@ private fun HarnessCapturedAgentRoute(
                             }
                         })
                         if (result is HarnessRpcResult.Failure) {
-                            repairedDshGroups.remove(harnessWorkspaceId)
+                            titleRepairs.repairedGroups.remove(harnessWorkspaceId)
                             showError = true
                         }
                     }
@@ -758,7 +556,7 @@ private fun HarnessCapturedAgentRoute(
                     throw failure
                 }
                 projectRevision++
-                if (activeProjectId == project.id) activeProjectId = null
+                if (activeProjectId == project.id) session.setActiveProject(null)
                 controller.dispatch(NativeHarnessUiAction.RefreshSessions)
             },
             onDismiss = { projectAction = null; projectRemovalPreview = null },
@@ -782,7 +580,7 @@ private fun HarnessCapturedAgentRoute(
                     throw failure
                 }
                 projectRevision++
-                if (activeProjectId in previews.map { it.id }) activeProjectId = null
+                if (activeProjectId in previews.map { it.id }) session.setActiveProject(null)
                 controller.dispatch(NativeHarnessUiAction.RefreshSessions)
             },
             onDismiss = { projectBatchPreviews = null },
@@ -827,7 +625,10 @@ private fun HarnessCapturedAgentRoute(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize()) {
-            HarnessRecoveryTerminalScreen(onBack = { showRecoveryTerminal = false })
+            HarnessRecoveryTerminalScreen(
+                onBack = { showRecoveryTerminal = false },
+                workingDirectory = visibleWorkspaceRows?.firstOrNull { it.id == activeProjectId }?.guestPath,
+            )
         }
     }
     if (showRecoveryFileBrowser) Dialog(
@@ -854,25 +655,6 @@ private fun HarnessCapturedAgentRoute(
             }
         }
     }
-    if (showRuntimeReinstall) HarnessRuntimeReinstallDialog(
-        state = reinstallState,
-        onDismiss = { showRuntimeReinstall = false },
-        onConfirm = {
-            scope.launch {
-                val result = runtime.reinstallManagedRuntime {
-                    lanAccess.setEnabled(false)
-                    lanAccess.state.first { !it.running }
-                    HarnessRecoveryTerminalSessionManager.get(context).close().getOrThrow()
-                    HarnessRecoveryFileServer.get(context).stop().getOrThrow()
-                }
-                if (result.success) showRuntimeReinstall = false
-            }
-        },
-    )
-    presetFiles?.let { files -> HarnessPresetFilesDialog(files) {
-        presetFiles = null
-        controller.dispatch(NativeHarnessUiAction.RefreshAgentPresets)
-    } }
     integrationSession?.let { captured -> HarnessProjectIntegrationDialog(runtime, captured,
         onManageKnowledge = { integrationSession = null; navController.navigate(Screen.KnowledgeBase.route) },
         onDismiss = { integrationSession = null }) }
@@ -906,12 +688,12 @@ private fun HarnessCapturedAgentRoute(
         val selectWorkspace: (HarnessWorkspaceEntity) -> Unit = { selected -> scope.launch {
             runCatching {
                 val prepared = prepareHarnessProject(runtime, selected)
-                activeProjectId = selected.id
+                session.setActiveProject(selected.id)
                 request.complete(prepared)
                 workspaceRequest = null; sshWorkspace = null
             }.onFailure { showError = true }
         } }
-        WorkspaceSelectionDialog(visibleWorkspaceRows,
+        WorkspaceSelectionDialog(visibleWorkspaceRows.orEmpty(),
             onSelect = { selected ->
                 if (selected.backend == "REMOTE_SSH") sshWorkspace = selected else selectWorkspace(selected)
             },
@@ -930,11 +712,18 @@ private fun HarnessCapturedAgentRoute(
     }
     if (showProjectCreator) {
         val created: (HarnessWorkspaceEntity) -> Unit = { project ->
-            activeProjectId = project.id
+            // Select first and protect the id, then open the project's first chat with an explicit
+            // workspace id so it does not depend on the active project catching up with Room.
+            pendingCreatedProjectIds = pendingCreatedProjectIds + project.id
+            session.setActiveProject(project.id)
             showProjectCreator = false
             sshWorkspace = null
+            if (controller.state.value.runtime.status == HarnessRuntimeStatus.RUNNING) {
+                controller.dispatch(NativeHarnessUiAction.CreateSessionIn(project.id))
+            }
         }
-        WorkspaceSelectionDialog(emptyList(), onSelect = created,
+        WorkspaceSelectionDialog(emptyList(), onSelect = created, title = R.string.harness_drawer_new_project,
+            importContent = { com.example.llamadroid.ui.agent.harness.HarnessProjectImportSection(runtime, created) },
             onCreate = { title -> scope.launch {
                 runCatching { withContext(Dispatchers.IO) { runtime.workspaces.createWorkspace(title) } }
                     .onSuccess(created).onFailure { showError = true }
@@ -959,7 +748,7 @@ private fun HarnessCapturedAgentRoute(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { showError = true }
         } }
-        WorkspaceSelectionDialog(visibleWorkspaceRows,
+        WorkspaceSelectionDialog(visibleWorkspaceRows.orEmpty(),
             onSelect = { selected -> if (selected.backend == "REMOTE_SSH") sshWorkspace = selected else openFiles(selected) },
             onCreate = { title -> scope.launch {
                 runCatching { runtime.workspaces.createWorkspace(title) }.onSuccess(openFiles).onFailure { showError = true }
@@ -976,6 +765,22 @@ private fun HarnessCapturedAgentRoute(
         confirmButton = { TextButton(onClick = { showError = false }) { Text(stringResource(android.R.string.ok)) } })
 }
 
+/**
+ * A saved project selection stays valid until Room's first snapshot has been filtered into project
+ * rows (`rowsLoaded`); the provisional empty list must not clear a deep-linked or restored project.
+ */
+internal fun shouldClearHarnessActiveProject(
+    activeProjectId: String?,
+    projectIds: List<String>,
+    rowsLoaded: Boolean,
+    reinstallInProgress: Boolean,
+    /** Ids created this session whose Room row has not arrived yet; never cleared while pending. */
+    pendingCreatedIds: Set<String> = emptySet(),
+): Boolean = rowsLoaded && !reinstallInProgress && activeProjectId != null &&
+    activeProjectId !in projectIds && activeProjectId !in pendingCreatedIds
+
+internal const val HARNESS_NEW_PROJECT_GRACE_MS = 5_000L
+
 /** Build the official authenticated session-log ZIP URL used by the Harness Web UI. */
 internal fun buildHarnessSessionLogExportUrl(endpoint: HarnessEndpoint, sessionId: String): String {
     require(sessionId.isNotBlank()) { "SESSION_ID_REQUIRED" }
@@ -985,15 +790,21 @@ internal fun buildHarnessSessionLogExportUrl(endpoint: HarnessEndpoint, sessionI
 
 @Composable
 private fun WorkspaceSelectionDialog(workspaces: List<HarnessWorkspaceEntity>, onSelect: (HarnessWorkspaceEntity) -> Unit, onCreate: (String) -> Unit,
-    onCreateSsh: (String) -> Unit, onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.harness_workspace_choose)) },
+    onCreateSsh: (String) -> Unit, onDismiss: () -> Unit, importContent: (@Composable () -> Unit)? = null,
+    @androidx.annotation.StringRes title: Int = R.string.harness_workspace_choose) {
+    var name by remember { mutableStateOf("") }
+    val nameFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // The creator sheet (no existing projects listed) opens with the name field focused.
+    if (importContent != null) LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(title)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             workspaces.forEach { workspace -> TextButton(onClick = { onSelect(workspace) }, modifier = Modifier.fillMaxWidth()) { Text(workspace.title) } }
-            OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.harness_workspace_new)) }, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { onCreateSsh(title.trim()) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.harness_workspace_create_ssh)) }
+            OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.harness_workspace_new)) },
+                singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus))
+            TextButton(onClick = { onCreateSsh(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.harness_workspace_create_ssh)) }
+            importContent?.invoke()
         } },
-        confirmButton = { TextButton(onClick = { onCreate(title.trim()) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.harness_workspace_create)) } },
+        confirmButton = { TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.harness_workspace_create)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } })
 }
 

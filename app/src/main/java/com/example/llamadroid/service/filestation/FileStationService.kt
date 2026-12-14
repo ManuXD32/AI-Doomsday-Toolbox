@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
  * Foreground service hosting the File Station web server (specialUse FGS). Started and stopped via
  * [FileStationRuntime]; state is published through its StateFlows.
  */
-class FileStationService : Service() {
+class FileStationService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val lifecycleLock = Any()
 

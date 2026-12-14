@@ -30,10 +30,15 @@
     <string name="media_gallery_created_label">Creado</string>
     <string name="media_gallery_prompt_label">Indicación</string>
     <string name="media_gallery_file_label">Archivo</string>
+    <string name="media_gallery_tool_interpolation">Interpolación de fotogramas</string>
+    <string name="media_gallery_tool_upscale">Escalado de vídeo</string>
+    <string name="media_gallery_tool_subtitles">Subtítulos</string>
     <string name="media_gallery_generation_settings_label">Ajustes de generación</string>
-    <string name="media_gallery_generation_settings_unavailable">Los ajustes de generación no están disponibles para este resultado antiguo.</string>
+    <string name="media_gallery_generation_settings_unavailable">No se registraron ajustes de generación detallados para este resultado.</string>
     <string name="media_gallery_open_with">Abrir con</string>
     <string name="media_gallery_open_failed">No se puede abrir este medio: %1$s</string>
+    <string name="video_output_play_description">Reproducir video</string>
+    <string name="video_output_play_failed">Este video no se puede reproducir aquí. Usa Abrir con para verlo en otra app.</string>
     <string name="media_gallery_fastsd_link_title">Abrir galería FastSD</string>
     <string name="media_gallery_fastsd_link_desc">Los resultados remotos de FastSD aparecen al abrir su conexión.</string>
     <string name="soft_studio_library_open_all_media">Galería</string>

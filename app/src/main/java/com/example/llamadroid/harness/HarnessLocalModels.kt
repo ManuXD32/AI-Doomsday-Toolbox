@@ -140,7 +140,8 @@ class HarnessLocalModels(
     private val modelCapabilities = HarnessLocalModelCapabilityStore(context)
     private val managedServers = ManagedLlamaServerCoordinator(context, database)
     /** Streaming inference has no wall-clock read deadline; cancellation owns the call. */
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS)
+        .addInterceptor(com.example.llamadroid.service.LlamaServerAuth.interceptor).build()
     private val inference = Mutex()
     private val activeRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
     /** Runtime-only safety latch; saved per-model choices remain unchanged. */
@@ -706,7 +707,7 @@ class HarnessLocalModels(
         stats.toolCalls.forEachIndexed { index, call ->
             delta(JSONObject().put("tool_calls", JSONArray().put(JSONObject().put("index", index)
                 .put("id", call.id ?: "call-${UUID.randomUUID()}").put("type", "function")
-                .put("function", JSONObject().put("name", call.name).put("arguments", JSONObject(call.arguments).toString())))))
+                .put("function", JSONObject().put("name", call.name).put("arguments", HarnessLocalToolArguments.normalize(JSONObject(call.arguments).toString()))))))
         }
         delta(JSONObject(), if (stats.toolCalls.isEmpty()) "stop" else "tool_calls")
         emit(JSONObject().put("id", completionId).put("object", "chat.completion.chunk").put("model", modelName)
@@ -899,7 +900,7 @@ class HarnessLocalModels(
                                         .put("id", call.id ?: "call-${UUID.randomUUID()}")
                                         .put("type", "function")
                                         .put("function", JSONObject().put("name", call.name)
-                                            .put("arguments", com.example.llamadroid.service.ToolArgumentsJson.canonical(call.rawArgumentsJson, call.arguments)))
+                                            .put("arguments", HarnessLocalToolArguments.normalize(com.example.llamadroid.service.ToolArgumentsJson.canonical(call.rawArgumentsJson, call.arguments))))
                                 )
                             )
                         )
@@ -915,6 +916,9 @@ class HarnessLocalModels(
                                 usage.promptTokens?.let { put("prompt_tokens", it) }
                                 usage.completionTokens?.let { put("completion_tokens", it) }
                                 usage.totalTokens?.let { put("total_tokens", it) }
+                                usage.cachedPromptTokens?.let {
+                                    put("prompt_tokens_details", JSONObject().put("cached_tokens", it))
+                                }
                             })
                     )
                 }

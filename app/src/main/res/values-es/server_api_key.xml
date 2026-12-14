@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="srv_api_key_title">Clave API del servidor</string>
+    <string name="srv_api_key_copy">Copiar clave API</string>
+    <string name="srv_api_key_hint">Las herramientas nativas están activas mientras este servidor es accesible desde tu red, por lo que llama-server exige esta clave. Envíala como cabecera Authorization: Bearer desde otros dispositivos.</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rife_advanced_title">Calidad avanzada</string>
+    <string name="rife_tta_spatial">TTA espacial</string>
+    <string name="rife_tta_spatial_hint">Promedia predicciones reflejadas para fotogramas más limpios. Bastante más lento.</string>
+    <string name="rife_tta_temporal">TTA temporal</string>
+    <string name="rife_tta_temporal_hint">Promedia el movimiento hacia delante y hacia atrás para un ritmo más suave. Más lento.</string>
+    <string name="rife_uhd">Modo UHD</string>
+    <string name="rife_uhd_hint">Mejor para fuentes 4K; usa más memoria y tiempo.</string>
+    <string name="rife_threads_label">Hilos (opcional)</string>
+    <string name="rife_threads_hint">Formato carga:proceso:guardado, por ejemplo 1:2:2. Vacío o inválido usa el valor por defecto.</string>
+</resources>

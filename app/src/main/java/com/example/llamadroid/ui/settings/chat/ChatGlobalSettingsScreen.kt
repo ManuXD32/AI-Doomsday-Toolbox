@@ -101,6 +101,7 @@ fun ChatGlobalSettingsScreen(navController: NavController, initialSection: ChatS
                                 deleteAllMessageRes = R.string.general_prompt_caches_erase_message
                             )
                             SectionHint(R.string.chat_global_caches_prepare_hint)
+                            ChatServerRuntimeSection()
                         }
                         ChatSettingsSection.NEW_CHATS -> NewChatsSection(serversViewModel)
                         ChatSettingsSection.DELEGATION -> DelegationSection()

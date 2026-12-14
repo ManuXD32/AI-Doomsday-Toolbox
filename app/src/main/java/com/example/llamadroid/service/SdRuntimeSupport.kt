@@ -8,6 +8,7 @@ import com.example.llamadroid.util.AccelerationWorkload
 import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.DeviceAcceleration
 import com.example.llamadroid.sd.SdPipelineValidationException
+import com.example.llamadroid.sd.dgl.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,13 +59,18 @@ internal class SdToolGenerationRunner(
         if (!sdBinary.exists()) {
             throw IllegalStateException(context.getString(R.string.video_gen_error_sd_binary_missing))
         }
+        binaryRepo.sdCpuFallbackReason(sdBinary)?.let { reason ->
+            val message = sdCpuFallbackStatus(context, reason)
+            DebugLog.log("[SdCpuFallback] $message")
+            onStatus(message)
+        }
 
         return runCatching {
             runGenerationWithBinary(config, binaryRepo, sdBinary, onProgress, onStatus)
         }.getOrElse { error ->
             val cpuBinary = binaryRepo.getCpuSdBinary()
             if (shouldRetrySdGenerationOnCpu(sdBinary, cpuBinary, config.distributedRuntime, error)) {
-                DebugLog.log("[SdToolGenerationRunner] Accelerator SD binary failed, retrying CPU fallback: ${error.message}")
+                announceSdCpuRetry(context, sdBinary, error, onStatus = onStatus)
                 runGenerationWithBinary(config, binaryRepo, requireNotNull(cpuBinary), onProgress, onStatus)
             } else {
                 throw error
@@ -86,9 +92,14 @@ internal class SdToolGenerationRunner(
         val effectiveConfig = config.copy(
             maxVramCpuGiB = effectiveSdMaxVramCpuGiBForBinary(sdBinary, config.maxVramCpuGiB)
         )
+        var launchPlan: SdLaunchPlan? = null
         try {
             val pipeline = resolveSdPipelineForLaunch(context, effectiveConfig)
-            args.addAll(buildSdCommandArgs(effectiveConfig, pipeline, binaryCapabilities))
+            val plan = planSdLaunch(effectiveConfig, pipeline, binaryCapabilities)
+            launchPlan = plan
+            args.addAll(plan.prepare(File(context.cacheDir, "sd-dgl")))
+        } catch (e: SdDglUnsupportedException) {
+            throw SdConfigurationException(sdDglUnsupportedMessage(context, e))
         } catch (e: SdIpAdapterConfigurationException) {
             throw SdConfigurationException(sdIpAdapterErrorMessage(context, e))
         } catch (e: SdMissingComponentsException) {
@@ -111,10 +122,14 @@ internal class SdToolGenerationRunner(
         val libDir = File(context.filesDir, "lib").apply { mkdirs() }
         setupSdLibrarySymlinks(sdBinary.parentFile, libDir, sdBinary.absolutePath)
         pb.environment()["LD_LIBRARY_PATH"] = sdProcessLibraryPath(binaryRepo, sdBinary, libDir)
+        HexagonLaunchSupport.applyEnvironment(pb.environment(), sdBinary, context.filesDir)
+        runSdDglPreflight(context, launchPlan, sdBinary, pb.environment())
 
         val progressTracker = SdProgressTracker(
             totalStepsHint = config.steps.coerceAtLeast(1),
-            startedAtMs = SystemClock.elapsedRealtime()
+            startedAtMs = SystemClock.elapsedRealtime(),
+            isDgl = launchPlan?.dglJob != null,
+            expectedSamplingPasses = launchPlan?.dglJob?.expectedSamplingPasses ?: 1
         )
         val nativeOutput = SdNativeOutputBuffer()
         val process = pb.start()
@@ -145,9 +160,15 @@ internal class SdToolGenerationRunner(
             }
             throw SdNativeFailureException(
                 report = failureReport,
-                message = sdNativeFailureMessage(context, failureReport)
+                message = sdDistributedExitMessage(context, sdBinary, failureReport, config.distributedRuntime)
             )
         }
+        if (!File(config.outputPath).isFile) {
+            // Exit code 0 without an image (e.g. OpenCL with no platform) must not look like success.
+            DebugLog.log("[SdToolGenerationRunner] binary=${sdBinary.name} exited 0 without an output image")
+            throw IllegalStateException(sdEngineNoImageMessage(context, sdBinary))
+        }
+        sdRejectBlankAcceleratorOutput(context, sdBinary, File(config.outputPath))
 
         return config.outputPath
     }
@@ -177,9 +198,7 @@ internal fun shouldRetrySdGenerationOnCpu(
     error: Throwable
 ): Boolean {
     if (error is SdConfigurationException) return false
-    if (error is SdNativeFailureException &&
-        error.report.category != SdFailureCategory.ACCELERATOR_FAILURE
-    ) {
+    if (error is SdNativeFailureException && !sdFailureOffersCpuRetry(error.report)) {
         return false
     }
     if (!DeviceAcceleration.isAcceleratorBinary(sdBinary) ||
@@ -279,4 +298,40 @@ internal fun setupSdLibrarySymlinks(sourceDir: File?, targetDir: File, binaryPat
             }
         }
     }
+}
+
+internal fun sdAcceleratorEngineLabel(binary: File): String {
+    val name = binary.name.lowercase(java.util.Locale.US)
+    return when {
+        "hexagon" in name -> "Hexagon NPU"
+        "opencl" in name -> "OpenCL"
+        "vulkan" in name -> "Vulkan"
+        else -> "accelerator"
+    }
+}
+
+internal fun sdShortFailureReason(error: Throwable): String {
+    val raw = (error as? SdNativeFailureException)?.report?.category?.name?.lowercase(java.util.Locale.US)?.replace('_', ' ')
+        ?: error.message?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+        ?: error.javaClass.simpleName
+    return if (raw.length <= 80) raw else raw.take(79) + "\u2026"
+}
+
+/** Visible status text for the one-shot accelerator-to-CPU retry. */
+internal fun sdCpuRetryStatus(context: Context, binary: File, error: Throwable): String =
+    context.getString(R.string.sd_cpu_retry_status, sdAcceleratorEngineLabel(binary), sdShortFailureReason(error))
+
+/** Logs and surfaces the retry; [onStatus] receives the user-visible message. */
+internal fun announceSdCpuRetry(
+    context: Context,
+    binary: File,
+    error: Throwable,
+    onStatus: (String) -> Unit = {},
+    onSnapshot: (SdProgressSnapshot) -> Unit = {}
+) {
+    val message = sdCpuRetryStatus(context, binary, error)
+    DebugLog.log("[SdCpuRetry] $message")
+    SdEngineRunTracker.noteFallback(sdShortFailureReason(error))
+    onStatus(message)
+    onSnapshot(SdProgressTracker.buildStartingSnapshot(totalSteps = 1, statusText = message))
 }

@@ -46,6 +46,11 @@ object SdBundleGenerationDefaults {
         quickSizes = listOf(512 to 512, 512 to 768, 768 to 512),
         loraFileId = LCM_LORA_FILE_ID, loraStrength = 1.0f
     )
+    /** SDXS-512: one step, no guidance, so the negative prompt has no effect. */
+    private val SDXS = SdImageDefaults(
+        512, 512, 1, 1.0f, SamplingMethod.EULER,
+        quickSizes = listOf(512 to 512), usesNegativePrompt = false
+    )
     private val SDXL_TURBO = SdImageDefaults(
         512, 512, 4, 1.0f, SamplingMethod.EULER_A,
         quickSizes = listOf(512 to 512, 768 to 768), usesNegativePrompt = false
@@ -83,6 +88,9 @@ object SdBundleGenerationDefaults {
         "qwen-image-21-diffusion-q4" to QWEN_21,
         QWEN_TURBO_FILE_ID to QWEN_21_TURBO
     )
+
+    /** One-step SDXS defaults (no curated bundle; Easy infers this kind from the file name). */
+    fun sdxs(): SdImageDefaults = SDXS
 
     fun forBundle(bundleId: String?): SdImageDefaults? = bundleId?.let(byBundleId::get)
 

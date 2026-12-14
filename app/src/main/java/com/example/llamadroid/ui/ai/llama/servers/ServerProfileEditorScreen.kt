@@ -57,6 +57,7 @@ import com.example.llamadroid.service.LlamaServerLaunchProfile
 import com.example.llamadroid.ui.components.AppScreenScaffold
 import com.example.llamadroid.ui.navigation.Screen
 import com.example.llamadroid.ui.settings.LlmSettingsContent
+import com.example.llamadroid.ui.settings.llmSectionHeader
 import com.example.llamadroid.ui.settings.LlmSettingsMode
 import com.example.llamadroid.ui.settings.validSavedLlamaArguments
 import com.example.llamadroid.ui.walkthrough.WalkthroughAlertDialog
@@ -118,6 +119,10 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
     var nameTouched by rememberSaveable { mutableStateOf(isEdit) }
     var portText by rememberSaveable { mutableStateOf("") }
     var allowWear by rememberSaveable { mutableStateOf(false) }
+    // Engine: on = follow Settings -> General (saved as null); off = the draft's own selection overrides it.
+    var inheritEngine by rememberSaveable { mutableStateOf(true) }
+    // Hexagon (NPU) --no-host choice saved with the server profile (null = follow the per-model saved choice).
+    var hexagonNoHost by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // Locked-screen speed options live on the launch profile but not in the draft settings store.
     var baselineProfile by rememberSaveable { mutableStateOf("") }
     var baselineMeta by rememberSaveable { mutableStateOf("") }
@@ -131,8 +136,9 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
     // Set when an existing server's stored profile could not be read; the form then shows defaults, so Save is blocked.
     var profileMissing by rememberSaveable { mutableStateOf(false) }
     var showDiscard by remember { mutableStateOf(false) }
+    var showCopyDialog by remember { mutableStateOf(false) }
 
-    fun metaOf() = "$name|$portText|$allowWear|" +
+    fun metaOf() = "$name|$portText|$allowWear|$inheritEngine|$hexagonNoHost|" +
         defaults.buildApiParamsJson()
 
     LaunchedEffect(Unit) {
@@ -146,11 +152,13 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
             name = seed.name
             portText = seed.port.toString()
             allowWear = seed.allowWearStart
+            inheritEngine = profile.nativeBinarySelection == null
+            hexagonNoHost = profile.hexagonNoHost
         } else {
-            // New server: start from the user's current LLM settings. A saved server whose preset
-            // vanished must not silently show the global settings as if they were its own values.
-            var base = if (isEdit) LlamaServerLaunchProfile()
-            else LlamaServerLaunchProfile.capture(SettingsRepository(context))
+            // New server: built-in defaults ("Copy from a server" can fill the draft from an existing one).
+            // A saved server whose preset vanished shows placeholder defaults and blocks Save.
+            // R35: built-in defaults; the global LLM settings are never read for a new server.
+            var base = newServerDefaults()
             if (!modelPath.isNullOrBlank()) base = viewModel.profileForModelPath(base, modelPath)
             profile = base
             if (isEdit) {
@@ -166,7 +174,7 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
         defaults.loadFromDefaults(toolDefaultsJson)
         if (!isEdit && !nameTouched) name = suggestedServerName(name, false, profile.modelPath)
         LlamaServerLaunchProfile.restore(profile, draft)
-        baselineProfile = profileFingerprint(LlamaServerLaunchProfile.capture(draft))
+        baselineProfile = profileFingerprint(withEngineInheritance(LlamaServerLaunchProfile.capture(draft), inheritEngine))
         baselineMeta = metaOf()
         seeded = true
     }
@@ -181,7 +189,8 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
     val usedPorts = remember(servers, editing) { usedLocalPorts(servers, editing) }
 
     fun isDirty(): Boolean = seeded && (
-        profileFingerprint(LlamaServerLaunchProfile.capture(draft)) != baselineProfile || metaOf() != baselineMeta
+        profileFingerprint(withEngineInheritance(LlamaServerLaunchProfile.capture(draft), inheritEngine)) != baselineProfile ||
+            metaOf() != baselineMeta
     )
 
     fun requestExit() {
@@ -200,7 +209,7 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
         saving = true
         saveError = null
         val port = portText.trim().toIntOrNull()
-        val profile = profileForSave(captured, port)
+        val profile = profileForSave(captured, port, inheritEngine, hexagonNoHost)
         val toolDefaultsToSave = markedDefaultsJson(defaults.buildApiParamsJson())
         val finalName = name.trim().ifBlank { defaultServerName(profile.modelPath) }
         scope.launch {
@@ -262,6 +271,7 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
                 mode = LlmSettingsMode.SERVER_PROFILE,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 header = {
+                    llmSectionHeader("basics", R.string.llm_r42_sec_basics_title, R.string.llm_r42_sec_basics_desc)
                     item(key = "server_basics") {
                         ServerBasicsCard(
                             name = name,
@@ -273,11 +283,62 @@ fun ServerProfileEditorScreen(navController: NavController, cardId: Long, modelP
                             errors = errors
                         )
                     }
+                    item(key = "server_remote_access") {
+                        val remote by draft.remoteAccess.collectAsState()
+                        ServerRemoteAccessCard(
+                            remote = remote,
+                            onRemoteChange = { draft.setRemoteAccess(it) },
+                            apiKeyPort = if (running) editing?.port else null
+                        )
+                    }
+                    llmSectionHeader("engine", R.string.llm_r42_sec_engine_title, R.string.llm_r42_sec_engine_desc)
+                    item(key = "server_engine") {
+                        ServerEngineCard(
+                            draft = draft,
+                            inheritEngine = inheritEngine,
+                            onInheritEngineChange = { inheritEngine = it },
+                            hexagonNoHost = hexagonNoHost,
+                            onHexagonNoHostChange = { hexagonNoHost = it },
+                            onOpenGeneralSettings = { navController.navigate("settings_general") }
+                        )
+                    }
+                    if (!isEdit) item(key = "server_copy_from") {
+                        CopyFromServerCard(
+                            servers = servers,
+                            showDialog = showCopyDialog,
+                            onShowDialog = { showCopyDialog = it },
+                            onPick = { picked ->
+                                showCopyDialog = false
+                                val pickedCard = picked.cardId ?: return@CopyFromServerCard
+                                scope.launch {
+                                    val seed = viewModel.loadManagedSeed(pickedCard) ?: return@launch
+                                    LlamaServerLaunchProfile.restore(newServerDefaults(seed.profile), draft)
+                                    inheritEngine = seed.profile.nativeBinarySelection == null
+                                    toolDefaultsJson = viewModel.loadManagedToolDefaults(pickedCard)
+                                    defaults.loadFromDefaults(toolDefaultsJson)
+                                    nameTouched = false
+                                }
+                            }
+                        )
+                    }
+                },
+                chatDefaultsExtra = {
                     item(key = "server_tool_defaults") {
                         NativeServerChatDefaultsSection(
                             state = defaults,
                             registryViewModel = viewModel,
                             navController = navController
+                        )
+                    }
+                },
+                advancedHeader = {
+                    item(key = "server_presets") {
+                        val draftPath by draft.draftModelPath.collectAsState()
+                        com.example.llamadroid.ui.settings.LlmSavedCommandsCard(
+                            settingsRepo = draft,
+                            effectiveDraftModelPath = draftPath,
+                            preserveHost = true,
+                            onProfileLoaded = { inheritEngine = it.nativeBinarySelection == null }
                         )
                     }
                 },

@@ -4,9 +4,12 @@ import com.example.llamadroid.data.db.ModelBundleItemEntity
 import com.example.llamadroid.data.db.ModelLibraryDao
 import com.example.llamadroid.data.db.PendingModelArtifactEntity
 import com.example.llamadroid.data.db.ModelProvenanceEntity
+import com.example.llamadroid.sd.SdArtifactInspector
+import com.example.llamadroid.sd.SdGgufLlmEvidence
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 /** A draft may omit members; duplicate paths/indices would make downloading destructive. */
 internal fun validateBundleLayout(items: List<ModelBundleItemEntity>) {
@@ -47,17 +50,37 @@ internal suspend fun resolvePendingArtifactGroup(
 ): PendingArtifactGroup {
     val item = artifact.bundleItemId?.let { dao.getBundleItemById(it) }
     if (item?.partGroup == null || artifact.bundleId == null) {
-        val split = Regex("^(.*)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE).matchEntire(file.name)
-        if (split == null) return PendingArtifactGroup(file, artifact, listOf(artifact), true)
-        val count = split.groupValues[3].toIntOrNull() ?: 0
-        val parts = if (count in 1..1024) (1..count).map { index ->
-            File(file.parentFile, "${split.groupValues[1]}-${index.toString().padStart(5, '0')}-of-${split.groupValues[3]}.gguf")
-        } else emptyList()
+        val shard = com.example.llamadroid.data.model.GgufSplitFiles.parse(file.name)
+            ?: return PendingArtifactGroup(file, artifact, listOf(artifact), true)
+        val parts = com.example.llamadroid.data.model.GgufSplitFiles.siblings(file.path)
+        val partPaths = parts.mapNotNull { runCatching { it.canonicalPath }.getOrNull() }.toSet()
+        // Browse downloads create one pending row per shard; resolve them all so any shard's row
+        // finalizes or promotes the whole set.
+        val rows = runCatching { dao.observePendingArtifacts().first() }.getOrDefault(emptyList()).filter { row ->
+            row.status != PendingArtifactStatus.CANCELLED.storedValue && row.bundleId == null &&
+                listOfNotNull(row.stagingPath, row.destinationPath).any {
+                    runCatching { File(it).canonicalPath }.getOrNull() in partPaths
+                }
+        }
+        fun rowFor(part: File) = rows.firstOrNull { row ->
+            listOfNotNull(row.stagingPath, row.destinationPath).any {
+                runCatching { File(it).canonicalPath }.getOrNull() == runCatching { part.canonicalPath }.getOrNull()
+            }
+        }
+        val members = (parts.mapNotNull(::rowFor) + artifact).distinctBy { it.id }
+        val primary = rowFor(parts.first()) ?: artifact
         // Filename shape is a safety gate only; it is never classification evidence.
-        return PendingArtifactGroup(parts.firstOrNull() ?: file, artifact, listOf(artifact),
-            split.groupValues[2] == "00001" && parts.isNotEmpty() && parts.all {
-                it.isFile && it.length() > 0 && ModelArtifactRecognizer.inspect(it).isStructurallyValid
-            })
+        fun present(part: File) = part.isFile && part.length() > 0
+        var complete = parts.isNotEmpty() && parts.all {
+            present(it) && ModelArtifactRecognizer.inspect(it).isStructurallyValid
+        }
+        // A two-file set whose only missing member is the engram-table shard stays promotable:
+        // the table is supplied at launch with `--ple`. Never when a row still tracks that shard.
+        if (!complete && parts.size == 2 && present(parts[0]) && !present(parts[1]) &&
+            rowFor(parts[1]) == null && ModelArtifactRecognizer.inspect(parts[0]).isStructurallyValid &&
+            SdGgufLlmEvidence.isTableOnlyMissingShardMain(runCatching { SdArtifactInspector.inspect(parts[0]) }.getOrNull())
+        ) complete = true
+        return PendingArtifactGroup(parts.first(), primary, members, complete && shard.count >= 1)
     }
     val allItems = dao.getWithItems(artifact.bundleId)?.items.orEmpty()
     val group = allItems.filter { it.partGroup == item.partGroup }.sortedBy { it.partIndex }
@@ -115,8 +138,14 @@ internal suspend fun markGroupInstalled(dao: ModelLibraryDao, group: PendingArti
 internal suspend fun verifyPendingArtifactEvidence(dao: ModelLibraryDao, artifact: PendingModelArtifactEntity, file: File) {
     val item = artifact.bundleItemId?.let { dao.getBundleItemById(it) }
     val source = artifact.sourceId?.let { dao.getSourceById(it) }
-    verifyArtifactFile(file, item?.expectedSizeBytes ?: source?.expectedSizeBytes,
-        item?.expectedSha256 ?: source?.expectedSha256)
+    try {
+        verifyArtifactFile(file, item?.expectedSizeBytes ?: source?.expectedSizeBytes,
+            item?.expectedSha256 ?: source?.expectedSha256)
+    } catch (failure: ModelLibraryException) {
+        // A stale (e.g. Xet) hash saved on an HF source is refreshed once; bundle-defined hashes are never touched.
+        val checksumFailure = failure.code == ModelLibraryErrorCode.DOWNLOAD_FAILED && failure.message.contains("checksum")
+        if (!checksumFailure || item?.expectedSha256 != null || !HfChecksumRepair.repairIfStale(dao, source, file)) throw failure
+    }
 }
 
 /** Hash checking is streamed by the IO download/finalization worker, never during composition. */

@@ -3,6 +3,10 @@ package com.example.llamadroid.service
 import android.content.Context
 import com.example.llamadroid.util.Downloader
 import com.example.llamadroid.util.FormatUtils
+import com.example.llamadroid.util.SafeZipExtractor
+import com.example.llamadroid.util.UpscalerReleaseEntry
+import com.example.llamadroid.util.UpscalerReleaseModels
+import com.example.llamadroid.util.UpscalerReleaseTable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +26,16 @@ data class DownloadableMediaAsset(
     val files: List<DownloadableMediaFile>,
     val estimatedBytes: Long,
     val licenseName: String?,
-    val licenseUrl: String?
+    val licenseUrl: String?,
+    /** When set, [files] are the expected contents of this zip (SHA-256 checked, then safely extracted). */
+    val archive: DownloadableMediaArchive? = null
+)
+
+/** A single zip that unpacks to `<installDirectory>` (entries are `<last path segment>/<file>`). */
+data class DownloadableMediaArchive(
+    val url: String,
+    val sizeBytes: Long,
+    val sha256: String
 )
 
 data class DownloadableMediaFile(
@@ -33,7 +46,8 @@ data class DownloadableMediaFile(
 )
 
 enum class MediaAssetType {
-    RIFE_INTERPOLATION
+    RIFE_INTERPOLATION,
+    UPSCALER_NCNN
 }
 
 sealed interface MediaModelValidationResult {
@@ -94,6 +108,40 @@ object MediaModelRegistry {
 
     val defaultRifeModel: DownloadableMediaAsset = rifeModels.first()
 
+    /** Video-upscaler model folders published on the GitHub release (fallback to the Play pack). */
+    val upscalerModels: List<DownloadableMediaAsset> =
+        UpscalerReleaseTable.entries.map(::upscalerAsset)
+
+    fun upscalerByFolder(folder: String): DownloadableMediaAsset? =
+        upscalerModels.firstOrNull { it.id == folder }
+
+    private fun upscalerAsset(entry: UpscalerReleaseEntry): DownloadableMediaAsset {
+        val cugan = entry.license == "cugan"
+        return DownloadableMediaAsset(
+            id = entry.folder,
+            displayName = entry.folder.removePrefix("models-"),
+            version = UpscalerReleaseTable.TAG,
+            type = MediaAssetType.UPSCALER_NCNN,
+            backend = "ncnn",
+            installDirectory = "${UpscalerReleaseModels.INSTALL_PARENT}/${entry.folder}",
+            estimatedBytes = entry.sizeBytes,
+            licenseName = if (cugan) "MIT" else "BSD-3-Clause",
+            licenseUrl = if (cugan) {
+                "https://github.com/nihui/realcugan-ncnn-vulkan/blob/master/LICENSE"
+            } else {
+                "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+            },
+            files = entry.files.map { (name, size) ->
+                DownloadableMediaFile(relativePath = name, url = "", sizeBytes = size)
+            },
+            archive = DownloadableMediaArchive(
+                url = UpscalerReleaseModels.downloadUrl(entry),
+                sizeBytes = entry.sizeBytes,
+                sha256 = entry.sha256
+            )
+        )
+    }
+
     fun rifeById(id: String): DownloadableMediaAsset? = rifeModels.firstOrNull { it.id == id }
 
     private fun rifeAsset(
@@ -151,6 +199,14 @@ object MediaModelManager {
             return MediaModelValidationResult.Missing(missing)
         }
 
+        if (asset.archive != null) {
+            asset.files.forEach { entry ->
+                if (File(dir, entry.relativePath).length() != entry.sizeBytes) {
+                    return MediaModelValidationResult.ChecksumMismatch(entry.relativePath)
+                }
+            }
+        }
+
         asset.files.forEach { entry ->
             val expected = entry.sha256 ?: return@forEach
             val actual = sha256(File(dir, entry.relativePath))
@@ -178,6 +234,17 @@ object MediaModelManager {
         asset.files.forEach { entry ->
             File(dir, "${entry.relativePath}.part").delete()
         }
+        asset.archive?.let {
+            val zip = archiveFile(context, asset)
+            zip.delete()
+            File(zip.parentFile, "${zip.name}.part").delete()
+        }
+    }
+
+    /** Staging zip next to (not inside) the install dir so a failed run never leaves a half-installed folder. */
+    fun archiveFile(context: Context, asset: DownloadableMediaAsset): File {
+        val dir = modelDir(context, asset)
+        return File(dir.parentFile, "${dir.name}.zip")
     }
 
     private fun diskUsageBytes(file: File): Long {
@@ -186,7 +253,7 @@ object MediaModelManager {
         return file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
-    private fun sha256(file: File): String {
+    internal fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -201,7 +268,69 @@ object MediaModelManager {
 }
 
 class MediaAssetDownloader(private val context: Context) {
-    fun download(asset: DownloadableMediaAsset): Flow<MediaModelDownloadProgress> = flow {
+    fun download(asset: DownloadableMediaAsset): Flow<MediaModelDownloadProgress> =
+        if (asset.archive != null) downloadArchive(asset, asset.archive) else downloadFiles(asset)
+
+    private fun downloadArchive(
+        asset: DownloadableMediaAsset,
+        archive: DownloadableMediaArchive
+    ): Flow<MediaModelDownloadProgress> = flow {
+        val totalBytes = archive.sizeBytes.coerceAtLeast(1L)
+        val dir = MediaModelManager.modelDir(context, asset)
+        val zip = MediaModelManager.archiveFile(context, asset)
+        zip.parentFile?.mkdirs()
+        val startedAt = System.currentTimeMillis()
+        fun progress(downloaded: Long, fraction: Float, phase: MediaModelDownloadPhase) =
+            MediaModelDownloadProgress(
+                asset = asset,
+                downloadedBytes = downloaded.coerceIn(0L, totalBytes),
+                totalBytes = totalBytes,
+                currentFile = archive.url.substringAfterLast('/'),
+                progress = fraction.coerceIn(0f, 1f),
+                speedBytesPerSecond = downloaded / ((System.currentTimeMillis() - startedAt) / 1000L).coerceAtLeast(1L),
+                phase = phase
+            )
+        try {
+            Downloader.download(
+                url = archive.url,
+                destFile = zip,
+                context = context,
+                downloadId = "${asset.id}:archive"
+            ).collect { fileProgress ->
+                coroutineContext.ensureActive()
+                val downloaded = if (fileProgress >= 0f) (totalBytes * fileProgress).toLong() else zip.length()
+                emit(progress(downloaded, downloaded.toFloat() / totalBytes * 0.9f, MediaModelDownloadPhase.DOWNLOADING))
+            }
+            coroutineContext.ensureActive()
+            emit(progress(totalBytes, 0.92f, MediaModelDownloadPhase.VALIDATING))
+            if (!zip.isFile || zip.length() != archive.sizeBytes) {
+                throw IllegalStateException("Incomplete download")
+            }
+            if (!MediaModelManager.sha256(zip).equals(archive.sha256, ignoreCase = true)) {
+                throw IllegalStateException("Checksum mismatch: ${zip.name}")
+            }
+            SafeZipExtractor.extractFolder(
+                zip = zip,
+                destRoot = dir.parentFile ?: throw IllegalStateException("Invalid install directory"),
+                folder = dir.name,
+                expectedFiles = asset.files.associate { it.relativePath to it.sizeBytes }
+            )
+        } catch (t: Throwable) {
+            MediaModelManager.cleanupIncomplete(context, asset)
+            throw t
+        }
+        zip.delete()
+        when (val validation = MediaModelManager.validate(context, asset)) {
+            is MediaModelValidationResult.Installed -> emit(progress(totalBytes, 1f, MediaModelDownloadPhase.COMPLETED))
+            is MediaModelValidationResult.ChecksumMismatch ->
+                throw IllegalStateException("Checksum mismatch: ${validation.relativePath}")
+            is MediaModelValidationResult.Incomplete -> throw IllegalStateException("Incomplete download")
+            is MediaModelValidationResult.Missing ->
+                throw IllegalStateException("Missing model files: ${validation.missingPaths.joinToString()}")
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun downloadFiles(asset: DownloadableMediaAsset): Flow<MediaModelDownloadProgress> = flow {
         val totalBytes = asset.files.sumOf { it.sizeBytes }.coerceAtLeast(asset.estimatedBytes)
         val dir = MediaModelManager.modelDir(context, asset).apply { mkdirs() }
         val startedAt = System.currentTimeMillis()
@@ -281,5 +410,6 @@ class MediaAssetDownloader(private val context: Context) {
         asset.files.forEach { file ->
             Downloader.cancelDownload("${asset.id}:${file.relativePath}")
         }
+        if (asset.archive != null) Downloader.cancelDownload("${asset.id}:archive")
     }
 }

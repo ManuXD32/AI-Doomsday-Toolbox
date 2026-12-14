@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_r41_access_label">Model file access</string>
+    <string name="llm_r41_repack_label">Weight repacking</string>
+    <string name="llm_r41_auto">Auto</string>
+    <string name="llm_r41_on">On</string>
+    <string name="llm_r41_off">Off</string>
+    <string name="llm_r41_repack_help">Auto turns repacking off when the model is larger than the free RAM, since repacking copies weights into memory.</string>
+    <string name="llm_r41_direct_io_label">Expert cache direct I/O</string>
+    <string name="llm_r41_direct_io_help">Reads experts for the cache straight from storage. Only used when the MoE cache is active; Auto lets the engine choose.</string>
+    <string name="llm_r41_diag_title">Diagnostics (slow)</string>
+    <string name="llm_r41_diag_npu">NPU operation profile</string>
+    <string name="llm_r41_diag_sched">Scheduler debug log</string>
+    <string name="llm_r41_diag_help">Leave these off for normal use: they slow generation and write large logs.</string>
+</resources>

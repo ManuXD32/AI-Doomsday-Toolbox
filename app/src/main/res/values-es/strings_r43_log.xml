@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_r43_log_trace">Traza (4)</string>
+    <string name="llm_r43_diag_npu_verbose">Registro detallado de la NPU</string>
+    <string name="llm_r43_diag_npu_verbose_hint">Para diagnosticar fallos de sesión de la NPU. Muy detallado: también sube el nivel de registro a Depuración (5).</string>
+</resources>

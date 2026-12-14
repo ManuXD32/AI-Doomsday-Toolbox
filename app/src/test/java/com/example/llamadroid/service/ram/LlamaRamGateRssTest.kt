@@ -30,4 +30,16 @@ class LlamaRamGateRssTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun unlockedMmapPagesAreNotSubtracted() {
+        // P12 Qwen4: ~5.7 GB mapped expert pages, nothing mlocked, MemAvailable 7.4 GB.
+        val status = "RssAnon:\t 900000 kB\nRssFile:\t 5700000 kB\nVmLck:\t 0 kB\n"
+        assertEquals(0L, LlamaRamGate.nonPageableFileBytes(status))
+    }
+
+    @Test fun mlockedPagesAreSubtractedCappedByRssFile() {
+        assertEquals(2000L * 1024L, LlamaRamGate.nonPageableFileBytes("RssFile:\t 5000 kB\nVmLck:\t 2000 kB\n"))
+        assertEquals(1000L * 1024L, LlamaRamGate.nonPageableFileBytes("RssFile:\t 1000 kB\nVmLck:\t 2000 kB\n"))
+        assertEquals(0L, LlamaRamGate.nonPageableFileBytes("RssFile:\t 1000 kB\n"))
+    }
 }

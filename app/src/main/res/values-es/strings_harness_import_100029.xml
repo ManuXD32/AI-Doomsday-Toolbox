@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_import_section">O trae un proyecto existente</string>
+    <string name="harness_import_folder">Importar carpeta</string>
+    <string name="harness_import_zip">Importar zip</string>
+    <string name="harness_import_clone">Clonar repositorio git</string>
+    <string name="harness_import_clone_title">Clonar repositorio git</string>
+    <string name="harness_import_clone_url">URL del repositorio (https)</string>
+    <string name="harness_import_clone_branch">Rama (opcional)</string>
+    <string name="harness_import_clone_hint">Solo se admiten URL https de repositorios públicos. No pongas usuario ni token en la URL. No se ejecutan submódulos ni hooks del repositorio.</string>
+    <string name="harness_import_clone_start">Clonar</string>
+    <string name="harness_import_progress_title">Importando proyecto</string>
+    <string name="harness_import_phase_preparing">Preparando</string>
+    <string name="harness_import_phase_copying">Copiando archivos</string>
+    <string name="harness_import_phase_extracting">Extrayendo archivo</string>
+    <string name="harness_import_phase_cloning">Clonando repositorio</string>
+    <string name="harness_import_phase_finalizing">Creando el proyecto</string>
+    <string name="harness_import_progress_counts">Entradas: %1$d, tamaño: %2$s</string>
+    <string name="harness_import_cancel_note">Cancelar elimina todo lo copiado hasta ahora.</string>
+    <string name="harness_import_error_title">Falló la importación</string>
+    <string name="harness_import_error_url">La URL del repositorio no es válida.</string>
+    <string name="harness_import_error_scheme">Solo se pueden clonar URL https.</string>
+    <string name="harness_import_error_credentials">Quita el usuario o token de la URL. Los repositorios privados no se admiten.</string>
+    <string name="harness_import_error_branch">El nombre de la rama no es válido.</string>
+    <string name="harness_import_error_unsafe">El origen contiene una ruta, enlace o archivo especial inseguro, por lo que no se importó.</string>
+    <string name="harness_import_error_limits">El origen es demasiado grande o tiene demasiados archivos para importarlo.</string>
+    <string name="harness_import_error_zip">No se pudo leer el archivo zip.</string>
+    <string name="harness_import_error_source">No se pudo leer el origen seleccionado.</string>
+    <string name="harness_import_error_git_missing">Git no está instalado en el entorno Debian. Instálalo desde el terminal de recuperación con apt y vuelve a intentarlo.</string>
+    <string name="harness_import_error_git_auth">El repositorio requiere autenticación. Solo se pueden clonar repositorios públicos.</string>
+    <string name="harness_import_error_git_branch">Esa rama no existe en el repositorio.</string>
+    <string name="harness_import_error_git_not_found">No se encontró el repositorio.</string>
+    <string name="harness_import_error_git_network">No se pudo conectar con el repositorio. Revisa la conexión y vuelve a intentarlo.</string>
+    <string name="harness_import_error_git_timeout">La clonación tardó demasiado y se detuvo.</string>
+    <string name="harness_import_error_generic">No se pudo importar el proyecto. No se añadió nada.</string>
+</resources>

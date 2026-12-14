@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_library_error_artifact_discard_leftovers">Se descartó la descarga, pero no se pudieron eliminar algunos archivos sobrantes o carpetas vacías. Inténtalo de nuevo.</string>
+</resources>

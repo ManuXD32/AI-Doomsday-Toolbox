@@ -27,7 +27,7 @@ import java.io.InputStreamReader
 /**
  * Foreground service for WhisperCPP audio transcription
  */
-class WhisperService : Service() {
+class WhisperService : com.example.llamadroid.util.LocalizedService() {
     
     private val binder = WhisperBinder()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -138,6 +138,7 @@ class WhisperService : Service() {
      */
     suspend fun transcribe(config: WhisperConfig): Result<WhisperResult> =
         transcriptionMutex.withLock {
+            AiJobActivityTracker.track {
             withContext(Dispatchers.IO) {
                 val runId = "${System.currentTimeMillis()}_${System.nanoTime()}"
                 val wavFile = File(cacheDir, "whisper_input_$runId.wav")
@@ -414,6 +415,7 @@ class WhisperService : Service() {
                         .forEach { it.delete() }
                     finishForegroundTask()
                 }
+            }
             }
         }
     

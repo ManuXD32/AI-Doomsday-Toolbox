@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -86,18 +87,21 @@ class NativeHarnessSessionAddressTest {
         })
         val client = RecordingHarnessClient().apply {
             nextResult = HarnessRpcResult.Success(buildJsonObject {
-                putJsonArray("entries") {
-                    add(buildJsonObject {
-                        put("kind", "child")
-                        put("id", "child")
-                        put("mode", "continuable")
-                    })
+                put("kind", "sequenced")
+                putJsonObject("values") {
+                    putJsonArray("subagentCatalog") {
+                        add(buildJsonObject {
+                            put("id", "child")
+                            put("mode", "continuable")
+                        })
+                    }
                 }
             })
         }
         val resolved = store.ensureRoutable(client, "child")
         assertEquals("continuable", resolved?.mode)
-        assertEquals("list", client.lastMethod)
+        assertEquals("session", client.lastNamespace)
+        assertEquals("projections", client.lastMethod)
     }
 
     @Test
@@ -110,12 +114,14 @@ class NativeHarnessSessionAddressTest {
         assertTrue(promptNativeHarnessSession(client, address, content, "steer", "UTC") is HarnessRpcResult.Success)
         assertEquals("subagents", client.lastNamespace)
         assertEquals("prompt", client.lastMethod)
-        assertEquals("parent", client.lastArgs?.get("parentSessionId")?.jsonPrimitive?.content)
-        assertEquals("child", client.lastArgs?.get("childSessionId")?.jsonPrimitive?.content)
-        assertNull(client.lastArgs?.get("request"))
+        val request = client.lastArgs?.get("request")?.jsonObject
+        assertEquals("child", request?.get("childSessionId")?.jsonPrimitive?.content)
+        assertNull(request?.get("parentSessionId"))
+        assertNull(request?.get("mode"))
         assertTrue(cancelNativeHarnessSession(client, address) is HarnessRpcResult.Success)
-        assertEquals("interruptByParent", client.lastMethod)
-        assertEquals("continuable", client.lastArgs?.get("mode")?.jsonPrimitive?.content)
+        assertEquals("interruptByUser", client.lastMethod)
+        assertEquals("child", client.lastArgs?.get("childSessionId")?.jsonPrimitive?.content)
+        assertNull(client.lastArgs?.get("parentSessionId"))
     }
 
     @Test
@@ -126,8 +132,7 @@ class NativeHarnessSessionAddressTest {
         val prompt = promptNativeHarnessSession(client, address, content, "queue", "UTC")
         assertEquals("SUBAGENTS_READ_ONLY", (prompt as HarnessRpcResult.Failure).error.code)
         assertTrue(cancelNativeHarnessSession(client, address) is HarnessRpcResult.Success)
-        assertEquals("interruptByParent", client.lastMethod)
-        assertEquals("continuable", client.lastArgs?.get("mode")?.jsonPrimitive?.content)
+        assertEquals("interruptByUser", client.lastMethod)
     }
 
     @Test

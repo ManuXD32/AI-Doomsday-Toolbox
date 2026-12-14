@@ -39,7 +39,7 @@ data class AdventureGenerationFailure(
     val wasWorldBuild: Boolean
 )
 
-class AdventureForegroundService : Service() {
+class AdventureForegroundService : com.example.llamadroid.util.LocalizedService() {
 
     companion object {
         private const val TAG = "AdventureForegroundService"

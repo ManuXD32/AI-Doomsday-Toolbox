@@ -70,7 +70,7 @@ class HarnessInstallationLifecycleTest {
         }
         AppDatabase.closeInstance()
         database = AppDatabase.getDatabase(context)
-        files = HarnessInstallationFiles(context) { captured, stageId, progress ->
+        files = HarnessInstallationFiles(context, prepareStage = { captured, stageId, progress ->
             preparedStage = stageId
             progress("ROOTFS_EXTRACT")
             beforePreparation()
@@ -90,7 +90,7 @@ class HarnessInstallationLifecycleTest {
                 HarnessRuntimePaths.harnessHome(scoped).apply { mkdirs() },
                 runtime.resolve("tmp").apply { mkdirs() }, runtime.resolve("run").apply { mkdirs() },
                 runtime.resolve("resolv.conf"))
-        }
+        })
         manager = HarnessInstallationManager(context, database, files)
         manager.ready()
     }

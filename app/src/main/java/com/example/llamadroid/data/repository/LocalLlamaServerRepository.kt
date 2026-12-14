@@ -119,7 +119,9 @@ class LocalLlamaServerRepository(
                 "MANAGED_CARD_MISSING", context.getString(R.string.managed_llama_card_missing))
             val newName = name?.trim()?.takeIf(String::isNotBlank) ?: card.name
             val newPort = port ?: card.port
-            val finalProfile = profile.copy(serverPort = newPort)
+            // The Edit form round-trips launch-time flags; collapse duplicates so they never accumulate.
+            val finalProfile = profile.copy(
+                serverPort = newPort, customFlags = collapseEasyServerFlags(profile.customFlags))
             val existing = commandDao.getGeneralCommandById(card.savedCommandId)
             val plan = if (existing == null) PresetEditPlan.COPY_ON_WRITE
             else presetEditPlan(cardDao.countOtherCardsUsingPreset(existing.id, card.id))

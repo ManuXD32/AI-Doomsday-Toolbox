@@ -213,7 +213,7 @@ data class SdArtifactInspection(
     }.toString()
 
     companion object {
-        const val CURRENT_INSPECTION_VERSION: Int = 2
+        const val CURRENT_INSPECTION_VERSION: Int = 3
         const val MAX_PERSISTED_WARNINGS: Int = 32
         const val MAX_PERSISTED_METADATA: Int = 64
         const val MAX_PERSISTED_PREFIXES: Int = 64

@@ -165,4 +165,14 @@ class NativeChatKvCacheStoreKeysTest {
         assertEquals(0L, store.sizeBytes(pet))
         assertEquals(0L, store.sizeBytes(KvCacheKey.Chat(1)))
     }
+
+    @Test
+    fun `fingerprint input keys on the effective engine`() {
+        fun binary(profileEngine: String?, global: String?) = NativeChatKvCacheStore.fingerprintInput(
+            LlamaServerLaunchProfile(nativeBinarySelection = profileEngine), null, 4096, "", global
+        ).binary
+        assertEquals("cpu_dotprod", binary(null, "cpu_dotprod"))
+        assertEquals("cpu_armv9", binary("cpu_armv9", "cpu_dotprod"))
+        assertEquals("auto", binary(null, null))
+    }
 }

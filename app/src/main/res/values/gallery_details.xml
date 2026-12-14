@@ -12,5 +12,8 @@
     <string name="gallery_details_distributed_no">Distributed: No</string>
     <string name="gallery_details_distributed_unknown">Distributed: Unknown</string>
     <string name="gallery_details_compress_transfers">Compressed layer transfers</string>
+    <string name="gallery_details_key_settings_label">Key settings</string>
+    <string name="gallery_details_key_settings_value">Steps %1$s · CFG %2$s · Sampler %3$s</string>
+    <string name="gallery_details_key_settings_lora">LoRA %1$s</string>
     <string name="gallery_details_lora_value">%1$s (strength %2$s)</string>
 </resources>

@@ -15,7 +15,9 @@ data class SdProgressSnapshot(
     val phase: SdProgressPhase = SdProgressPhase.DIFFUSION,
     val isIndeterminate: Boolean = false,
     val detailPassIndex: Int = 0,
-    val detailPassCount: Int = 1
+    val detailPassCount: Int = 1,
+    /** True once ADetailer reported zero detected regions: the output equals the input. */
+    val noDetections: Boolean = false
 )
 
 enum class SdProgressPhase {
@@ -37,6 +39,9 @@ enum class SdProgressPhase {
 
     val isVae: Boolean
         get() = this == VAE_ENCODING || this == VAE_DECODING
+
+    val isPostSampling: Boolean
+        get() = this == VAE_DECODING || this == COMPOSITING || this == SAVING
 }
 
 /**
@@ -49,7 +54,11 @@ enum class SdProgressPhase {
 class SdProgressTracker(
     private val totalStepsHint: Int,
     private val startedAtMs: Long,
-    private val smoothingWindow: Int = 5
+    private val smoothingWindow: Int = 5,
+    /** True for `-M dgl` runs: passes are counted from `sampling started` lines and ADetailer detections. */
+    private val isDgl: Boolean = false,
+    /** Sampling passes known before the run (Wan2.2 high/low split = 2); more are discovered from the log. */
+    expectedSamplingPasses: Int = 1
 ) {
     private var nativeCurrentStep = 0
     private var nativeTotalSteps = totalStepsHint.coerceAtLeast(1)
@@ -59,17 +68,25 @@ class SdProgressTracker(
     private var lastSnapshot: SdProgressSnapshot? = null
     private var estimatedCompletionAtMs: Long? = null
     private var activePhase = SdProgressPhase.PREPARING
-    private var detectedDetailPasses = 1
+    private var detectedDetailPasses = expectedSamplingPasses.coerceAtLeast(1)
+    private var dglSamplingStarts = 0
     private var currentDetailPassIndex = 0
     private var samplingPassCompleted = false
     private var lastOverallProgress = 0f
+    private var noDetections = false
 
     @Synchronized
     fun update(line: String, nowMs: Long): SdProgressSnapshot? {
         val normalized = line.lowercase()
 
         DETECTED_OBJECTS_REGEX.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { count ->
-            detectedDetailPasses = count.coerceAtLeast(1)
+            if (count == 0) noDetections = true
+            // In DGL the generation pass (if any) already ran: total = samplings so far + one per region.
+            detectedDetailPasses = if (isDgl || dglSamplingStarts > 0) {
+                (dglSamplingStarts + count).coerceAtLeast(1)
+            } else {
+                count.coerceAtLeast(1)
+            }
             currentDetailPassIndex = currentDetailPassIndex.coerceAtMost(detectedDetailPasses - 1)
         }
 
@@ -82,7 +99,13 @@ class SdProgressTracker(
             advanceDetailPass()
         }
 
+        SAMPLING_STARTED_REGEX.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { steps ->
+            return startSamplingPass(steps)
+        }
+
         parseSamplingProgress(line)?.let { (currentStep, totalSteps) ->
+            // A late-flushed final N/N bar must not wipe the decode/composite/save stage label.
+            if (activePhase.isPostSampling && currentStep >= totalSteps && currentStep <= lastObservedStep) return null
             if (samplingPassCompleted && currentStep <= lastObservedStep) {
                 advanceDetailPass()
             }
@@ -109,6 +132,27 @@ class SdProgressTracker(
 
     @Synchronized
     fun currentSnapshot(): SdProgressSnapshot? = lastSnapshot
+
+    /** DGL master log `sampling started: method=..., steps=N`: one more pass (pass k of n) with its own step bar. */
+    private fun startSamplingPass(steps: Int): SdProgressSnapshot {
+        dglSamplingStarts += 1
+        detectedDetailPasses = max(detectedDetailPasses, dglSamplingStarts)
+        currentDetailPassIndex = (dglSamplingStarts - 1).coerceIn(0, detectedDetailPasses - 1)
+        samplingPassCompleted = false
+        nativeCurrentStep = 0
+        nativeTotalSteps = steps.coerceAtLeast(1)
+        lastObservedStep = 0
+        lastObservedTimestampMs = null
+        estimatedCompletionAtMs = null
+        activePhase = SdProgressPhase.DIFFUSION
+        return publishSnapshot(
+            phase = SdProgressPhase.DIFFUSION,
+            progress = aggregatePassProgress(DIFFUSION_START),
+            iterationSeconds = recentIterationSeconds.takeIf { it.isNotEmpty() }?.average(),
+            etaSeconds = null,
+            isIndeterminate = true
+        )
+    }
 
     private fun buildDiffusionSnapshot(
         currentStep: Int,
@@ -197,7 +241,8 @@ class SdProgressTracker(
             phase = phase,
             isIndeterminate = isIndeterminate,
             detailPassIndex = currentDetailPassIndex,
-            detailPassCount = detectedDetailPasses
+            detailPassCount = detectedDetailPasses,
+            noDetections = noDetections
         ).also { lastSnapshot = it }
     }
 
@@ -221,6 +266,7 @@ class SdProgressTracker(
 
     private fun recognizePhase(line: String): SdProgressPhase? {
         val normalized = line.lowercase()
+        val tensorLoadPhase = TENSOR_LOAD_REGEX.find(line)?.let { phaseForTensorFile(it.groupValues[1]) }
         return when {
             SAVE_RESULT_REGEX.containsMatchIn(line) || IMAGES_SAVED_REGEX.containsMatchIn(line) ->
                 SdProgressPhase.SAVING
@@ -235,6 +281,7 @@ class SdProgressTracker(
                 "loading text encoder" in normalized -> SdProgressPhase.LOADING_TEXT_ENCODERS
             "loading lora" in normalized || "applying lora" in normalized ->
                 SdProgressPhase.LOADING_LORAS
+            tensorLoadPhase != null -> tensorLoadPhase
             "loading model from" in normalized ||
                 "loading diffusion model from" in normalized -> SdProgressPhase.LOADING_MODEL
             DECODING_LATENTS_REGEX.containsMatchIn(line) ||
@@ -249,6 +296,18 @@ class SdProgressTracker(
                 SdProgressPhase.CONDITIONING
             DETECTED_OBJECTS_REGEX.containsMatchIn(line) -> SdProgressPhase.PREPARING
             else -> null
+        }
+    }
+
+    /** DGL logs `loading N/M tensors from <file>` without a component name; infer it from the file name. */
+    private fun phaseForTensorFile(path: String): SdProgressPhase {
+        val name = path.substringAfterLast('/').lowercase()
+        return when {
+            "lora" in name -> SdProgressPhase.LOADING_LORAS
+            "vae" in name || "taesd" in name || "tae_" in name -> SdProgressPhase.LOADING_VAE
+            listOf("clip", "t5", "umt5", "text_enc", "llm", "qwen2", "gemma").any { it in name } ->
+                SdProgressPhase.LOADING_TEXT_ENCODERS
+            else -> SdProgressPhase.LOADING_MODEL
         }
     }
 
@@ -295,6 +354,8 @@ class SdProgressTracker(
         private val DETECTED_OBJECTS_REGEX = Regex("""ADetailer detected\s+(\d+)\s+object""", RegexOption.IGNORE_CASE)
         private val ADETAILER_APPLIED_REGEX = Regex("""ADetailer applied\s+\d+\s+mask""", RegexOption.IGNORE_CASE)
         private val DECODING_LATENTS_REGEX = Regex("""\bdecoding\s+\d+\s+latents?\b""", RegexOption.IGNORE_CASE)
+        private val SAMPLING_STARTED_REGEX = Regex("""\bsampling started: method=\S+?, steps=(\d+)""", RegexOption.IGNORE_CASE)
+        private val TENSOR_LOAD_REGEX = Regex("""\bloading \d+/\d+ tensors from (.+)""", RegexOption.IGNORE_CASE)
         private val SAMPLING_COMPLETED_REGEX = Regex("""\bsampling completed\b""", RegexOption.IGNORE_CASE)
         private val SAVE_RESULT_REGEX = Regex("""\bsave result image\b""", RegexOption.IGNORE_CASE)
         private val IMAGES_SAVED_REGEX = Regex("""\b\d+/\d+\s+images? saved\b""", RegexOption.IGNORE_CASE)

@@ -1,5 +1,6 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
@@ -33,6 +34,7 @@ enum class HarnessRuntimeStatus {
 }
 
 /** Metadata-only runtime journal row. Content, prompts, and tool payloads are excluded. */
+@Immutable
 data class HarnessRuntimeDiagnosticUi(
     val id: String,
     val timestampMs: Long,
@@ -44,6 +46,7 @@ data class HarnessRuntimeDiagnosticUi(
     val connectionMetadata: String? = null,
 )
 
+@Immutable
 data class HarnessRuntimeUiState(
     val status: HarnessRuntimeStatus = HarnessRuntimeStatus.STOPPED,
     val detail: String? = null,
@@ -61,12 +64,15 @@ data class HarnessRuntimeUiState(
     val diagnosticsLastUpdatedMs: Long? = null
 )
 
+@Immutable
 data class HarnessSessionUiState(
     val id: String,
     val title: String,
     val projectFolder: String,
     val backendLabel: String,
     val lastActivityLabel: String? = null,
+    /** Epoch millis of the last Harness update, for drawer date groups and relative times. */
+    val updatedAtMs: Long? = null,
     val unreadCount: Int = 0,
     val isSelected: Boolean = false,
     val isRunning: Boolean = false,
@@ -77,17 +83,12 @@ data class HarnessSessionUiState(
     val canUnarchive: Boolean = false
 )
 
-data class HarnessSessionSearchResultUi(
-    val sessionId: String,
-    val title: String,
-    val snippet: String
-)
-
 enum class HarnessPromptMode {
     QUEUE,
     STEER
 }
 
+@Immutable
 data class HarnessQueueItemUi(
     val id: String,
     /** Bounded user-facing preview; durable content stays in the Host projection. */
@@ -101,12 +102,23 @@ data class HarnessQueueItemUi(
     val canSteer: Boolean = true
 )
 
+@Immutable
 data class HarnessCommandUi(
     val name: String,
-    val description: String? = null
+    val description: String? = null,
+    /** `input.hint` from `commands/list`; a command with a hint needs arguments, so tapping inserts it. */
+    val hint: String? = null,
+)
+
+/** Session `plan` projection: whether plan mode is on and how many plan reviews wait. */
+@Immutable
+data class HarnessPlanModeUiState(
+    val active: Boolean = false,
+    val pending: Int = 0,
 )
 
 /** Bounded in-memory history for model-run shell commands in the selected Session. */
+@Immutable
 data class HarnessCommandHistoryUiState(
     val runs: List<HarnessCommandRunUi> = emptyList(),
     val isLoading: Boolean = false,
@@ -123,6 +135,7 @@ enum class HarnessCommandRunStatus {
     FAILED,
 }
 
+@Immutable
 data class HarnessCommandRunUi(
     val id: String,
     val command: String,
@@ -136,6 +149,7 @@ data class HarnessCommandRunUi(
     val outputTruncated: Boolean = false,
 )
 
+@Immutable
 data class HarnessAttachmentUi(
     val id: String,
     val label: String,
@@ -145,6 +159,7 @@ data class HarnessAttachmentUi(
 )
 
 /** Provider-reported token accounting retained for session and turn summaries. */
+@Immutable
 data class HarnessContextPressureUi(
     val pressureTokens: Long? = null,
     val projectedTokens: Long? = null,
@@ -161,12 +176,14 @@ data class HarnessContextPressureUi(
         }
 }
 
+@Immutable
 data class HarnessContextBreakdownUi(
     val systemTokens: Long,
     val toolsTokens: Long,
     val messageTokens: Long
 )
 
+@Immutable
 data class HarnessSessionStatsUi(
     val turns: Long,
     val steps: Long,
@@ -178,12 +195,13 @@ data class HarnessSessionStatsUi(
     val decodeTokens: Long
 )
 
+@Immutable
 data class HarnessTokenUsageUi(
     val inputTokens: Long,
     val outputTokens: Long,
     val cacheReadTokens: Long = 0,
     val cacheWriteTokens: Long = 0,
-    /** True only when the provider supplied both cache buckets for this projection. */
+    /** True when the provider supplied the cache-read bucket; a missing cache-write bucket counts as 0. */
     val cacheMetricsKnown: Boolean = false,
     val reasoningTokens: Long? = null,
     val totalTokens: Long? = null,
@@ -198,7 +216,7 @@ data class HarnessTokenUsageUi(
     val cacheHitPercent: Int?
         get() {
             if (!cacheMetricsKnown) return null
-            val promptTokens = inputTokens + cacheReadTokens
+            val promptTokens = billedInputTokens
             if (promptTokens <= 0L) return null
             return ((cacheReadTokens.toDouble() * 100.0) / promptTokens)
                 .roundToInt()
@@ -217,6 +235,7 @@ enum class HarnessTranscriptRole {
     THINKING
 }
 
+@Immutable
 data class HarnessTranscriptItem(
     val id: String,
     val role: HarnessTranscriptRole,
@@ -227,10 +246,17 @@ data class HarnessTranscriptItem(
     val label: String? = null,
     val isStreaming: Boolean = false,
     val isExpandable: Boolean = false,
-    val isExpanded: Boolean = false
+    val isExpanded: Boolean = false,
+    /** Non-null for a stopped/interrupted attempt: rendered as a small marker, never as event fields. */
+    val marker: HarnessTranscriptMarker? = null,
+    /** Turn number of an assistant attempt, used to hide an interrupted marker after a successful retry. */
+    val attemptTurn: Long? = null
 )
 
+enum class HarnessTranscriptMarker { STOPPED, INTERRUPTED }
+
 /** One bounded on-demand detail page for the structured transcript card. */
+@Immutable
 data class HarnessStructuredTranscriptDetailUiState(
     val generation: Long = 0L,
     val itemId: String? = null,
@@ -243,6 +269,7 @@ enum class HarnessFeedbackRating(val wireValue: String) {
     NEGATIVE("negative")
 }
 
+@Immutable
 data class HarnessMessageFeedbackUi(
     val rating: HarnessFeedbackRating,
     val version: String,
@@ -250,6 +277,7 @@ data class HarnessMessageFeedbackUi(
     val category: String? = null
 )
 
+@Immutable
 data class HarnessQuestionUi(
     val id: String,
     val title: String,
@@ -259,6 +287,7 @@ data class HarnessQuestionUi(
     val multiSelect: Boolean = false
 )
 
+@Immutable
 data class HarnessApprovalUi(
     val id: String,
     val title: String,
@@ -267,6 +296,7 @@ data class HarnessApprovalUi(
     val detail: String? = null
 )
 
+@Immutable
 data class HarnessPlanUi(
     val id: String,
     val title: String,
@@ -278,6 +308,7 @@ data class HarnessPlanUi(
 )
 
 /** Durable goal projection plus the process-local activation edge. */
+@Immutable
 data class HarnessGoalUi(
     val id: String,
     val revision: Int,
@@ -289,6 +320,7 @@ data class HarnessGoalUi(
     val activation: String = "disarmed"
 )
 
+@Immutable
 data class HarnessProviderOption(
     val id: String,
     val name: String,
@@ -320,6 +352,7 @@ data class HarnessProviderOption(
     val modelErrorCodes: Map<String, String?> = emptyMap(),
 )
 
+@Immutable
 data class HarnessModelBackendLimitsUi(
     val backend: String? = null,
     val requestedBackend: String? = null,
@@ -329,12 +362,14 @@ data class HarnessModelBackendLimitsUi(
     val autoChoseCpuForCapacity: Boolean = false,
 )
 
+@Immutable
 data class HarnessReasoningEffortUi(
     val id: String,
     val name: String,
     val description: String? = null
 )
 
+@Immutable
 data class HarnessModelCatalogFailureUi(
     val providerId: String,
     val providerName: String,
@@ -342,6 +377,7 @@ data class HarnessModelCatalogFailureUi(
 )
 
 /** One model advertised by an endpoint discovery request, before adoption. */
+@Immutable
 data class HarnessDiscoveredModelUi(
     val id: String,
     val name: String? = null,
@@ -351,6 +387,7 @@ data class HarnessDiscoveredModelUi(
 )
 
 /** Candidate state is kept in the form until the user explicitly adopts it. */
+@Immutable
 data class HarnessProviderDiscoveryUi(
     val candidates: List<HarnessDiscoveredModelUi> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
@@ -359,6 +396,18 @@ data class HarnessProviderDiscoveryUi(
     val hasRun: Boolean = false,
 )
 
+/** State of the one-step "connect provider" flow (discover, save with all models, refresh). */
+@Immutable
+data class HarnessProviderConnectUi(
+    val phase: Phase = Phase.IDLE,
+    val errorCode: String? = null,
+    val savedProviderId: String? = null,
+    val modelCount: Int = 0,
+) {
+    enum class Phase { IDLE, CONNECTING, SAVING, DONE, FAILED }
+}
+
+@Immutable
 data class HarnessProviderConfigUi(
     val id: String,
     val name: String,
@@ -376,6 +425,7 @@ data class HarnessProviderConfigUi(
     val discovery: HarnessProviderDiscoveryUi = HarnessProviderDiscoveryUi(),
 )
 
+@Immutable
 data class HarnessProviderUiState(
     val selectedProviderId: String? = null,
     val selectedModel: String? = null,
@@ -392,6 +442,8 @@ data class HarnessProviderUiState(
     val customProviderProtocols: List<String> = emptyList(),
     /** Ephemeral discovery candidates for the unsaved custom-provider draft. */
     val customProviderDiscovery: HarnessProviderDiscoveryUi = HarnessProviderDiscoveryUi(),
+    /** Progress and outcome of [NativeHarnessUiAction.ConnectProvider]. */
+    val connect: HarnessProviderConnectUi = HarnessProviderConnectUi(),
     /** True while the dedicated Harness model editor is presented. */
     val modelEditorOpen: Boolean = false,
     val isCatalogLoading: Boolean = false,
@@ -400,7 +452,16 @@ data class HarnessProviderUiState(
     /** True while Android prepares an on-demand managed local model. */
     val isPreparingModel: Boolean = false,
     val preparingModelId: String? = null,
+    /** `providerId + NUL + modelId` of a picker selection that is queued or running; see [harnessModelKey]. */
+    val applyingModelKey: String? = null,
+    /** Reasoning effort being applied by the picker; [HARNESS_DEFAULT_EFFORT_TOKEN] stands for "provider default". */
+    val applyingEffort: String? = null,
+    /** Last models picked, newest first, capped by [HARNESS_RECENT_MODELS_LIMIT]. */
+    val recentModels: List<HarnessRecentModelUi> = emptyList(),
 )
+
+@Immutable
+data class HarnessRecentModelUi(val providerId: String, val modelId: String)
 
 enum class HarnessSchemaFieldType {
     TOGGLE,
@@ -411,6 +472,7 @@ enum class HarnessSchemaFieldType {
     JSON
 }
 
+@Immutable
 data class HarnessSchemaField(
     val key: String,
     val label: String,
@@ -429,6 +491,7 @@ data class HarnessSchemaField(
     val path: List<String> = emptyList()
 )
 
+@Immutable
 data class HarnessSchemaSection(
     val title: String,
     val description: String? = null,
@@ -436,6 +499,7 @@ data class HarnessSchemaSection(
 )
 
 /** Bounded Android editor for the redacted user layer returned by settings/describe. */
+@Immutable
 data class HarnessSettingsDocumentUi(
     val text: String,
     val canEdit: Boolean,
@@ -443,6 +507,7 @@ data class HarnessSettingsDocumentUi(
 )
 
 /** One executable capability exposed by the release-specific Harness manifest. */
+@Immutable
 data class HarnessCapabilityActionUi(
     val id: String,
     val title: String,
@@ -452,12 +517,14 @@ data class HarnessCapabilityActionUi(
     val requiresApproval: Boolean = false
 )
 
+@Immutable
 data class HarnessCapabilitySectionUi(
     val title: String,
     val description: String? = null,
     val actions: List<HarnessCapabilityActionUi> = emptyList()
 )
 
+@Immutable
 data class HarnessPluginUi(
     val id: String,
     val name: String,
@@ -484,6 +551,7 @@ data class HarnessPluginUi(
     val rows: List<HarnessPluginRowUi> = emptyList()
 )
 
+@Immutable
 data class HarnessPluginInventoryUi(
     val entryId: String,
     val moduleName: String,
@@ -493,6 +561,7 @@ data class HarnessPluginInventoryUi(
     val readOnlyReason: String? = null
 )
 
+@Immutable
 data class HarnessPluginRowUi(
     /** The row id declared by the bundle patch; it is display identity only. */
     val rowId: String,
@@ -506,6 +575,7 @@ data class HarnessPluginRowUi(
     val readOnlyReason: String? = null
 )
 
+@Immutable
 data class HarnessPluginInspectionUi(
     val spec: String,
     val accepted: Boolean,
@@ -517,6 +587,7 @@ data class HarnessPluginInspectionUi(
     val reason: String? = null
 )
 
+@Immutable
 data class HarnessPluginInstallUiState(
     val requestId: String? = null,
     val packageSpec: String? = null,
@@ -528,6 +599,7 @@ data class HarnessPluginInstallUiState(
     val restartRequired: Boolean = false
 )
 
+@Immutable
 data class HarnessSkillUi(
     val id: String,
     val name: String,
@@ -538,15 +610,18 @@ data class HarnessSkillUi(
     val canRemove: Boolean = false
 )
 
+@Immutable
 data class HarnessJobUi(
     val id: String,
     val title: String,
     val statusLabel: String,
     val detail: String? = null,
-    val canRead: Boolean = false,
-    val canKill: Boolean = false
+    val canKill: Boolean = false,
+    val startedAtMillis: Long? = null,
+    val finishedAtMillis: Long? = null,
 )
 
+@Immutable
 data class HarnessSubagentUi(
     val id: String,
     val title: String,
@@ -556,6 +631,7 @@ data class HarnessSubagentUi(
     val canInterrupt: Boolean = false
 )
 
+@Immutable
 data class HarnessSubagentUiState(
     val enabled: Boolean = true,
     val canConfigure: Boolean = false,
@@ -566,6 +642,7 @@ data class HarnessSubagentUiState(
     val children: List<HarnessSubagentUi> = emptyList()
 )
 
+@Immutable
 data class HarnessTrajectoryUiState(
     val actualDuration: Boolean = false,
     val actualTime: Boolean = false,
@@ -576,6 +653,7 @@ data class HarnessTrajectoryUiState(
     val isLoadingOlder: Boolean = false
 )
 
+@Immutable
 data class HarnessAgentPresetUi(
     val id: String,
     val trust: String,
@@ -585,15 +663,20 @@ data class HarnessAgentPresetUi(
     val broken: String? = null
 )
 
+@Immutable
 data class HarnessAgentPresetUiState(
     val presets: List<HarnessAgentPresetUi> = emptyList(),
     val authorable: Boolean = false,
-    val modeSelectionEnabled: Boolean = false,
+    /** App-wide choice of which preset new chats use (Models page). */
+    val toolsMode: com.example.llamadroid.harness.HarnessToolsMode = com.example.llamadroid.harness.HarnessToolsMode.AUTO,
+    /** Preset the selected session runs (`agentPreset` projection); null when unknown. */
+    val sessionPresetId: String? = null,
     val selectedPresetId: String? = null,
     val documentPreview: String? = null,
     val isLoading: Boolean = false
 )
 
+@Immutable
 data class HarnessWorkspaceGroupUi(
     val workspaceId: String,
     val path: String,
@@ -603,12 +686,14 @@ data class HarnessWorkspaceGroupUi(
     val updatedAt: String? = null
 )
 
+@Immutable
 data class HarnessWorkspaceManagerUiState(
     val workspaces: List<HarnessWorkspaceGroupUi> = emptyList(),
     val archivedSessionIds: Set<String> = emptySet(),
     val isLoading: Boolean = false
 )
 
+@Immutable
 data class HarnessCordisPackageUi(
     val packageId: String,
     val name: String,
@@ -617,6 +702,7 @@ data class HarnessCordisPackageUi(
     val hasClientHalf: Boolean
 )
 
+@Immutable
 data class HarnessCordisRunUi(
     val pluginRunId: String,
     val packageId: String,
@@ -627,6 +713,7 @@ data class HarnessCordisRunUi(
     val error: String? = null
 )
 
+@Immutable
 data class HarnessCordisPluginUi(
     val pluginId: String,
     val agentId: String,
@@ -637,12 +724,14 @@ data class HarnessCordisPluginUi(
     val latestRun: HarnessCordisRunUi? = null
 )
 
+@Immutable
 data class HarnessCordisUiState(
     val plugins: List<HarnessCordisPluginUi> = emptyList(),
     val isLoading: Boolean = false,
     val inspectedPluginId: String? = null
 )
 
+@Immutable
 data class HarnessExtensionsUiState(
     val plugins: List<HarnessPluginUi> = emptyList(),
     val pluginInventory: List<HarnessPluginInventoryUi> = emptyList(),
@@ -652,11 +741,14 @@ data class HarnessExtensionsUiState(
     val pluginInspection: HarnessPluginInspectionUi? = null,
     val skills: List<HarnessSkillUi> = emptyList(),
     val jobs: List<HarnessJobUi> = emptyList(),
+    /** Output of the one expanded background job (null when no row is expanded). */
+    val jobOutput: HarnessJobOutputUi? = null,
     val subagents: HarnessSubagentUiState = HarnessSubagentUiState(),
     val trajectory: HarnessTrajectoryUiState = HarnessTrajectoryUiState(),
     val cordis: HarnessCordisUiState = HarnessCordisUiState()
 )
 
+@Immutable
 data class HarnessWorkspaceUiState(
     val projectFolder: String = ".",
     val backendLabel: String = "Local",
@@ -665,6 +757,7 @@ data class HarnessWorkspaceUiState(
     val runStatusLabel: String? = null
 )
 
+@Immutable
 data class HarnessWebUiState(
     val available: Boolean = false,
     val title: String = "DeepSeek Harness Web UI",
@@ -672,12 +765,14 @@ data class HarnessWebUiState(
     val authenticated: Boolean = false
 )
 
+@Immutable
 data class HarnessPermissionOptionUi(
     val value: String,
     val name: String,
     val description: String? = null
 )
 
+@Immutable
 data class HarnessPermissionUiState(
     val currentValue: String? = null,
     val options: List<HarnessPermissionOptionUi> = emptyList(),
@@ -685,6 +780,7 @@ data class HarnessPermissionUiState(
     val isLoading: Boolean = false
 )
 
+@Immutable
 data class HarnessNoticeUi(
     val title: String? = null,
     val message: String? = null,
@@ -696,13 +792,11 @@ data class HarnessNoticeUi(
     val recoverable: Boolean = true
 )
 
+@Immutable
 data class NativeHarnessUiState(
     val runtime: HarnessRuntimeUiState = HarnessRuntimeUiState(),
     val sessions: List<HarnessSessionUiState> = emptyList(),
     val selectedSessionId: String? = null,
-    val sessionSearchQuery: String = "",
-    val sessionSearchResults: List<HarnessSessionSearchResultUi> = emptyList(),
-    val sessionSearchHasMore: Boolean = false,
     val transcript: List<HarnessTranscriptItem> = emptyList(),
     val structuredTranscript: List<NativeHarnessStructuredTranscriptItem> = emptyList(),
     val structuredDetail: HarnessStructuredTranscriptDetailUiState = HarnessStructuredTranscriptDetailUiState(),
@@ -716,6 +810,8 @@ data class NativeHarnessUiState(
     val canLoadOlderMessages: Boolean = false,
     val isLoadingOlderMessages: Boolean = false,
     val composerText: String = "",
+    /** In-memory per-session drafts of unselected sessions (never persisted or logged). */
+    val composerDrafts: Map<String, String> = emptyMap(),
     val composerMode: HarnessPromptMode = HarnessPromptMode.QUEUE,
     val attachments: List<HarnessAttachmentUi> = emptyList(),
     val queue: List<HarnessQueueItemUi> = emptyList(),
@@ -730,9 +826,13 @@ data class NativeHarnessUiState(
     val questions: List<HarnessQuestionUi> = emptyList(),
     val approvals: List<HarnessApprovalUi> = emptyList(),
     val plans: List<HarnessPlanUi> = emptyList(),
+    /** Pending questions/approvals/plans for every session (drawer "Needs you"). */
+    val sessionAttention: Map<String, HarnessSessionAttentionUi> = emptyMap(),
     val goal: HarnessGoalUi? = null,
     val provider: HarnessProviderUiState = HarnessProviderUiState(),
     val permission: HarnessPermissionUiState = HarnessPermissionUiState(),
+    val planMode: HarnessPlanModeUiState = HarnessPlanModeUiState(),
+    val subagents: com.example.llamadroid.harness.HarnessSubagentConfig = com.example.llamadroid.harness.HarnessSubagentConfig(),
     val settingsWritable: Boolean = false,
     val settingsHasDocument: Boolean = false,
     val settingsDocument: HarnessSettingsDocumentUi? = null,
@@ -749,8 +849,24 @@ data class NativeHarnessUiState(
     val notice: HarnessNoticeUi? = null
 )
 
+/** Per-session pending interaction counts; [previewTitle] is bounded to 120 characters. */
+@Immutable
+data class HarnessSessionAttentionUi(
+    val questions: Int = 0,
+    val approvals: Int = 0,
+    val plans: Int = 0,
+    val previewTitle: String? = null,
+) {
+    val total: Int get() = questions + approvals + plans
+}
+
 sealed interface NativeHarnessUiAction {
     data object DismissNotice : NativeHarnessUiAction
+    /** Creates a session in the active workspace and sends [text] as its first prompt. */
+    /** [projectId], when set, is the explicit project the session is created in (null = the active project). */
+    data class StartTask(val text: String, val projectId: String? = null) : NativeHarnessUiAction
+    /** Creates an empty chat in the explicit project [projectId], independent of the active project. */
+    data class CreateSessionIn(val projectId: String) : NativeHarnessUiAction
     data class LoadManagement(val area: HarnessManagementArea, val force: Boolean = false) : NativeHarnessUiAction
     data object StartRuntime : NativeHarnessUiAction
     data object StopRuntime : NativeHarnessUiAction
@@ -774,9 +890,9 @@ sealed interface NativeHarnessUiAction {
     data class DeleteSession(val sessionId: String) : NativeHarnessUiAction
     data class ArchiveSession(val sessionId: String) : NativeHarnessUiAction
     data class UnarchiveSession(val sessionId: String) : NativeHarnessUiAction
-    data class SearchSessions(val query: String) : NativeHarnessUiAction
     data object RefreshSessions : NativeHarnessUiAction
-    data class UpdateComposer(val text: String) : NativeHarnessUiAction
+    /** [sessionId] names the session the text belongs to; a late flush from a left session must not overwrite the new one. */
+    data class UpdateComposer(val text: String, val sessionId: String? = null) : NativeHarnessUiAction
     data class SetComposerMode(val mode: HarnessPromptMode) : NativeHarnessUiAction
     data object OpenAttachmentPicker : NativeHarnessUiAction
     data object OpenReferencePicker : NativeHarnessUiAction
@@ -829,17 +945,40 @@ sealed interface NativeHarnessUiAction {
     data object LoadOlderCommandHistory : NativeHarnessUiAction
     data class SelectProvider(val providerId: String) : NativeHarnessUiAction
     data class SelectModel(val modelName: String) : NativeHarnessUiAction
-    data class SelectSessionModel(val providerId: String, val modelId: String) : NativeHarnessUiAction
+    /**
+     * [sessionScoped] = true means [sessionId] is the session the UI displays (null = none, so the
+     * choice becomes the preferred model for the next session) instead of the raw selected session.
+     */
+    data class SelectSessionModel(
+        val providerId: String,
+        val modelId: String,
+        val sessionId: String? = null,
+        val sessionScoped: Boolean = false,
+    ) : NativeHarnessUiAction
+    /** Picker: persist an explicit context window for [modelId], then select it. */
+    data class SaveModelContextAndSelect(
+        val providerId: String,
+        val modelId: String,
+        val contextTokens: Long,
+        val sessionId: String? = null,
+        val sessionScoped: Boolean = false,
+    ) : NativeHarnessUiAction
     data object CreateProvider : NativeHarnessUiAction
     /** Creates a new `llm-pi-ai` route and stores an optional key separately. */
     data class CreateCustomProvider(val request: NativeHarnessCustomProviderRequest) : NativeHarnessUiAction
-    /** Discovers models from an unsaved provider draft using ephemeral credentials. */
-    data class DiscoverCustomProviderModels(val request: NativeHarnessCustomProviderRequest) : NativeHarnessUiAction
-    data object DismissCustomProviderModels : NativeHarnessUiAction
+    /** Discovers the draft, saves it with every found model and refreshes (see [HarnessProviderConnectUi]). */
+    data class ConnectProvider(
+        val request: NativeHarnessCustomProviderRequest,
+        val saveWithoutModels: Boolean = false,
+    ) : NativeHarnessUiAction
+    data object DismissProviderConnect : NativeHarnessUiAction
     data class EditProvider(val providerId: String) : NativeHarnessUiAction
     data class SaveProvider(val providerId: String) : NativeHarnessUiAction
     data class DeleteProvider(val providerId: String) : NativeHarnessUiAction
-    data class DiscoverProviderModels(val providerId: String) : NativeHarnessUiAction
+    /** [apiKey] is an optional transient key for a saved provider whose stored key the host cannot read; never persisted. */
+    data class DiscoverProviderModels(val providerId: String, val apiKey: String = "") : NativeHarnessUiAction {
+        override fun toString(): String = "DiscoverProviderModels(providerId=$providerId)"
+    }
     data class ToggleDiscoveredProviderModel(val providerId: String, val modelId: String) : NativeHarnessUiAction
     data class SetDiscoveredProviderModelsSelection(
         val providerId: String,
@@ -870,9 +1009,16 @@ sealed interface NativeHarnessUiAction {
     data class CancelProviderLogin(val providerId: String, val requestId: String) : NativeHarnessUiAction
     data class LogoutProvider(val providerId: String) : NativeHarnessUiAction
     data object RefreshModelCatalog : NativeHarnessUiAction
-    data class SelectReasoningEffort(val effortId: String?) : NativeHarnessUiAction
+    data class SelectReasoningEffort(
+        val effortId: String?,
+        val sessionId: String? = null,
+        val sessionScoped: Boolean = false,
+    ) : NativeHarnessUiAction
     data object RefreshPermissionCatalog : NativeHarnessUiAction
     data class SelectPermissionPreset(val value: String) : NativeHarnessUiAction
+    /** Runs `/plan` or `/plan off` through `commands/execute` (never through the composer draft). */
+    data class SetPlanMode(val enabled: Boolean) : NativeHarnessUiAction
+    data class SetSubagents(val enabled: Boolean, val limit: Int) : NativeHarnessUiAction
     data class InvokeCapability(val capabilityId: String, val arguments: Map<String, String>) : NativeHarnessUiAction
     data class SetThinkingEnabled(val enabled: Boolean) : NativeHarnessUiAction
     data class UpdateProviderSetting(val key: String, val value: String) : NativeHarnessUiAction
@@ -892,11 +1038,12 @@ sealed interface NativeHarnessUiAction {
     data object RefreshPlugins : NativeHarnessUiAction
     data object RefreshAgentPresets : NativeHarnessUiAction
     data class ReadAgentPreset(val presetId: String) : NativeHarnessUiAction
-    data class OpenAgentPresetDirectory(val presetId: String) : NativeHarnessUiAction
     data class DuplicateAgentPreset(val fromPresetId: String, val presetId: String, val name: String? = null) : NativeHarnessUiAction
     data class DeleteAgentPreset(val presetId: String) : NativeHarnessUiAction
     data class SetAgentPresetDefault(val presetId: String) : NativeHarnessUiAction
-    data class SetAgentPresetModeSelection(val enabled: Boolean) : NativeHarnessUiAction
+    data class SetHarnessToolsMode(val mode: com.example.llamadroid.harness.HarnessToolsMode) : NativeHarnessUiAction
+    /** Creates a new chat in the active project on the compact preset (offered when a locked chat's model is small). */
+    data object StartCompactChat : NativeHarnessUiAction
     data class SelectAgentPreset(val sessionId: String, val presetId: String) : NativeHarnessUiAction
     data object RefreshWorkspaces : NativeHarnessUiAction
     data class RenameWorkspace(val workspaceId: String, val title: String) : NativeHarnessUiAction
@@ -928,7 +1075,8 @@ sealed interface NativeHarnessUiAction {
     data class SetSkillEnabled(val skillId: String, val enabled: Boolean) : NativeHarnessUiAction
     data class RemoveSkill(val skillId: String) : NativeHarnessUiAction
     data object RefreshSkills : NativeHarnessUiAction
-    data class ReadJob(val jobId: String) : NativeHarnessUiAction
+    /** Follows one job's output; null stops following. */
+    data class FollowJob(val jobId: String?) : NativeHarnessUiAction
     data class KillJob(val jobId: String) : NativeHarnessUiAction
     data object RefreshJobs : NativeHarnessUiAction
     data class SetSubagentsEnabled(val enabled: Boolean) : NativeHarnessUiAction

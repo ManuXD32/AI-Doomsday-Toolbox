@@ -21,6 +21,8 @@ import com.example.llamadroid.ui.agent.harness.promptNativeHarnessSession
 import com.example.llamadroid.ui.agent.harness.string
 import com.example.llamadroid.ui.agent.harness.boolean
 import com.example.llamadroid.ui.agent.harness.jsonObjectOrNull
+import com.example.llamadroid.harness.HarnessToolsSettings
+import com.example.llamadroid.harness.applyToolsPreset
 import com.example.llamadroid.harness.client.HarnessCallPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -263,6 +265,11 @@ class DelegateHarnessDriver(context: Context, val runtimeId: String) : AutoClose
         })
         if (result is HarnessRpcResult.Failure) throw DelegationHarnessException(result.error.code,
             "The harness rejected the model selection (${result.error.code}).")
+        // The chat is still blank for a fresh thread, so the preset can follow the model's window; an adopted
+        // thread with turns answers `agent-preset/locked`, which applyToolsPreset ignores. Never fails the bind.
+        client.applyToolsPreset(
+            sessionId, HarnessToolsSettings.get(appContext).mode.value, binding.contextTokens,
+        )
     }
 
     /** `/permission workspace-write` (subagent decides, ask me) or `/permission danger-full-access`. */
@@ -621,7 +628,6 @@ class DelegateHarnessDriver(context: Context, val runtimeId: String) : AutoClose
                     client.followSession(buildJsonObject {
                         put("address", sessionWire(watch.sessionId))
                         put("maxMessages", 120)
-                        put("assistantStream", false)
                     }).collect { frame ->
                         failures = 0
                         watch.followLost = false

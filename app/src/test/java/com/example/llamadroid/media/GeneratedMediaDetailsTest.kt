@@ -76,4 +76,10 @@ class GeneratedMediaDetailsTest {
         assertEquals(MediaGalleryLocation.LOCAL, items.single { it.file.name == enabledNoServers.name }.location)
         assertEquals(MediaGalleryLocation.DISTRIBUTED, items.single { it.file.name == used.name }.location)
     }
+
+    @Test
+    fun keySettingsTextAppendsLoraOnlyWhenPresent() {
+        org.junit.Assert.assertEquals("Steps 20", generatedMediaKeySettingsText("Steps 20", null))
+        org.junit.Assert.assertEquals("Steps 20 · LoRA a", generatedMediaKeySettingsText("Steps 20", "LoRA a"))
+    }
 }

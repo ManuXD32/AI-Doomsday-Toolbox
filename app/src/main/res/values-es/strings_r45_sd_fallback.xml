@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_cpu_fallback_status">Ejecutando en CPU: %1$s</string>
+    <string name="sd_cpu_fallback_not_snapdragon">este teléfono no es un dispositivo Snapdragon compatible</string>
+    <string name="sd_cpu_fallback_module_missing">el motor acelerador seleccionado no está instalado</string>
+</resources>

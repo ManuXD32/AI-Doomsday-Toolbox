@@ -143,7 +143,11 @@ internal fun parseHarnessLlamaCapabilities(
         .orEmpty()
     return HarnessLlamaCapabilities(
         model = props?.let { firstText(it, "model_alias", "model", "model_path") },
-        contextLength = props?.let { positiveInt(it, "n_ctx", "context_length", "n_ctx_train") },
+        contextLength = props?.let {
+            // llama-server reports the per-slot window under default_generation_settings.n_ctx.
+            it.optJSONObject("default_generation_settings")?.let { settings -> positiveInt(settings, "n_ctx") }
+                ?: positiveInt(it, "n_ctx", "context_length", "n_ctx_train")
+        },
         maxTokens = props?.let {
             positiveInt(it, "n_predict", "max_tokens", "max_output_tokens", "max_completion_tokens")
         },

@@ -84,7 +84,11 @@ data class OnnxBackgroundRemovalRuntimeState(
     val durationMs: Long = 0L,
     val message: String? = null,
     val startedAtEpochMs: Long = 0L,
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+    /** Structured status so the UI process can re-localize [status] in its own locale (1-based item index). */
+    val itemNumber: Int = 0,
+    val sourceName: String? = null,
+    val stage: String? = null
 )
 
 @Serializable

@@ -563,6 +563,7 @@ private abstract class BaseRemoteSummaryClient(
             .readTimeout(if (timeoutMillis > 0) timeoutMillis else 0L, TimeUnit.MILLISECONDS)
             .writeTimeout(if (timeoutMillis > 0) timeoutMillis else 0L, TimeUnit.MILLISECONDS)
             .callTimeout(if (timeoutMillis > 0) timeoutMillis else 0L, TimeUnit.MILLISECONDS)
+            .addInterceptor(LlamaServerAuth.interceptor)
             .build()
     }
 

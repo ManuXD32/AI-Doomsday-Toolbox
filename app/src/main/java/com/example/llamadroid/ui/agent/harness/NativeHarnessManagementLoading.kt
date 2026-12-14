@@ -113,7 +113,7 @@ internal class NativeHarnessManagementLoader(
 /** Text input is synchronous and never queues behind network operations. */
 internal fun NativeHarnessUiState.withImmediateEdit(action: NativeHarnessUiAction): NativeHarnessUiState? = when (action) {
     NativeHarnessUiAction.DismissNotice -> copy(notice = null)
-    is NativeHarnessUiAction.UpdateComposer -> copy(composerText = action.text)
+    is NativeHarnessUiAction.UpdateComposer -> withComposerEdit(action.text, action.sessionId)
     is NativeHarnessUiAction.SetComposerMode -> copy(composerMode = action.mode)
     is NativeHarnessUiAction.UpdateCommandLine -> copy(commandLine = action.line)
     is NativeHarnessUiAction.UpdateTrajectorySearch -> copy(extensions = extensions.copy(

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_v2_risk_chip">Riesgo: %1$s</string>
+    <string name="harness_v2_activity_running">En curso</string>
+    <string name="harness_v2_activity_error">Falló</string>
+    <plurals name="harness_v2_more_requests">
+        <item quantity="one">+%1$d más en espera</item>
+        <item quantity="many">+%1$d más en espera</item>
+        <item quantity="other">+%1$d más en espera</item>
+    </plurals>
+</resources>

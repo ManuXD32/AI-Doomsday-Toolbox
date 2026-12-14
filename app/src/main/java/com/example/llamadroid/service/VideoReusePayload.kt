@@ -517,7 +517,11 @@ data class VideoReusePayload(
                 videoFamily = nested?.videoFamily ?: fallback.videoFamily,
                 videoVariant = nested?.videoVariant ?: fallback.videoVariant,
                 useTae = nested?.useTae ?: metadata.useTae
-            )
+            ).let { merged ->
+                // The LingBot caption format/JSON belongs to the LingBot family only.
+                if (merged.videoFamily == com.example.llamadroid.sd.SdVideoFamily.LINGBOT_VIDEO) merged
+                else merged.copy(promptFormat = null, lingBotPromptJson = null)
+            }
             return VideoReusePayload(
                 mode = metadata.modeEnum,
                 prompt = metadata.prompt,
@@ -780,7 +784,7 @@ object VideoReuseDraftAdapter {
         val draft = existingDraft?.let { JSONObject(it.toString()) } ?: JSONObject()
         val warnings = payload.warnings(verifiedSources)
         val modelPath = resolvedPayload.mainModelPath
-        val placement = parsePlacement(resolvedPayload.sdRuntimeBackendMode)
+        val placement = parsePlacement(SdPlacementPolicy.normalizeLegacyDevices(resolvedPayload.sdRuntimeBackendMode))
         draft.put("mode", if (resolvedPayload.mode == VideoGenerationMode.IMG2VID) 1 else 0)
         draft.put("model", modelPath)
         draft.put("prompt", resolvedPayload.prompt)
@@ -819,13 +823,15 @@ object VideoReuseDraftAdapter {
         draft.put("tePlacement", placement["te"] ?: "cpu")
         draft.put("diffusionPlacement", placement["diffusion"] ?: "cpu")
         draft.put("vaePlacement", placement["vae"] ?: "cpu")
+        // A recorded run does not tell whether vae=cpu was chosen by the user, so the flag is false unless a payload says so.
+        draft.put("vaePlacementExplicit", false)
         draft.put("sdParamsBackendMode", resolvedPayload.sdParamsBackendMode)
         draft.put("sdParamsBackendSpec", resolvedPayload.sdParamsBackendSpec)
-        draft.put("sdRuntimeBackendMode", resolvedPayload.sdRuntimeBackendMode)
+        draft.put("sdRuntimeBackendMode", SdPlacementPolicy.normalizeLegacyDevices(resolvedPayload.sdRuntimeBackendMode))
         draft.put("maxVramCpuGiB", resolvedPayload.maxVramCpuGiB)
         draft.put("reuseSdParamsBackendMode", resolvedPayload.sdParamsBackendMode)
         draft.put("reuseSdParamsBackendSpec", resolvedPayload.sdParamsBackendSpec)
-        draft.put("reuseSdRuntimeBackendMode", resolvedPayload.sdRuntimeBackendMode)
+        draft.put("reuseSdRuntimeBackendMode", SdPlacementPolicy.normalizeLegacyDevices(resolvedPayload.sdRuntimeBackendMode))
         draft.put("reuseMaxVramCpuGiB", resolvedPayload.maxVramCpuGiB)
         draft.put("videoAdvancedJson", runtime.toJsonString())
         draft.put("videoReuseSchemaVersion", resolvedPayload.schemaVersion)
@@ -917,8 +923,8 @@ object VideoReuseDraftAdapter {
             val sourceRuntime = payload.distributedRuntime
             draft.put("enabled", true)
             draft.put("placementMode", sourceRuntime.placementMode.name)
-            draft.put("backendSpec", sourceRuntime.backendSpec)
-            draft.put("paramsBackendSpec", sourceRuntime.paramsBackendSpec)
+            draft.put("backendSpec", SdPlacementPolicy.normalizeLegacyDevices(sourceRuntime.backendSpec))
+            draft.put("paramsBackendSpec", SdPlacementPolicy.normalizeLegacyDevices(sourceRuntime.paramsBackendSpec))
             draft.put("autoFit", sourceRuntime.autoFit)
             draft.put("maxVramEnabled", sourceRuntime.maxVramSpec.isNotBlank())
             draft.put("maxVramSpec", sourceRuntime.maxVramSpec)
@@ -927,8 +933,8 @@ object VideoReuseDraftAdapter {
             draft.put("distributedEnabled", true)
             draft.put("distributedRpcServers", sourceRuntime.rpcServers)
             draft.put("distributedPlacementMode", sourceRuntime.placementMode.name)
-            draft.put("distributedBackendSpec", sourceRuntime.backendSpec)
-            draft.put("distributedParamsBackendSpec", sourceRuntime.paramsBackendSpec)
+            draft.put("distributedBackendSpec", SdPlacementPolicy.normalizeLegacyDevices(sourceRuntime.backendSpec))
+            draft.put("distributedParamsBackendSpec", SdPlacementPolicy.normalizeLegacyDevices(sourceRuntime.paramsBackendSpec))
             draft.put("distributedAutoFit", sourceRuntime.autoFit)
             draft.put("distributedMaxVramSpec", sourceRuntime.maxVramSpec)
             draft.put("distributedSplitMode", sourceRuntime.splitMode.name)
@@ -1101,7 +1107,7 @@ object VideoReuseDraftAdapter {
     private fun payloadSeed(payload: VideoReusePayload): String =
         payload.runtimeOptions.seed.takeIf { it != -1L }?.toString() ?: "-1"
 
-    private val DEFAULT_LOCAL_PLACEMENTS = setOf("cpu", "auto", "vulkan0", "opencl0")
+    private val DEFAULT_LOCAL_PLACEMENTS = setOf("cpu", "auto", "vulkan0", "opencl", "opencl0")
 }
 
 fun validateDistributedRuntime(

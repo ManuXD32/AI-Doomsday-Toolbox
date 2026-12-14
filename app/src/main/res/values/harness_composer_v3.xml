@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_working_retrying">Retrying</string>
+    <string name="harness_working_prefill_percent">Preparing context %1$d%%</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="general_native_binary_available_gpu_engine">Disponible - motor GPU</string>
+    <string name="general_native_binary_available_npu_engine">Disponible - motor NPU</string>
+    <string name="llm_npu_session_failed">Este teléfono no pudo abrir la sesión NPU %1$d. Pon las sesiones NPU en 1 en la tarjeta Motor de este servidor.</string>
+</resources>

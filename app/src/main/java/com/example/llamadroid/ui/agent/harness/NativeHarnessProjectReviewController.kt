@@ -1,5 +1,6 @@
 package com.example.llamadroid.ui.agent.harness
 
+import com.example.llamadroid.harness.client.HarnessCallPolicy
 import com.example.llamadroid.harness.client.HarnessClient
 import com.example.llamadroid.harness.client.HarnessRpcResult
 import com.example.llamadroid.service.delegation.HarnessLatestPage
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -79,9 +81,11 @@ internal class NativeHarnessProjectReviewController(
             if (!isCurrentRequest(agentId, requestSerial)) return false
             val historyClosed = nativeHarnessHistoryClosed(records)
             val workflows = foldNativeHarnessWorkflows(records, historyClosed)
+            val schedules = readSchedules(client, agentId)
             if (!updateForRequest(agentId, requestSerial) { current ->
                 current.copy(
                     agentId = agentId,
+                    schedules = schedules ?: current.schedules,
                     workflows = workflows,
                     presentedFiles = parseNativeHarnessPresentedFiles(records),
                     historyClosed = historyClosed,
@@ -108,6 +112,31 @@ internal class NativeHarnessProjectReviewController(
         }
     }
 
+    /**
+     * DSH 0.2.2 removed the `schedule` projection; schedules come from `schedule/list` (a global catalog), filtered to
+     * entries that involve this session. Best effort: null keeps the previous rows.
+     */
+    private suspend fun readSchedules(client: HarnessClient, agentId: String): List<NativeHarnessScheduleRecord>? {
+        val result = client.call(
+            "schedule",
+            "list",
+            buildJsonObject {
+                put("request", buildJsonObject {
+                    put("active", true)
+                    put("limit", 100)
+                })
+            },
+            HarnessCallPolicy.SafeRead,
+        )
+        val items = (result as? HarnessRpcResult.Success)?.value?.jsonObjectOrNull()?.get("items")?.jsonArrayOrNull()
+            ?: return null
+        val involved = items.filter { item ->
+            val sessions = item.jsonObjectOrNull()?.stringArray("involvedSessionIds")
+            sessions == null || sessions.isEmpty() || agentId in sessions
+        }
+        return parseNativeHarnessSchedules(kotlinx.serialization.json.JsonArray(involved))
+    }
+
     /** Fold the exact projection values delivered by the Gateway control stream. */
     fun applyProjection(agentId: String, projection: JsonElement): Boolean {
         if (agentId.isBlank() || agentId != selectedAgent()) return false
@@ -116,14 +145,10 @@ internal class NativeHarnessProjectReviewController(
             val raw = values["todos"] ?: JsonNull
             if (raw is JsonNull) null else parseNativeHarnessTodos(raw) ?: return false
         } else null
-        val schedules = if (values.containsKey("schedule")) {
-            parseNativeHarnessSchedules(values["schedule"] ?: return false) ?: return false
-        } else null
         return updateForAgent(agentId) { current ->
             current.copy(
                 agentId = agentId,
                 todos = if (values.containsKey("todos")) todos else current.todos,
-                schedules = if (values.containsKey("schedule")) schedules ?: current.schedules else current.schedules,
                 projectionAvailable = true,
                 errorCode = null,
                 errorMessage = null,
@@ -143,28 +168,18 @@ internal class NativeHarnessProjectReviewController(
                 applyProjection(selected, row)
             }
             "projection" -> {
+                // DSH 0.2.2: `{sessionId, seq, changes: [{key, val}]}`; schedules are read through `schedule/list`.
                 val selected = root.string("sessionId") ?: selectedAgent() ?: return false
-                val key = root.string("key") ?: return false
-                val value = root["value"] ?: JsonNull
-                when (key) {
-                    "todos" -> if (value is JsonNull) {
-                        updateForAgent(selected) { current ->
-                            current.copy(agentId = selected, todos = null, projectionAvailable = true)
-                        }
-                    } else {
-                        val todos = parseNativeHarnessTodos(value) ?: return false
-                        updateForAgent(selected) { current ->
-                            current.copy(agentId = selected, todos = todos, projectionAvailable = true)
-                        }
-                    }
-                    "schedule" -> {
-                        val schedules = parseNativeHarnessSchedules(value) ?: return false
-                        updateForAgent(selected) { current ->
-                            current.copy(agentId = selected, schedules = schedules, projectionAvailable = true)
-                        }
-                    }
-                    else -> return false
+                var applied = false
+                root.objectArray("changes").forEach { change ->
+                    if (change.string("key") != "todos") return@forEach
+                    val value = change["val"] ?: JsonNull
+                    val todos = if (value is JsonNull) null else parseNativeHarnessTodos(value) ?: return false
+                    applied = updateForAgent(selected) { current ->
+                        current.copy(agentId = selected, todos = todos, projectionAvailable = true)
+                    } || applied
                 }
+                applied
             }
             else -> false
         }

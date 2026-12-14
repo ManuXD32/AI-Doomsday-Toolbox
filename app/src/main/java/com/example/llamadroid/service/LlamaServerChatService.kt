@@ -269,7 +269,7 @@ class LlamaServerChatService {
                 status = LlamaInputTokenCountStatus.TRANSIENT_FAILURE,
                 errorMessage = "Invalid llama-server URL"
             )
-            conn = URL(requestUrl).openConnection() as HttpURLConnection
+            conn = URL(requestUrl).openConnection().asLlamaHttp()
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
             conn.doOutput = true
@@ -502,7 +502,7 @@ class LlamaServerChatService {
             "/v1/chat/completions"
         ) ?: throw IllegalArgumentException("Invalid llama-server URL")
         val url = URL(requestUrl)
-        val conn = url.openConnection() as HttpURLConnection
+        val conn = url.openConnection().asLlamaHttp()
         generation.connection = conn
         generation.baseUrl = normalizedBaseUrl
         generation.slotId = requestOptions.slotId
@@ -845,7 +845,7 @@ class LlamaServerChatService {
                     HttpEndpointUrlSupport.appendPath(normalizedBaseUrl, "/health")
                         ?: return@withContext false
                 )
-                val conn = url.openConnection() as HttpURLConnection
+                val conn = url.openConnection().asLlamaHttp()
                 try {
                     conn.requestMethod = "GET"
                     conn.connectTimeout = 5000
@@ -890,7 +890,7 @@ class LlamaServerChatService {
             val conn = URL(
                 HttpEndpointUrlSupport.appendPath(normalized, "/props")
                     ?: return@runCatching
-            ).openConnection() as HttpURLConnection
+            ).openConnection().asLlamaHttp()
             try {
                 conn.requestMethod = "GET"
                 conn.connectTimeout = 5_000
@@ -914,7 +914,7 @@ class LlamaServerChatService {
             val conn = URL(
                 HttpEndpointUrlSupport.appendPath(normalized, "/slots")
                     ?: return@runCatching false
-            ).openConnection() as HttpURLConnection
+            ).openConnection().asLlamaHttp()
             try {
                 conn.requestMethod = "GET"
                 conn.connectTimeout = 5_000
@@ -965,7 +965,7 @@ class LlamaServerChatService {
                 val conn = URL(
                     HttpEndpointUrlSupport.appendPath(normalizedBase, "/slots")
                         ?: return@runCatching
-                ).openConnection() as HttpURLConnection
+                ).openConnection().asLlamaHttp()
                 try {
                     conn.requestMethod = "POST"
                     conn.setRequestProperty("Content-Type", "application/json")
@@ -1347,6 +1347,9 @@ internal fun parseLlamaServerUsage(chunk: JSONObject): OllamaService.ChatUsage? 
     val predictedTokens = timings?.optInt("predicted_n")?.takeIf { it > 0 }
     val predictedMs = timings?.optDouble("predicted_ms", 0.0)?.takeIf { it > 0.0 }
     val processed = timings?.takeIf { it.has("prompt_n") }?.optInt("prompt_n")?.takeIf { it >= 0 }
+    val cached = usage?.optJSONObject("prompt_tokens_details")?.takeIf { it.has("cached_tokens") }
+        ?.optInt("cached_tokens")?.takeIf { it >= 0 }
+        ?: timings?.takeIf { it.has("cache_n") }?.optInt("cache_n")?.takeIf { it >= 0 }
     if (promptTokens == null && completionTokens == null && totalTokens == null &&
         (predictedTokens == null || predictedMs == null)
     ) return null
@@ -1357,7 +1360,8 @@ internal fun parseLlamaServerUsage(chunk: JSONObject): OllamaService.ChatUsage? 
         backend = "llama-server",
         predictedTokens = predictedTokens,
         predictedMs = predictedMs,
-        promptProcessedTokens = processed
+        promptProcessedTokens = processed,
+        cachedPromptTokens = cached
     )
 }
 
@@ -1379,6 +1383,7 @@ internal fun mergeLlamaServerUsage(
         backend = next.backend ?: previous.backend,
         predictedTokens = next.predictedTokens ?: previous.predictedTokens,
         predictedMs = next.predictedMs ?: previous.predictedMs,
-        promptProcessedTokens = next.promptProcessedTokens ?: previous.promptProcessedTokens
+        promptProcessedTokens = next.promptProcessedTokens ?: previous.promptProcessedTokens,
+        cachedPromptTokens = next.cachedPromptTokens ?: previous.cachedPromptTokens
     )
 }

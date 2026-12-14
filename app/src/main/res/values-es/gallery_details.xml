@@ -13,5 +13,8 @@
     <string name="gallery_details_distributed_no">Distribuido: No</string>
     <string name="gallery_details_distributed_unknown">Distribuido: Desconocido</string>
     <string name="gallery_details_compress_transfers">Transferencias de capas comprimidas</string>
+    <string name="gallery_details_key_settings_label">Ajustes clave</string>
+    <string name="gallery_details_key_settings_value">Pasos %1$s · CFG %2$s · Muestreador %3$s</string>
+    <string name="gallery_details_key_settings_lora">LoRA %1$s</string>
     <string name="gallery_details_lora_value">%1$s (intensidad %2$s)</string>
 </resources>

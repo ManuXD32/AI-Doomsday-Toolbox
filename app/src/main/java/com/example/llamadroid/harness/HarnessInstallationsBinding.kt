@@ -34,6 +34,7 @@ internal fun rememberHarnessInstallations(manager: HarnessInstallationManager): 
     val selected by manager.selectedId.collectAsState()
     val operation by manager.operation.collectAsState()
     val revision by manager.contentRevision.collectAsState()
+    val payloadStatus by manager.payloadStatus.collectAsState()
     val transferUi by transfer.ui.collectAsState()
     // One process row per runtime: every row reports its own state (several can run at once).
     val processRows by remember(manager) { manager.database.harnessDao().observeRuntimes() }.collectAsState(emptyList())
@@ -75,6 +76,10 @@ internal fun rememberHarnessInstallations(manager: HarnessInstallationManager): 
         "PAYLOAD_COPY", "PAYLOAD_CHECKSUM" -> R.string.harness_installation_phase_payload_check
         "PAYLOAD_EXTRACT", "PAYLOAD_ACTIVATE" -> R.string.harness_installation_phase_payload_extract
         "VALIDATE" -> R.string.harness_installation_phase_validating
+        "UPDATE_BACKUP" -> R.string.harness_installation_phase_update_backup
+        "UPDATE_INSTALL" -> R.string.harness_installation_phase_update_install
+        "UPDATE_START" -> R.string.harness_installation_phase_update_start
+        "UPDATE_CLEANUP" -> R.string.harness_installation_phase_update_cleanup
         "ACTIVATING", "DELETING", "WRITE", "FILES_READY", "COMMITTED" -> R.string.harness_installation_phase_saving
         "COMPLETE" -> R.string.harness_installation_phase_complete
         "CANCELLED" -> R.string.harness_installation_phase_cancelled
@@ -107,6 +112,10 @@ internal fun rememberHarnessInstallations(manager: HarnessInstallationManager): 
                 canRename = !busy,
                 canRecreate = !busy && ready(row), canDelete = !busy && ready(row), canExport = !busy && ready(row),
                 statusLabel = phaseLabel.takeIf { preparing },
+                installedVersion = payloadStatus[row.id]?.installedVersion,
+                needsUpdate = payloadStatus[row.id]?.needsUpdate == true,
+                canUpdate = payloadStatus[row.id]?.needsUpdate == true && !busy && !live && ready(row) &&
+                    row.status !in setOf("BROKEN", "NOT_INSTALLED"),
             )
         },
         selectedRuntimeId = selected,
@@ -132,6 +141,7 @@ internal fun rememberHarnessInstallations(manager: HarnessInstallationManager): 
                     is HarnessRuntimeInstallationAction.Rename -> manager.rename(action.runtimeId, action.name)
                     is HarnessRuntimeInstallationAction.Recreate -> manager.recreate(action.runtimeId)
                     is HarnessRuntimeInstallationAction.Delete -> manager.delete(action.runtimeId)
+                    is HarnessRuntimeInstallationAction.Update -> manager.update(action.runtimeId)
                     is HarnessRuntimeInstallationAction.BeginExport -> transfer.begin(HarnessRuntimeTransferDirection.EXPORT, action.runtimeId, action.selection)
                     HarnessRuntimeInstallationAction.BeginImport -> transfer.begin(HarnessRuntimeTransferDirection.IMPORT)
                     is HarnessRuntimeInstallationAction.ConsumeTransferRequest -> transfer.consumeOpenRequest(action.token)
@@ -159,7 +169,7 @@ internal fun HarnessInstallationOperation.toInstallationOperationUi(phaseLabel: 
             runtimeId = runtimeId, phaseLabel = phaseLabel,
             progressPercent = if (totalBytes > 0) ((completedBytes.toDouble() / totalBytes * 100).coerceIn(0.0, 100.0)).toInt() else null,
             errorCode = errorCode, canCancel = busy && cancellable,
-            canRetry = phase in setOf("FAILED", "CANCELLED") && kind in setOf("CREATE", "RECREATE", "DELETE", "IMPORT", "RECOVER"),
+            canRetry = phase in setOf("FAILED", "CANCELLED") && kind in setOf("CREATE", "RECREATE", "DELETE", "IMPORT", "RECOVER", "UPDATE"),
             busy = busy,
         )
     }

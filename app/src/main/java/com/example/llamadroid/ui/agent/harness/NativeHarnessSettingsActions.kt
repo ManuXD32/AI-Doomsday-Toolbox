@@ -29,7 +29,6 @@ internal class NativeHarnessSettingsActions(
     private val providerCreation = NativeHarnessProviderCreationActions(
         clientProvider = clientProvider,
         takenRoutes = takenProviderRoutes,
-        revisionProvider = { revisionProvider(NATIVE_CUSTOM_PROVIDER_SETTINGS_NAMESPACE) },
         refresh = refresh,
         refreshModelCatalog = refreshModelCatalog,
         reportFailure = reportFailure
@@ -38,6 +37,65 @@ internal class NativeHarnessSettingsActions(
     suspend fun createCustomProvider(request: NativeHarnessCustomProviderRequest) {
         if (providerCreation.create(request)) dismissCustomProviderModels()
     }
+
+    /**
+     * One-step connect: discover the draft, save the route with every found model, refresh.
+     * Every outcome is reported in [HarnessProviderUiState.connect], never in the global notice.
+     */
+    suspend fun connectProvider(rawRequest: NativeHarnessCustomProviderRequest, saveWithoutModels: Boolean) {
+        val phase = stateProvider().provider.connect.phase
+        if (phase == HarnessProviderConnectUi.Phase.CONNECTING || phase == HarnessProviderConnectUi.Phase.SAVING) return
+        val request = normalizeNativeCustomProviderRequest(rawRequest)
+        setConnect(HarnessProviderConnectUi(HarnessProviderConnectUi.Phase.CONNECTING))
+        try {
+            validateNativeCustomProviderDiscoveryRequest(request)?.let { return failConnect(it.code) }
+            val models = try {
+                draftDiscovery(request).distinctBy { it.id }.map {
+                    withNativeHarnessContextDefault(it, request.defaultContextWindow ?: NATIVE_HARNESS_DEFAULT_CONTEXT_WINDOW)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: NativeHarnessDraftDiscoveryException) {
+                if (!saveWithoutModels) return failConnect(error.code)
+                emptyList()
+            } catch (_: Throwable) {
+                if (!saveWithoutModels) return failConnect("PROVIDER_DISCOVERY_FAILED")
+                emptyList()
+            }
+            if (models.isEmpty() && !saveWithoutModels) return failConnect("PROVIDER_DISCOVERY_EMPTY")
+            setConnect(HarnessProviderConnectUi(HarnessProviderConnectUi.Phase.SAVING))
+            val saved = request.copy(models = models.map(::connectModelRow))
+            providerCreation.createOrError(saved)?.let { return failConnect(it.code) }
+            setConnect(
+                HarnessProviderConnectUi(
+                    HarnessProviderConnectUi.Phase.DONE,
+                    savedProviderId = request.route,
+                    modelCount = models.size,
+                )
+            )
+        } catch (cancelled: CancellationException) {
+            setConnect(HarnessProviderConnectUi())
+            throw cancelled
+        }
+    }
+
+    suspend fun dismissProviderConnect() = setConnect(HarnessProviderConnectUi())
+
+    private suspend fun setConnect(connect: HarnessProviderConnectUi) {
+        mutate { current -> current.copy(provider = current.provider.copy(connect = connect)) }
+    }
+
+    private suspend fun failConnect(code: String) = setConnect(
+        HarnessProviderConnectUi(HarnessProviderConnectUi.Phase.FAILED, errorCode = code)
+    )
+
+    private fun connectModelRow(model: HarnessDiscoveredModelUi) = NativeHarnessCustomProviderModel(
+        id = model.id,
+        name = model.name,
+        contextWindow = model.contextWindow?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(),
+        maxTokens = model.maxTokens?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(),
+        inputModalities = model.inputModalities.filter { it == "text" || it == "image" },
+    )
 
     /**
      * Discover a draft before it is persisted. The API key is sent only in

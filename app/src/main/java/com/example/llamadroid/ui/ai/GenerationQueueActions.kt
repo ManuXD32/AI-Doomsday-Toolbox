@@ -1,9 +1,20 @@
 package com.example.llamadroid.ui.ai
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
@@ -57,35 +68,72 @@ fun GenerationStartAndQueueButtons(
     addEnabled: Boolean,
     onStart: () -> Unit,
     onAdd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Last run's failure, repeated next to the buttons so it is visible even when the form is scrolled away. */
+    errorMessage: String? = null,
+    /** When set, the error row shows a dismiss button. */
+    onDismissError: (() -> Unit)? = null
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.3f
-        if (compact) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onStart, enabled = startEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Text(startLabel, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        errorMessage?.takeIf { it.isNotBlank() }?.let { error ->
+            var expanded by remember(error) { mutableStateOf(false) }
+            var overflowing by remember(error) { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = if (expanded) 12 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expanded) overflowing = it.hasVisualOverflow }
+                    )
+                    if (overflowing || expanded) {
+                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                            Text(
+                                stringResource(if (expanded) R.string.gen_error_show_less else R.string.gen_error_show_more),
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1
+                            )
+                        }
+                    }
                 }
-                OutlinedButton(onClick = onAdd, enabled = addEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Default.Queue, contentDescription = null)
-                    Text(stringResource(R.string.generation_queue_add), fontWeight = FontWeight.SemiBold)
+                onDismissError?.let {
+                    IconButton(onClick = it, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.gen_error_dismiss),
+                            modifier = Modifier.size(18.dp))
+                    }
                 }
             }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onStart, enabled = startEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Text(startLabel, maxLines = 2, fontWeight = FontWeight.Bold)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.3f
+            if (compact) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onStart, enabled = startEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Text(startLabel, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = onAdd, enabled = addEnabled,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Queue, contentDescription = null)
+                        Text(stringResource(R.string.generation_queue_add), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                OutlinedButton(onClick = onAdd, enabled = addEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
-                    Icon(Icons.Default.Queue, contentDescription = null)
-                    Text(stringResource(R.string.generation_queue_add), maxLines = 2,
-                        fontWeight = FontWeight.SemiBold)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onStart, enabled = startEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Text(startLabel, maxLines = 2, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = onAdd, enabled = addEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                        Icon(Icons.Default.Queue, contentDescription = null)
+                        Text(stringResource(R.string.generation_queue_add), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

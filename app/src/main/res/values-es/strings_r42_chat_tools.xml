@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_chat_sd_engine_hint">Mismo motor que Ajustes → General; cambiarlo aquí lo cambia en todas partes.</string>
+    <string name="native_chat_qnn_settings_title">Ajustes de imagen en NPU Snapdragon</string>
+    <string name="native_chat_qnn_settings_desc">Ejecuta un modelo NPU instalado. El tamaño es fijo, 512x512; pasos de 1 a 50.</string>
+    <string name="native_chat_qnn_no_models">No hay ningún modelo NPU instalado. Descarga uno primero en Generación de imágenes.</string>
+    <string name="native_chat_qnn_unsupported">El motor NPU Snapdragon no es compatible con este dispositivo. Elige ONNX Runtime en los ajustes de la herramienta de imagen del chat.</string>
+    <string name="native_chat_qnn_license_required">Acepta una vez el aviso de licencia de la NPU Snapdragon en Generación de imágenes (elige el motor NPU) antes de usarla desde el chat.</string>
+    <string name="native_chat_qnn_module_missing">El módulo de la NPU Snapdragon no está instalado. Abre Generación de imágenes, elige el motor NPU y deja que se instale una vez; luego inténtalo de nuevo.</string>
+    <string name="native_chat_qnn_model_missing">No hay ningún modelo NPU Snapdragon instalado. Descarga uno en Generación de imágenes y selecciónalo en los ajustes de la herramienta de imagen del chat.</string>
+</resources>

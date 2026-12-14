@@ -91,6 +91,8 @@ class EasyLlamaChatPersistenceTest {
             modelPath = model.path, host = "0.0.0.0", contextSize = 4096))
         assertEquals(600, edited.launchProfileForCard(target.card).idleStopSeconds)
         assertEquals("127.0.0.1", edited.launchProfileForCard(target.card).host)
+        // A stored null engine inherits General (R37 #20b); it is no longer forced to CPU.
+        assertNull(edited.launchProfileForCard(target.card).nativeBinarySelection)
         assertEquals(4096, edited.launchProfileForCard(target.card).contextSize)
         assertNull(edited.launchProfileForCard(target.card.copy(easyModelId = null)).idleStopSeconds)
         assertEquals("0.0.0.0", edited.launchProfileForCard(target.card.copy(easyModelId = null)).host)

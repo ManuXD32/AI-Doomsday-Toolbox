@@ -545,7 +545,7 @@ internal object FeatureOtherGuides {
             id = "settings",
             titleRes = R.string.feature_guide_settings_title,
             route = "settings",
-            routeBases = setOf("settings", "settings_general", "settings_llm", "settings_imagegen", "settings_whisper", "settings_upscaler", "settings_prompts", "settings_logs", "settings_stats", "logs", "about"),
+            routeBases = setOf("settings", "settings_general", "settings_chat", "settings_imagegen", "settings_whisper", "settings_upscaler", "settings_prompts", "settings_logs", "settings_stats", "logs", "about"),
             recipes = listOf(
                 otherRecipe(
                     id = "settings.appearance",

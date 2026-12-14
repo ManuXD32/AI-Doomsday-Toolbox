@@ -69,4 +69,38 @@ class HarnessLanAccessSupportTest {
             )
         )
     }
+
+    @Test
+    fun loopbackModeBindsLoopbackAndLanModeBindsAllInterfaces() {
+        assertEquals("127.0.0.1", HarnessLanAccessSupport.bindHost(loopbackOnly = true))
+        assertEquals("0.0.0.0", HarnessLanAccessSupport.bindHost(loopbackOnly = false))
+    }
+
+    @Test
+    fun loopbackOnlyUrlsContainOnlyLoopbackWithToken() {
+        val urls = HarnessLanAccessSupport.bootstrapUrls(listOf("192.168.1.5"), 4000, "tok", loopbackOnly = true)
+        assertEquals(listOf("http://127.0.0.1:4000/?adt_lan_token=tok"), urls)
+    }
+
+    @Test
+    fun lanUrlsAlwaysIncludeLoopbackLastWithoutDuplicates() {
+        val urls = HarnessLanAccessSupport.bootstrapUrls(
+            listOf("192.168.1.5", "127.0.0.1", "192.168.1.5"), 4000, "tok", loopbackOnly = false
+        )
+        assertEquals(
+            listOf("http://192.168.1.5:4000/?adt_lan_token=tok", "http://127.0.0.1:4000/?adt_lan_token=tok"),
+            urls
+        )
+        assertEquals(
+            listOf("http://127.0.0.1:4000/?adt_lan_token=tok"),
+            HarnessLanAccessSupport.bootstrapUrls(emptyList(), 4000, "tok", loopbackOnly = false)
+        )
+    }
+
+    @Test
+    fun browserUrlPicksLoopbackEntryOrNull() {
+        val urls = HarnessLanAccessSupport.bootstrapUrls(listOf("10.0.0.2"), 5000, "t", loopbackOnly = false)
+        assertEquals("http://127.0.0.1:5000/?adt_lan_token=t", HarnessLanAccessSupport.browserUrl(urls))
+        assertEquals(null, HarnessLanAccessSupport.browserUrl(listOf("http://10.0.0.2:5000/?adt_lan_token=t")))
+    }
 }

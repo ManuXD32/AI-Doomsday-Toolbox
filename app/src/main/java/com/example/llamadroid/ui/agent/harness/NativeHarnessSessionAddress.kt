@@ -120,22 +120,26 @@ internal suspend fun NativeHarnessSessionAddressStore.ensureRoutable(
     val current = addressFor(sessionId)
     if (current == null || !current.isSubagent || current.isRoutable) return current
     val parent = current.parentSessionId ?: return current
-    when (val result = client.call(
-        "subagents",
-        "list",
-        buildJsonObject { put("parentSessionId", parent) },
-        HarnessCallPolicy.SafeRead,
-    )) {
-        is HarnessRpcResult.Failure -> return current
-        is HarnessRpcResult.Success -> {
-            result.value.objectArray("entries").forEach { entry ->
-                if (entry.string("kind") == "child") {
-                    observeSubagent(parent, entry.string("id").orEmpty(), entry.string("mode"))
-                }
-            }
-        }
+    readNativeHarnessSubagentCatalog(client, parent)?.forEach { entry ->
+        observeSubagent(parent, entry.string("id").orEmpty(), entry.string("mode"))
     }
     return addressFor(sessionId)
+}
+
+/**
+ * DSH 0.2.2 removed `subagents/list`: the parent's `subagentCatalog` projection (rows `{id, mode, label?, name?,
+ * createdAt}`) is the authoritative child list. Returns null when the projection could not be read.
+ */
+internal suspend fun readNativeHarnessSubagentCatalog(client: HarnessClient, parentSessionId: String): List<JsonObject>? {
+    val result = client.call(
+        "session",
+        "projections",
+        buildJsonObject { put("request", buildJsonObject { put("sessionId", parentSessionId) }) },
+        HarnessCallPolicy.SafeRead,
+    )
+    val value = (result as? HarnessRpcResult.Success)?.value?.jsonObjectOrNull() ?: return null
+    val values = value.objectValue("values") ?: return null
+    return values["subagentCatalog"]?.jsonArrayOrNull()?.mapNotNull { it.jsonObjectOrNull() }.orEmpty()
 }
 
 internal fun ordinaryHarnessSessionAddress(sessionId: String): NativeHarnessSessionAddress =
@@ -159,13 +163,13 @@ internal suspend fun promptNativeHarnessSession(
             "subagents",
             "prompt",
             buildJsonObject {
-                put("requestId", UUID.randomUUID().toString())
-                put("parentSessionId", requireNotNull(address.parentSessionId))
-                put("childSessionId", address.sessionId)
-                put("mode", NativeHarnessSessionAddress.CONTINUABLE_MODE)
-                put("delivery", delivery)
-                put("content", content)
-                put("clientTimeZone", clientTimeZone)
+                put("request", buildJsonObject {
+                    put("requestId", UUID.randomUUID().toString())
+                    put("childSessionId", address.sessionId)
+                    put("delivery", delivery)
+                    put("content", content)
+                    put("clientTimeZone", clientTimeZone)
+                })
             },
             HarnessCallPolicy.NoRetry,
         )
@@ -188,16 +192,11 @@ internal suspend fun cancelNativeHarnessSession(
     if (!address.isRoutable) {
         addressUnavailableResult()
     } else {
-        // The Host interrupt route always uses its continuable delivery marker;
-        // it reads the durable child descriptor to reject non-resumable continuation.
+        // DSH 0.2.2: user-initiated interrupt addresses the child only (no parent/mode).
         client.call(
             "subagents",
-            "interruptByParent",
-            buildJsonObject {
-                put("childSessionId", address.sessionId)
-                put("parentSessionId", requireNotNull(address.parentSessionId))
-                put("mode", NativeHarnessSessionAddress.CONTINUABLE_MODE)
-            },
+            "interruptByUser",
+            buildJsonObject { put("childSessionId", address.sessionId) },
             HarnessCallPolicy.NoRetry,
         )
     }

@@ -59,22 +59,31 @@ internal object SdInpaintImageCompositor {
             val temporaryFile = File.createTempFile("inpaint-", ".png", outputFile.parentFile)
                 .also { temporary = it }
 
-            val sourceRow = IntArray(sourceBitmap.width)
-            val maskRow = IntArray(maskBitmap.width)
-            val generatedRow = IntArray(generatedBitmap.width)
-            val compositeRow = IntArray(sourceBitmap.width)
-            for (y in 0 until sourceBitmap.height) {
-                sourceBitmap.getPixels(sourceRow, 0, sourceBitmap.width, 0, y, sourceBitmap.width, 1)
-                maskBitmap.getPixels(maskRow, 0, maskBitmap.width, 0, y, maskBitmap.width, 1)
-                generatedBitmap.getPixels(generatedRow, 0, generatedBitmap.width, 0, y, generatedBitmap.width, 1)
-                for (x in 0 until sourceBitmap.width) {
+            val width = sourceBitmap.width
+            val height = sourceBitmap.height
+            val sourceRow = IntArray(width)
+            val maskRow = IntArray(width)
+            val generatedRow = IntArray(width)
+            val compositeRow = IntArray(width)
+            val rawMask = ByteArray(width * height)
+            for (y in 0 until height) {
+                maskBitmap.getPixels(maskRow, 0, width, 0, y, width, 1)
+                for (x in 0 until width) {
                     val maskArgb = maskRow[x]
-                    val maskValue = (((maskArgb ushr 16 and 0xff) * 299) +
+                    rawMask[y * width + x] = ((((maskArgb ushr 16 and 0xff) * 299) +
                         ((maskArgb ushr 8 and 0xff) * 587) +
-                        ((maskArgb and 0xff) * 114)) / 1000
+                        ((maskArgb and 0xff) * 114)) / 1000).toByte()
+                }
+            }
+            val featheredMask = featherInpaintMask(rawMask, width, height, inpaintFeatherRadius(width, height))
+            for (y in 0 until height) {
+                sourceBitmap.getPixels(sourceRow, 0, width, 0, y, width, 1)
+                generatedBitmap.getPixels(generatedRow, 0, width, 0, y, width, 1)
+                for (x in 0 until width) {
+                    val maskValue = featheredMask[y * width + x].toInt() and 0xff
                     compositeRow[x] = compositeInpaintPixel(sourceRow[x], generatedRow[x], maskValue)
                 }
-                generatedBitmap.setPixels(compositeRow, 0, sourceBitmap.width, 0, y, sourceBitmap.width, 1)
+                generatedBitmap.setPixels(compositeRow, 0, width, 0, y, width, 1)
             }
             FileOutputStream(temporaryFile).use { stream ->
                 check(generatedBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rife_advanced_title">Advanced quality</string>
+    <string name="rife_tta_spatial">Spatial TTA</string>
+    <string name="rife_tta_spatial_hint">Averages mirrored predictions for cleaner frames. Noticeably slower.</string>
+    <string name="rife_tta_temporal">Temporal TTA</string>
+    <string name="rife_tta_temporal_hint">Averages forward and backward motion for smoother timing. Slower.</string>
+    <string name="rife_uhd">UHD mode</string>
+    <string name="rife_uhd_hint">Better for 4K sources; uses more memory and time.</string>
+    <string name="rife_threads_label">Threads (optional)</string>
+    <string name="rife_threads_hint">Format load:proc:save, for example 1:2:2. Empty or invalid uses the default.</string>
+</resources>

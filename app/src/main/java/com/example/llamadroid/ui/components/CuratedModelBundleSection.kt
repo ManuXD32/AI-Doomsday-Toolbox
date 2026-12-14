@@ -839,6 +839,7 @@ private fun CuratedBundleFileRow(
 private fun curatedBundleModelTypeLabel(type: ModelType): String = when (type) {
     ModelType.LLM -> stringResource(R.string.models_type_llm)
     ModelType.LLM_DRAFT -> stringResource(R.string.curated_bundle_type_draft_model)
+    ModelType.LLM_ENGRAM -> stringResource(R.string.models_type_engram)
     ModelType.VISION_PROJECTOR -> stringResource(R.string.models_type_vision_projector)
     ModelType.SD_ADETAILER -> stringResource(R.string.curated_bundle_type_adetailer_detector)
     ModelType.LLAMA_TTS,

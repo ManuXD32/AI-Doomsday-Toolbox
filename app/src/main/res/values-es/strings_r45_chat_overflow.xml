@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_chat_overflow_title">Cuando el chat supera el contexto</string>
+    <string name="native_chat_overflow_compact">Compactar</string>
+    <string name="native_chat_overflow_trim">Recortar antiguos</string>
+    <string name="native_chat_overflow_ask">Preguntar</string>
+    <string name="native_chat_overflow_hint">Compactar resume los mensajes antiguos. Recortar antiguos elimina los mensajes más viejos y conserva el prompt del sistema y los últimos turnos que caben. Preguntar te deja elegir cada vez. También se aplica cuando el servidor rechaza un prompt demasiado largo.</string>
+    <string name="native_chat_overflow_dialog_title">El chat supera el contexto</string>
+    <string name="native_chat_overflow_dialog_body">Tamaño del prompt (tokens, aprox.): %1$d. Ventana de contexto: %2$d. Compactar resume los mensajes antiguos; Recortar antiguos los elimina.</string>
+    <string name="native_chat_overflow_cancelled">Se canceló el envío: el chat supera la ventana de contexto.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_engine_error_blank_image">El motor %1$s produjo una imagen en blanco. Cambia el motor de Stable Diffusion a Automático o CPU en Ajustes → General e inténtalo de nuevo.</string>
+    <string name="sd_engine_error_exit">El motor %1$s informó de un error y se detuvo (código de salida %2$d). Cambia el motor de Stable Diffusion a Automático o CPU en Ajustes → General e inténtalo de nuevo.</string>
+</resources>

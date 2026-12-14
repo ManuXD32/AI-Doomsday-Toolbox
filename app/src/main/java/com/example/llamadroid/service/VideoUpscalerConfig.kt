@@ -1,5 +1,8 @@
 package com.example.llamadroid.service
 
+import androidx.annotation.StringRes
+import com.example.llamadroid.R
+
 /**
  * Configuration for Video Upscaler
  */
@@ -30,7 +33,8 @@ data class UpscalerModelCapability(
     val scales: List<Int>,
     val supportsDenoise: Boolean,
     val isAnime: Boolean = false,
-    val description: String = ""
+    val description: String = "",
+    @StringRes val descriptionRes: Int = 0
 )
 
 /**
@@ -45,7 +49,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(4),
             supportsDenoise = false,
-            description = "High quality general purpose"
+            description = "High quality general purpose",
+            descriptionRes = R.string.upscaler_model_desc_high_quality_general_purpose
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN",
@@ -53,7 +58,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(4),
             supportsDenoise = false,
-            description = "General purpose"
+            description = "General purpose",
+            descriptionRes = R.string.upscaler_model_desc_general_purpose
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN-anime",
@@ -62,7 +68,8 @@ object UpscalerModels {
             scales = listOf(4),
             supportsDenoise = false,
             isAnime = true,
-            description = "Anime images"
+            description = "Anime images",
+            descriptionRes = R.string.upscaler_model_desc_anime_images
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN-animevideov3",
@@ -71,7 +78,8 @@ object UpscalerModels {
             scales = listOf(2, 3, 4),
             supportsDenoise = false,
             isAnime = true,
-            description = "Anime video optimized"
+            description = "Anime video optimized",
+            descriptionRes = R.string.upscaler_model_desc_anime_video_optimized
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGANv2-anime",
@@ -80,7 +88,8 @@ object UpscalerModels {
             scales = listOf(2, 4),
             supportsDenoise = false,
             isAnime = true,
-            description = "Anime v2"
+            description = "Anime v2",
+            descriptionRes = R.string.upscaler_model_desc_anime_v2
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGANv3-anime",
@@ -89,7 +98,8 @@ object UpscalerModels {
             scales = listOf(2, 3, 4),
             supportsDenoise = false,
             isAnime = true,
-            description = "Anime v3 (latest)"
+            description = "Anime v3 (latest)",
+            descriptionRes = R.string.upscaler_model_desc_anime_v3_latest
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN-plus",
@@ -97,7 +107,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(4),
             supportsDenoise = false,
-            description = "Enhanced general"
+            description = "Enhanced general",
+            descriptionRes = R.string.upscaler_model_desc_enhanced_general
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN-plus-anime",
@@ -106,7 +117,8 @@ object UpscalerModels {
             scales = listOf(4),
             supportsDenoise = false,
             isAnime = true,
-            description = "Enhanced anime"
+            description = "Enhanced anime",
+            descriptionRes = R.string.upscaler_model_desc_enhanced_anime
         ),
         UpscalerModelCapability(
             name = "models-RealeSR-general-v3",
@@ -114,7 +126,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(4),
             supportsDenoise = false,
-            description = "General v3"
+            description = "General v3",
+            descriptionRes = R.string.upscaler_model_desc_general_v3
         ),
         UpscalerModelCapability(
             name = "models-RealeSR-general-v3-wdn",
@@ -122,7 +135,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(4),
             supportsDenoise = false,
-            description = "General v3 with denoising"
+            description = "General v3 with denoising",
+            descriptionRes = R.string.upscaler_model_desc_general_v3_with_denoising
         ),
         UpscalerModelCapability(
             name = "models-Real-ESRGAN-SourceBook",
@@ -130,7 +144,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALSR,
             scales = listOf(2),
             supportsDenoise = false,
-            description = "Source book/manga"
+            description = "Source book/manga",
+            descriptionRes = R.string.upscaler_model_desc_source_book_manga
         ),
         
         // RealCUGAN models
@@ -140,7 +155,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALCUGAN,
             scales = listOf(2),
             supportsDenoise = false,
-            description = "No denoise only"
+            description = "No denoise only",
+            descriptionRes = R.string.upscaler_model_desc_no_denoise_only
         ),
         UpscalerModelCapability(
             name = "models-pro",
@@ -148,7 +164,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALCUGAN,
             scales = listOf(2, 3),
             supportsDenoise = true,
-            description = "Pro quality with denoise"
+            description = "Pro quality with denoise",
+            descriptionRes = R.string.upscaler_model_desc_pro_quality_with_denoise
         ),
         UpscalerModelCapability(
             name = "models-se",
@@ -156,7 +173,8 @@ object UpscalerModels {
             engine = UpscalerEngine.REALCUGAN,
             scales = listOf(2, 3, 4),
             supportsDenoise = true,
-            description = "SE quality with denoise"
+            description = "SE quality with denoise",
+            descriptionRes = R.string.upscaler_model_desc_se_quality_with_denoise
         )
     )
     

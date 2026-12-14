@@ -1,7 +1,9 @@
 package com.example.llamadroid.service
 
 import com.example.llamadroid.sd.SdLoraSpec
+import com.example.llamadroid.sd.SdVideoComponentPaths
 import com.example.llamadroid.sd.SdVideoComponentRole
+import com.example.llamadroid.sd.SdVideoFamilyProfile
 import com.example.llamadroid.sd.SdVideoFamily
 import com.example.llamadroid.sd.SdVideoFamilyProfiles
 import com.example.llamadroid.sd.SdVideoHiresConfig
@@ -15,23 +17,28 @@ import com.example.llamadroid.sd.SdVideoInputException
 import com.example.llamadroid.sd.SdVideoWorkflowErrorCode
 import com.example.llamadroid.sd.SdVideoWorkflowException
 import com.example.llamadroid.sd.activeInOrder
+import com.example.llamadroid.sd.dgl.SdDglRequiredException
+import com.example.llamadroid.sd.dgl.resolveSdSeed
+import com.example.llamadroid.sd.dgl.sdVideoDglFeature
 import com.example.llamadroid.sd.validateSdLoras
 import com.example.llamadroid.sd.validate
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
+/** Typed pieces every video launch needs after validation, shared by the native and DGL routes. */
+internal data class VideoLaunchContext(
+    val paths: SdVideoComponentPaths,
+    val inputs: SdVideoInputs,
+    val workflow: SdVideoWorkflow,
+    val profile: SdVideoFamilyProfile?
+)
+
 /**
- * Build a stable-diffusion.cpp video command without Android/service state.
- * The service supplies the executable path and capability probe, while tests
- * and draft previews can use the same deterministic argument list.
+ * Validates numbers, frame count, workflow, prerequisites, high-noise and hires support. The native
+ * command builder and the DGL planner call this first so both reject the same requests.
  */
-fun buildVideoCommandArgs(
-    config: VideoGenerationConfig,
-    executablePath: String = "sd-cli",
-    binaryCapabilities: SdBinaryCapabilities? = null,
-    loraStaging: VideoLoraStagingPlan? = null
-): List<String> {
+internal fun validateVideoLaunch(config: VideoGenerationConfig): VideoLaunchContext {
     validateVideoNumericInputs(config)
     if (config.videoFrames < 2) {
         throw SdVideoInputException(
@@ -115,7 +122,24 @@ fun buildVideoCommandArgs(
             )
         }
     }
+    return VideoLaunchContext(paths, inputs, workflow, profile)
+}
 
+/**
+ * Build a stable-diffusion.cpp video command without Android/service state.
+ * The service supplies the executable path and capability probe, while tests
+ * and draft previews can use the same deterministic argument list.
+ */
+fun buildVideoCommandArgs(
+    config: VideoGenerationConfig,
+    executablePath: String = "sd-cli",
+    binaryCapabilities: SdBinaryCapabilities? = null,
+    loraStaging: VideoLoraStagingPlan? = null
+): List<String> {
+    // Motion modules, IP-Adapter, SLG, per-pass high-noise guidance and reference-image options were removed
+    // from the native CLI in stable-diffusion.cpp master-1171; they run as DGL scripts (see planVideoLaunch).
+    val (paths, inputs, _, profile) = validateVideoLaunch(config)
+    sdVideoDglFeature(config)?.let { throw SdDglRequiredException(it) }
     val requiredFlags = mutableSetOf<String>()
     val requiredModes = mutableSetOf<String>()
     val args = mutableListOf(executablePath)
@@ -182,11 +206,7 @@ fun buildVideoCommandArgs(
     addPath("--llm_vision", paths.llmVisionPath)
     addPath("--audio-vae", paths.audioVaePath)
     addPath("--embeddings-connectors", paths.embeddingsConnectorsPath)
-    addPath("--motion-module", paths.motionModulePath)
     addPath("--clip_vision", paths.clipVisionPath)
-    addPath("--ip-adapter", paths.ipAdapterPath)
-    addPath("--ip-adapter-image", inputs.ipAdapterImagePath)
-    config.ipAdapterStrength?.let { addValue("--ip-adapter-strength", it.toString()) }
     config.vaeFormat?.trim()?.takeIf { it.isNotBlank() }?.let { addValue("--vae-format", it) }
 
     val videoLoras = config.resolvedLoras().activeInOrder().also { validateSdLoras(it) }
@@ -215,10 +235,9 @@ fun buildVideoCommandArgs(
     addValue("--height", config.height.toString())
     addValue("--steps", config.steps.toString())
     addValue("--cfg-scale", config.cfgScale.toString())
-    if (config.seed != -1L) {
-        addValue("--seed", config.seed.toString())
-    }
-    config.scheduler?.let {
+    // Omitting --seed means seed 42 in the current CLI, so a random request must be made explicit.
+    addValue("--seed", resolveSdSeed(config.seed).toString())
+    sdEffectiveScheduler(config.steps, config.scheduler)?.let {
         addValue("--scheduler", it.cliName)
     }
     config.flowShift?.let {
@@ -227,31 +246,10 @@ fun buildVideoCommandArgs(
     config.highNoiseSteps?.let {
         addValue("--high-noise-steps", it.toString())
     }
-    config.highNoiseCfgScale?.let {
-        addValue("--high-noise-cfg-scale", it.toString())
-    }
-    config.highNoiseSamplingMethod?.let {
-        addValue("--high-noise-sampling-method", it.cliName)
-    }
     config.imgCfgScale?.let { addValue("--img-cfg-scale", it.toString()) }
     config.guidance?.let { addValue("--guidance", it.toString()) }
-    config.slgScale?.let { addValue("--slg-scale", it.toString()) }
-    config.skipLayerStart?.let { addValue("--skip-layer-start", it.toString()) }
-    config.skipLayerEnd?.let { addValue("--skip-layer-end", it.toString()) }
-    validateNativeSkipLayers(config.skipLayers, "skipLayers")?.let {
-        addValue("--skip-layers", it)
-    }
     config.eta?.let { addValue("--eta", it.toString()) }
     config.strength?.let { addValue("--strength", it.toString()) }
-    config.highNoiseImgCfgScale?.let { addValue("--high-noise-img-cfg-scale", it.toString()) }
-    config.highNoiseGuidance?.let { addValue("--high-noise-guidance", it.toString()) }
-    config.highNoiseSlgScale?.let { addValue("--high-noise-slg-scale", it.toString()) }
-    config.highNoiseSkipLayerStart?.let { addValue("--high-noise-skip-layer-start", it.toString()) }
-    config.highNoiseSkipLayerEnd?.let { addValue("--high-noise-skip-layer-end", it.toString()) }
-    validateNativeSkipLayers(config.highNoiseSkipLayers, "highNoiseSkipLayers")?.let {
-        addValue("--high-noise-skip-layers", it)
-    }
-    config.highNoiseEta?.let { addValue("--high-noise-eta", it.toString()) }
     config.moeBoundary?.let { addValue("--moe-boundary", it.toString()) }
     config.vaceStrength?.let { addValue("--vace-strength", it.toString()) }
     if (config.sigmas.isNotBlank()) {
@@ -260,7 +258,7 @@ fun buildVideoCommandArgs(
     config.cacheMode?.let { addValue("--cache-mode", it.cliName) }
     if (config.cacheOption.isNotBlank()) addValue("--cache-option", config.cacheOption)
     if (config.scmMask.isNotBlank()) addValue("--scm-mask", config.scmMask)
-    config.scmPolicy?.let { addValue("--scm-policy", it.cliName) }
+    // --scm-policy is no longer accepted by sd-cli (f93d45b); scmPolicy stays stored but is not emitted.
 
     val initImagePath = inputs.initImagePath
     if (config.mode == VideoGenerationMode.IMG2VID && initImagePath.isNullOrBlank()) {
@@ -290,23 +288,9 @@ fun buildVideoCommandArgs(
         throw SdVideoInputException(SdVideoInputException.Code.REFERENCE_AUDIO_MISMATCH)
     }
     referenceVideoAudios.forEach { addPath("--ref-video-audio", it) }
-    // stable-diffusion.cpp 2988060 removed --disable-auto-resize-ref-image. The
-    // equivalent key=value pair has been accepted by --ref-image-args since the
-    // previous pinned build, so it is merged here for old and new binaries alike.
-    val refImageArgs = buildList {
-        if (config.refImageArgs.isNotBlank()) {
-            add(validateNativeKeyValueList(config.refImageArgs, "refImageArgs"))
-        }
-        val userSetsResize = config.refImageArgs.split(',')
-            .any { it.trim().startsWith("resize_before_vae=") }
-        if (config.disableAutoResizeRefImage && !userSetsResize) add("resize_before_vae=off")
-    }.joinToString(",")
-    if (refImageArgs.isNotEmpty()) addValue("--ref-image-args", refImageArgs)
-    if (config.increaseRefIndex) addBare("--increase-ref-index")
-
     if (config.vaeTiling) {
         addBare("--vae-tiling")
-        addValue("--vae-tile-overlap", config.vaeTileOverlap.toString())
+        addValue("--vae-tile-overlap", config.vaeTileOverlap.coerceIn(0f, SD_VAE_TILE_OVERLAP_MAX).toString())
         if (config.vaeTileSize.isNotBlank()) {
             addValue("--vae-tile-size", sdVaeTileSizeForBinary(config.vaeTileSize, binaryCapabilities))
         }
@@ -402,8 +386,8 @@ internal fun buildVideoPrompt(
         videoLoraPromptToken(item, loraStaging?.promptPath(index, item))
     }
     val basePrompt = config.resolvedVideoPrompt()
-    if (config.promptFormat == SdVideoPromptFormat.LINGBOT_CAPTION_JSON ||
-        config.videoFamily == SdVideoFamily.LINGBOT_VIDEO
+    if (config.videoFamily == SdVideoFamily.LINGBOT_VIDEO &&
+        config.effectiveVideoPromptFormat() == SdVideoPromptFormat.LINGBOT_CAPTION_JSON
     ) {
         val parsed = runCatching { JSONObject(basePrompt) }.getOrNull()
         if (parsed != null) {
@@ -477,21 +461,6 @@ private fun appendHiresArgs(
         requireFlag("--hires-sigmas")
         args.addAll(listOf("--hires-sigmas", hires.sigmas))
     }
-}
-
-/** Native list parsers require bracketed integer layers; reject malformed draft values early. */
-private fun validateNativeSkipLayers(raw: String, label: String): String? {
-    val value = raw.trim()
-    if (value.isBlank()) return null
-    require(value.startsWith('[') && value.endsWith(']')) {
-        "$label must use native list syntax such as [7,8,9]"
-    }
-    val body = value.substring(1, value.length - 1).trim()
-    require(body.isNotBlank()) { "$label cannot be empty" }
-    require(body.split(Regex("[, ]+"), limit = 0).all { it.toIntOrNull() != null }) {
-        "$label must contain integer layer indices"
-    }
-    return value
 }
 
 private fun validateNativeFloatList(raw: String, label: String): String {

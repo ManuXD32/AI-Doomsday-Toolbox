@@ -48,7 +48,11 @@ internal class NativeHarnessReferenceCatalogs(
                     commands = (result.value as? JsonArray).orEmpty().mapNotNull { descriptor ->
                         val item = descriptor as? JsonObject ?: return@mapNotNull null
                         val name = item.string("name") ?: return@mapNotNull null
-                        HarnessCommandUi(name = "/" + name, description = item.string("description"))
+                        HarnessCommandUi(
+                            name = "/" + name,
+                            description = item.string("description"),
+                            hint = item.objectValue("input")?.string("hint")?.takeIf { it.isNotBlank() },
+                        )
                     },
                 )
             }

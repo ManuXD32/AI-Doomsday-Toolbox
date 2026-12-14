@@ -44,4 +44,18 @@ class LlamaServerTimingsTest {
         assertEquals("my reasoning", assistantOf(LlamaServerRequestOptions(sendReasoningContent = true))["reasoning_content"])
         assertNull(assistantOf(LlamaServerRequestOptions())["reasoning_content"])
     }
+
+    @Test
+    fun cachedTokensPassThroughFromUsageDetailsOrTimingsAndSurviveMerge() {
+        val fromDetails = parseLlamaServerUsage(JSONObject(
+            """{"usage":{"prompt_tokens":900,"completion_tokens":5,"total_tokens":905,"prompt_tokens_details":{"cached_tokens":800}},"timings":{"cache_n":7}}"""
+        ))!!
+        assertEquals(800, fromDetails.cachedPromptTokens)
+        assertEquals(900, fromDetails.promptTokens)
+        val fromTimings = parseLlamaServerUsage(JSONObject("""{"timings":{"prompt_n":30,"cache_n":870,"predicted_n":5,"predicted_ms":10.0}}"""))!!
+        assertEquals(870, fromTimings.cachedPromptTokens)
+        val usageFrame = parseLlamaServerUsage(JSONObject("""{"usage":{"prompt_tokens":900,"completion_tokens":5,"total_tokens":905}}"""))!!
+        assertNull(usageFrame.cachedPromptTokens)
+        assertEquals(870, mergeLlamaServerUsage(fromTimings, usageFrame).cachedPromptTokens)
+    }
 }

@@ -14,6 +14,7 @@ class GgufModelShapeReaderTest {
         private val out = ByteArrayOutputStream()
         private var count = 0L
         private val body = ByteArrayOutputStream()
+        private val tensors = mutableListOf<String>()
 
         private fun le(size: Int, fill: (ByteBuffer) -> Unit): ByteArray =
             ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).also(fill).array()
@@ -46,12 +47,30 @@ class GgufModelShapeReaderTest {
             count++
         }
 
+        fun u32Array(key: String, values: List<Int>) = apply {
+            str(key); body.write(le(4) { it.putInt(9) })
+            body.write(le(4) { it.putInt(4) }); body.write(le(8) { it.putLong(values.size.toLong()) })
+            values.forEach { v -> body.write(le(4) { it.putInt(v) }) }
+            count++
+        }
+
+        fun tensor(name: String) = apply { tensors.add(name) }
+
         fun bytes(): ByteArray {
             out.write("GGUF".toByteArray())
             out.write(le(4) { it.putInt(3) })
-            out.write(le(8) { it.putLong(0) })
+            out.write(le(8) { it.putLong(tensors.size.toLong()) })
             out.write(le(8) { it.putLong(count) })
             out.write(body.toByteArray())
+            for (name in tensors) {
+                val nameBytes = name.toByteArray()
+                out.write(le(8) { it.putLong(nameBytes.size.toLong()) })
+                out.write(nameBytes)
+                out.write(le(4) { it.putInt(2) })
+                out.write(le(16) { it.putLong(4); it.putLong(8) })
+                out.write(le(4) { it.putInt(0) })
+                out.write(le(8) { it.putLong(0) })
+            }
             return out.toByteArray()
         }
     }
@@ -114,5 +133,65 @@ class GgufModelShapeReaderTest {
         assertNull(GgufModelShapeReader.read(ByteArrayInputStream("NOPE-not-gguf".toByteArray())))
         val incomplete = Gguf().string("general.architecture", "llama").bytes()
         assertNull(GgufModelShapeReader.read(ByteArrayInputStream(incomplete)))
+    }
+
+    @Test fun readsExpertCountButNotUsedOrSharedCounts() {
+        val moe = Gguf()
+            .u32("x.block_count", 4).u32("x.attention.head_count", 8).u32("x.embedding_length", 64)
+            .u32("x.expert_count", 64).u32("x.expert_used_count", 6).u32("x.expert_shared_count", 1)
+            .bytes()
+        assertEquals(64, GgufModelShapeReader.read(ByteArrayInputStream(moe))!!.expertCount)
+        val dense = Gguf()
+            .u32("x.block_count", 4).u32("x.attention.head_count", 8).u32("x.embedding_length", 64)
+            .u32("x.expert_used_count", 6)
+            .bytes()
+        assertEquals(0, GgufModelShapeReader.read(ByteArrayInputStream(dense))!!.expertCount)
+    }
+
+    @Test fun detectsLazyTableTensor() {
+        val with = Gguf().string("general.architecture", "gemma4")
+            .tensor("token_embd.weight").tensor("per_layer_token_embd.weight").bytes()
+        val without = Gguf().string("general.architecture", "llama").tensor("token_embd.weight").bytes()
+        assertEquals(true, GgufModelShapeReader.hasLazyTable(ByteArrayInputStream(with)))
+        assertEquals(false, GgufModelShapeReader.hasLazyTable(ByteArrayInputStream(without)))
+        assertNull(GgufModelShapeReader.hasLazyTable(ByteArrayInputStream("NOPE-not-gguf".toByteArray())))
+    }
+
+    @Test fun lazyTableCheckCoversEverySplitShard() {
+        val dir = java.nio.file.Files.createTempDirectory("lazy").toFile()
+        try {
+            val first = java.io.File(dir, "m-00001-of-00002.gguf")
+            first.writeBytes(Gguf().string("general.architecture", "x").tensor("a").bytes())
+            assertNull(GgufModelShapeReader.hasLazyTable(first)) // shard 2 missing
+            java.io.File(dir, "m-00002-of-00002.gguf")
+                .writeBytes(Gguf().tensor("per_layer_token_embd.weight").bytes())
+            assertEquals(true, GgufModelShapeReader.hasLazyTable(first))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun derivesExpectedTableDimsFromCoreMetadata() {
+        val core = Gguf().string("general.architecture", "qwen4exp")
+            .u32("qwen4exp.embedding_length_per_layer_input", 128)
+            .u32Array("qwen4exp.ple.head_vocab_sizes", listOf(100, 200, 300))
+            .tensor("a").bytes()
+        assertEquals(listOf(128L, 600L), GgufModelShapeReader.readExpectedTableDims(ByteArrayInputStream(core)))
+        val none = Gguf().string("general.architecture", "llama").tensor("a").bytes()
+        assertNull(GgufModelShapeReader.readExpectedTableDims(ByteArrayInputStream(none)))
+    }
+
+    @Test fun expectedRowsUseMaxOffsetPlusSizeWhenOffsetsPresent() {
+        // Offsets leave a gap: llama.cpp ple_rows = max(offset+size) = 1010, not sum = 600.
+        val core = Gguf().string("general.architecture", "qwen4exp")
+            .u32("qwen4exp.embedding_length_per_layer_input", 128)
+            .u32Array("qwen4exp.ple.head_vocab_sizes", listOf(100, 200, 300))
+            .u32Array("qwen4exp.ple.head_offsets", listOf(0, 110, 310))
+            .tensor("a").bytes()
+        assertEquals(listOf(128L, 610L), GgufModelShapeReader.readExpectedTableDims(ByteArrayInputStream(core)))
+        // Real Qwen4 numbers: contiguous primes summing to 160003086 stay at the sum.
+        assertEquals(160_003_086L, GgufModelShapeReader.expectedTableRows(
+            longArrayOf(160_003_086L), longArrayOf(0L)))
+        assertEquals(600L, GgufModelShapeReader.expectedTableRows(longArrayOf(100, 200, 300), longArrayOf(0, 1)))
     }
 }

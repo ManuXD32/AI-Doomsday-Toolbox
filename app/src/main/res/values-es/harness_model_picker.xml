@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_model_picker_title">Modelo y razonamiento</string>
+    <string name="harness_model_picker_disabled">Inicia el entorno Harness para cambiar el modelo o el nivel de razonamiento.</string>
+    <string name="harness_model_picker_effort_default">Auto</string>
+    <string name="harness_model_picker_recent">Recientes</string>
+    <string name="harness_model_picker_search">Buscar modelos</string>
+    <string name="harness_model_picker_search_clear">Borrar búsqueda</string>
+    <string name="harness_model_picker_ready">Listo</string>
+    <string name="harness_model_picker_needs_key">Necesita clave API</string>
+    <string name="harness_model_picker_open_providers">Proveedores</string>
+    <string name="harness_model_picker_no_models">Aún no hay modelos</string>
+    <string name="harness_model_picker_no_match">Ningún modelo coincide con la búsqueda</string>
+    <string name="harness_model_picker_context">%1$s de contexto</string>
+    <string name="harness_model_picker_context_needed">Falta la ventana de contexto</string>
+    <string name="harness_model_picker_badge_reasoning">Razonamiento</string>
+    <string name="harness_model_picker_badge_managed">En el dispositivo</string>
+    <string name="harness_model_picker_context_label">Ventana de contexto (tokens)</string>
+    <string name="harness_model_picker_context_hint">Introduce el máximo de tokens que acepta este modelo.</string>
+    <string name="harness_model_picker_context_save">Guardar y usar</string>
+    <string name="harness_model_picker_applying">Aplicando…</string>
+    <string name="harness_model_picker_selected">Seleccionado</string>
+    <string name="harness_model_picker_manage">Gestionar modelos</string>
+    <string name="harness_model_picker_open">Elegir modelo y nivel de razonamiento</string>
+    <string name="harness_notice_model_selection_stale">El chat cambió mientras elegías el modelo. Vuelve a elegirlo.</string>
+    <string name="harness_notice_model_unknown">Ese modelo ya no está en el catálogo. Actualiza la lista de modelos y elige otro.</string>
+    <string name="harness_notice_provider_missing">Elige un proveedor configurado antes de seleccionar un modelo.</string>
+    <string name="harness_notice_model_context_save_unavailable">La lista de modelos de este proveedor no puede guardar aquí la ventana de contexto. Defínela en Gestionar modelos.</string>
+</resources>

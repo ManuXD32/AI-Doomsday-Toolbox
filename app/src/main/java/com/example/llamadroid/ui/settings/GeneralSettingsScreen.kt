@@ -36,8 +36,6 @@ import com.example.llamadroid.data.SettingsRepository
 import com.example.llamadroid.data.AppThemeMode
 import com.example.llamadroid.data.AppVisualStyle
 import com.example.llamadroid.data.backup.NativeChatNotesBackupManager
-import com.example.llamadroid.data.binary.BinaryAvailability
-import com.example.llamadroid.data.binary.BinaryRepository
 import com.example.llamadroid.data.db.AppDatabase
 import com.example.llamadroid.data.db.DatabaseBackupManager
 import com.example.llamadroid.data.db.RestoreCoordinator
@@ -52,13 +50,9 @@ import com.example.llamadroid.ui.components.AppScreenScaffold
 import com.example.llamadroid.ui.components.AppChromeDefaults
 import com.example.llamadroid.ui.walkthrough.LocalWalkthroughTargets
 import com.example.llamadroid.ui.walkthrough.walkthroughTarget
-import com.example.llamadroid.util.AccelerationWorkload
-import com.example.llamadroid.util.CpuFeatures
 import com.example.llamadroid.util.CustomBinaryFamily
 import com.example.llamadroid.util.CustomBinaryPackage
 import com.example.llamadroid.util.CustomBinaryPackageManager
-import com.example.llamadroid.util.DeviceAcceleration
-import com.example.llamadroid.util.DynamicFeatureManager
 import com.example.llamadroid.util.NativeFeatureModuleManager
 import com.example.llamadroid.util.NativeModuleDelivery
 import kotlinx.coroutines.Dispatchers
@@ -201,6 +195,8 @@ fun GeneralSettingsScreen(navController: NavController) {
                     }
                 }
             }
+
+            item { EngineCompatibilitySection() }
 
             // Chat-related preferences (prompt caches, web search, helper models) live in Chat settings.
             item {
@@ -477,93 +473,6 @@ fun GeneralSettingsScreen(navController: NavController) {
             }
             
             item {
-                val llmBinarySelection by settingsRepo.llmNativeBinarySelection.collectAsState()
-                val sdBinarySelection by settingsRepo.stableDiffusionNativeBinarySelection.collectAsState()
-                val optionalModuleStates by DynamicFeatureManager.optionalModuleStates.collectAsState()
-                val runtimeFailures by DeviceAcceleration.runtimeFailures.collectAsState()
-                val binaryRepo = remember { BinaryRepository(context) }
-                val isSnapdragonCompatible = remember { DeviceAcceleration.isSnapdragonCompatible() }
-                val deviceCpuTier = remember {
-                    runCatching { CpuFeatures.getTier() }.getOrDefault("baseline")
-                }
-                val optionalModuleRefresh = optionalModuleStates.hashCode()
-                val llmBaselineAvailability = optionalModuleRefresh.let {
-                    binaryRepo.llamaCpuTierAvailability(BinaryRepository.TIER_BASELINE)
-                }
-                val llmDotprodAvailability = optionalModuleRefresh.let {
-                    binaryRepo.llamaCpuTierAvailability(BinaryRepository.TIER_DOTPROD)
-                }
-                val llmArmv9Availability = optionalModuleRefresh.let {
-                    binaryRepo.llamaCpuTierAvailability(BinaryRepository.TIER_ARMV9)
-                }
-                val llmI8mmAvailability = optionalModuleRefresh.let {
-                    binaryRepo.llamaCpuTierAvailability(BinaryRepository.TIER_I8MM)
-                }
-                val sdI8mmAvailable = optionalModuleRefresh.let {
-                    runCatching { CpuFeatures.hasI8mm() }.getOrDefault(false)
-                }
-                val llmAcceleratorInstalled = optionalModuleRefresh.let {
-                    DynamicFeatureManager.isModuleInstalled(
-                        context,
-                        DeviceAcceleration.MODULE_LLM_SNAPDRAGON_OPENCL
-                    )
-                }
-                val sdAcceleratorInstalled = optionalModuleRefresh.let {
-                    DeviceAcceleration.stableDiffusionSnapdragonModules.any {
-                        DynamicFeatureManager.isModuleInstalled(context, it)
-                    }
-                }
-                val needsGpuInstall = isSnapdragonCompatible && (!llmAcceleratorInstalled || !sdAcceleratorInstalled)
-                val llmAcceleratorMessage = nativeBinaryAcceleratorMessage(
-                    isSnapdragonCompatible = isSnapdragonCompatible,
-                    isInstalled = llmAcceleratorInstalled,
-                    runtimeFailure = runtimeFailures[AccelerationWorkload.LLM]
-                )
-                val sdAcceleratorMessage = nativeBinaryAcceleratorMessage(
-                    isSnapdragonCompatible = isSnapdragonCompatible,
-                    isInstalled = sdAcceleratorInstalled,
-                    runtimeFailure = runtimeFailures[AccelerationWorkload.STABLE_DIFFUSION]
-                )
-                val normalizedLlmSelection = SettingsRepository.normalizeLlmNativeBinarySelection(llmBinarySelection)
-                val normalizedSdSelection = SettingsRepository.normalizeStableDiffusionNativeBinarySelection(sdBinarySelection)
-                val llmResolution = remember(normalizedLlmSelection, optionalModuleRefresh) {
-                    binaryRepo.resolveCurrentLlamaBinary(normalizedLlmSelection)
-                }
-                val selectedLlmCpuTier = BinaryRepository.exactCpuTierForNativeSelection(normalizedLlmSelection)
-                val selectedLlmCpuAvailability = when (selectedLlmCpuTier) {
-                    BinaryRepository.TIER_BASELINE -> llmBaselineAvailability
-                    BinaryRepository.TIER_DOTPROD -> llmDotprodAvailability
-                    BinaryRepository.TIER_ARMV9 -> llmArmv9Availability
-                    BinaryRepository.TIER_I8MM -> llmI8mmAvailability
-                    else -> null
-                }
-                val selectedLlmCpuModule = selectedLlmCpuTier?.let(DynamicFeatureManager::getLlmCpuModuleForTier)
-                val selectedModuleState = selectedLlmCpuModule?.let { optionalModuleStates[it] }
-                val canInstallSelectedLlmCpuModule =
-                    selectedLlmCpuModule != null &&
-                        selectedLlmCpuAvailability?.hardwareCompatible == true &&
-                        selectedLlmCpuAvailability?.installed == false
-                val selectedLlmCpuModuleIncomplete =
-                    selectedLlmCpuAvailability?.installed == true &&
-                        selectedLlmCpuAvailability?.complete == false
-                var pendingExperimentalSelection by remember { mutableStateOf<String?>(null) }
-                var pendingExperimentalSelectionIsLlm by remember { mutableStateOf(false) }
-
-                fun requestSelectedLlmCpuModuleIfMissing(selection: String) {
-                    val tier = BinaryRepository.exactCpuTierForNativeSelection(selection) ?: return
-                    val availability = when (tier) {
-                        BinaryRepository.TIER_BASELINE -> llmBaselineAvailability
-                        BinaryRepository.TIER_DOTPROD -> llmDotprodAvailability
-                        BinaryRepository.TIER_ARMV9 -> llmArmv9Availability
-                        BinaryRepository.TIER_I8MM -> llmI8mmAvailability
-                        else -> null
-                    } ?: return
-                    if (!availability.hardwareCompatible || availability.installed) return
-                    DynamicFeatureManager.getLlmCpuModuleForTier(tier)?.let { module ->
-                        DynamicFeatureManager.installModule(context, module)
-                    }
-                }
-
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
@@ -589,109 +498,23 @@ fun GeneralSettingsScreen(navController: NavController) {
                             }
                         }
 
-                        NativeBinarySelector(
-                            label = stringResource(R.string.general_acceleration_llm),
-                            selected = normalizedLlmSelection,
-                            options = llmNativeBinaryOptions(
-                                baselineAvailability = llmBaselineAvailability,
-                                dotprodAvailability = llmDotprodAvailability,
-                                armv9Availability = llmArmv9Availability,
-                                i8mmAvailability = llmI8mmAvailability,
-                                automaticDetail = automaticLlmDetail(llmResolution, binaryBaseName = "llama_server"),
-                                binaryBaseName = "llama_server",
-                                acceleratorEnabled = isSnapdragonCompatible && llmAcceleratorInstalled,
-                                customPackages = customBinaryPackages
-                            ),
-                            onSelected = { selection ->
-                                if (isExperimentalNativeBinarySelection(selection)) {
-                                    pendingExperimentalSelection = selection
-                                    pendingExperimentalSelectionIsLlm = true
-                                } else {
-                                    settingsRepo.setLlmNativeBinarySelection(selection)
-                                    requestSelectedLlmCpuModuleIfMissing(selection)
-                                }
-                            }
+                        LlmEnginePicker(
+                            context = context,
+                            settingsRepo = settingsRepo,
+                            customPackages = customBinaryPackages,
+                            onModulesChanged = { nativeModuleManager.refresh() }
                         )
-                        val installableLlmCpuModule = selectedLlmCpuModule?.takeIf { canInstallSelectedLlmCpuModule }
-                        if (installableLlmCpuModule != null) {
-                            OutlinedButton(
-                                onClick = { DynamicFeatureManager.installModule(context, installableLlmCpuModule) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val progress = selectedModuleState?.progress
-                                Text(
-                                    if (selectedModuleState?.status == com.example.llamadroid.util.AccelerationStatus.INSTALLING &&
-                                        progress != null
-                                    ) {
-                                        stringResource(R.string.general_native_binary_installing_cpu, progress)
-                                    } else {
-                                        stringResource(R.string.general_native_binary_install_cpu)
-                                    }
-                                )
-                            }
-                        }
-                        if (selectedLlmCpuModuleIncomplete) {
-                            Text(
-                                stringResource(R.string.general_native_binary_module_incomplete),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        if (llmI8mmAvailability.quarantined) {
-                            OutlinedButton(
-                                onClick = {
-                                    binaryRepo.clearI8mmQuarantineForCurrentVersion()
-                                    settingsRepo.setLlmNativeBinarySelection(SettingsRepository.NATIVE_BINARY_CPU_I8MM)
-                                    nativeModuleManager.refresh()
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(stringResource(R.string.general_native_binary_retry_i8mm)) }
-                        }
-                        llmAcceleratorMessage?.let { message ->
-                            Text(
-                                message,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
-                        }
+                        Text(
+                            stringResource(R.string.general_acceleration_server_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
 
-                        NativeBinarySelector(
-                            label = stringResource(R.string.general_acceleration_stable_diffusion),
-                            selected = normalizedSdSelection,
-                            options = sdNativeBinaryOptions(
-                                deviceCpuTier = deviceCpuTier,
-                                binaryBaseName = "sd",
-                                i8mmEnabled = sdI8mmAvailable,
-                                acceleratorEnabled = isSnapdragonCompatible && sdAcceleratorInstalled,
-                                customPackages = customBinaryPackages
-                            ),
-                            onSelected = { selection ->
-                                if (isExperimentalNativeBinarySelection(selection)) {
-                                    pendingExperimentalSelection = selection
-                                    pendingExperimentalSelectionIsLlm = false
-                                } else {
-                                    settingsRepo.setStableDiffusionNativeBinarySelection(selection)
-                                    if (selection == SettingsRepository.NATIVE_BINARY_CPU_I8MM) {
-                                        DynamicFeatureManager.installModule(context, DynamicFeatureManager.MODULE_MEDIA_I8MM)
-                                    }
-                                }
-                            }
+                        SdEngineSelectorBlock(
+                            context = context,
+                            settingsRepo = settingsRepo,
+                            customPackages = customBinaryPackages
                         )
-                        sdAcceleratorMessage?.let { message ->
-                            Text(
-                                message,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
-                        }
-                        if (needsGpuInstall) {
-                            OutlinedButton(
-                                onClick = { DynamicFeatureManager.installOptionalAccelerators(context) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(stringResource(R.string.general_native_binary_install_gpu))
-                            }
-                        }
                         Text(
                             stringResource(R.string.general_acceleration_hint),
                             style = MaterialTheme.typography.labelSmall,
@@ -717,32 +540,6 @@ fun GeneralSettingsScreen(navController: NavController) {
                         )
                     }
                     Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                }
-                pendingExperimentalSelection?.let { pending ->
-                    AlertDialog(
-                        onDismissRequest = { pendingExperimentalSelection = null },
-                        title = { Text(stringResource(R.string.general_native_binary_experimental_warning_title)) },
-                        text = { Text(stringResource(R.string.general_native_binary_experimental_warning_body)) },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    if (pendingExperimentalSelectionIsLlm) {
-                                        settingsRepo.setLlmNativeBinarySelection(pending)
-                                    } else {
-                                        settingsRepo.setStableDiffusionNativeBinarySelection(pending)
-                                    }
-                                    pendingExperimentalSelection = null
-                                }
-                            ) {
-                                Text(stringResource(R.string.general_native_binary_experimental_confirm))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { pendingExperimentalSelection = null }) {
-                                Text(stringResource(R.string.action_cancel))
-                            }
-                        }
-                    )
                 }
             }
 
@@ -1498,305 +1295,5 @@ private fun NativeBinaryCatalogSheet(
                 }
             }
         )
-    }
-}
-
-private data class NativeBinaryOption(
-    val value: String,
-    val label: String,
-    val detail: String? = null,
-    val enabled: Boolean = true
-)
-
-internal fun isExperimentalNativeBinarySelection(selection: String): Boolean =
-    selection == SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL ||
-        selection == SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_VULKAN ||
-        selection == SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_OPENCL
-
-private fun nativeBinarySelectionForCpuTier(tier: String): String =
-    when (tier) {
-        "armv9" -> SettingsRepository.NATIVE_BINARY_CPU_ARMV9
-        "dotprod" -> SettingsRepository.NATIVE_BINARY_CPU_DOTPROD
-        else -> SettingsRepository.NATIVE_BINARY_CPU_BASELINE
-    }
-
-private fun isConcreteCpuNativeBinarySelection(selection: String): Boolean =
-    selection == SettingsRepository.NATIVE_BINARY_CPU_AUTO ||
-        selection == SettingsRepository.NATIVE_BINARY_CPU_BASELINE ||
-        selection == SettingsRepository.NATIVE_BINARY_CPU_DOTPROD ||
-        selection == SettingsRepository.NATIVE_BINARY_CPU_ARMV9 ||
-        selection == SettingsRepository.NATIVE_BINARY_CPU_I8MM
-
-@Composable
-private fun cpuNativeBinaryOption(
-    value: String,
-    label: String,
-    availability: BinaryAvailability
-): NativeBinaryOption {
-    val detail = when {
-        !availability.hardwareCompatible -> stringResource(R.string.general_native_binary_cpu_incompatible)
-        !availability.abiCompatible -> stringResource(R.string.general_native_binary_unavailable)
-        !availability.installed -> stringResource(R.string.general_native_binary_not_included)
-        !availability.complete -> stringResource(R.string.general_native_binary_module_incomplete_short)
-        availability.quarantined -> stringResource(R.string.general_native_binary_unavailable)
-        availability.usable -> stringResource(R.string.general_native_binary_available_optimized)
-        else -> stringResource(R.string.general_native_binary_not_included)
-    }
-    return NativeBinaryOption(
-        value = value,
-        label = label,
-        detail = detail,
-        enabled = availability.hardwareCompatible && availability.abiCompatible
-    )
-}
-
-@Composable
-private fun cpuNativeBinaryOption(
-    value: String,
-    label: String,
-    compatible: Boolean
-): NativeBinaryOption =
-    NativeBinaryOption(
-        value,
-        label,
-        detail = if (compatible) {
-            stringResource(R.string.general_native_binary_available_optimized)
-        } else {
-            stringResource(R.string.general_native_binary_cpu_incompatible)
-        },
-        enabled = compatible
-    )
-
-private fun cpuTierCompatible(deviceCpuTier: String, selection: String): Boolean =
-    when (selection) {
-        SettingsRepository.NATIVE_BINARY_CPU_BASELINE -> true
-        SettingsRepository.NATIVE_BINARY_CPU_DOTPROD -> deviceCpuTier == "dotprod" || deviceCpuTier == "armv9"
-        SettingsRepository.NATIVE_BINARY_CPU_ARMV9 -> deviceCpuTier == "armv9"
-        else -> false
-    }
-
-@Composable
-private fun automaticLlmDetail(
-    resolution: com.example.llamadroid.data.binary.BinaryResolution,
-    binaryBaseName: String
-): String {
-    val effective = when (resolution.effective) {
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.CPU_I8MM ->
-            stringResource(R.string.general_native_binary_cpu_i8mm, binaryBaseName)
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.CPU_ARMV9 ->
-            stringResource(R.string.general_native_binary_cpu_armv9, binaryBaseName)
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.CPU_DOTPROD ->
-            stringResource(R.string.general_native_binary_cpu_dotprod, binaryBaseName)
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.CPU_BASELINE ->
-            stringResource(R.string.general_native_binary_cpu_baseline, binaryBaseName)
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.OPENCL ->
-            stringResource(R.string.general_native_binary_llm_opencl_experimental)
-        com.example.llamadroid.data.binary.EffectiveLlamaBinary.VULKAN ->
-            stringResource(R.string.general_native_binary_sd_vulkan_experimental)
-    }
-    val current = stringResource(R.string.general_native_binary_currently_using, effective)
-    val i8mmUnavailable = stringResource(R.string.general_native_binary_i8mm_not_delivered)
-    return if (resolution.fallbackReason?.contains("i8mm", ignoreCase = true) == true) {
-        "$current\n$i8mmUnavailable"
-    } else {
-        current
-    }
-}
-
-@Composable
-private fun llmNativeBinaryOptions(
-    baselineAvailability: BinaryAvailability,
-    dotprodAvailability: BinaryAvailability,
-    armv9Availability: BinaryAvailability,
-    i8mmAvailability: BinaryAvailability,
-    automaticDetail: String,
-    binaryBaseName: String,
-    acceleratorEnabled: Boolean,
-    customPackages: List<CustomBinaryPackage>
-): List<NativeBinaryOption> = listOf(
-    NativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_AUTO,
-        stringResource(R.string.general_acceleration_mode_auto),
-        detail = automaticDetail
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_I8MM,
-        stringResource(R.string.general_native_binary_cpu_i8mm, binaryBaseName),
-        availability = i8mmAvailability
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_ARMV9,
-        stringResource(R.string.general_native_binary_cpu_armv9, binaryBaseName),
-        availability = armv9Availability
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_DOTPROD,
-        stringResource(R.string.general_native_binary_cpu_dotprod, binaryBaseName),
-        availability = dotprodAvailability
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_BASELINE,
-        stringResource(R.string.general_native_binary_cpu_baseline, binaryBaseName),
-        availability = baselineAvailability
-    ),
-    NativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_LLM_SNAPDRAGON_OPENCL,
-        stringResource(R.string.general_native_binary_llm_opencl_experimental),
-        detail = if (acceleratorEnabled) {
-            stringResource(R.string.general_native_binary_available_optimized)
-        } else {
-            stringResource(R.string.general_native_binary_unavailable)
-        },
-        enabled = acceleratorEnabled
-    )
-) + customPackages
-    .filter { it.family == CustomBinaryFamily.LLM_SERVER }
-    .map {
-        NativeBinaryOption(
-            it.selectionValue,
-            it.name,
-            detail = stringResource(R.string.binary_catalog_custom_picker_detail, it.version)
-        )
-    }
-
-@Composable
-private fun sdNativeBinaryOptions(
-    deviceCpuTier: String,
-    binaryBaseName: String,
-    i8mmEnabled: Boolean,
-    acceleratorEnabled: Boolean,
-    customPackages: List<CustomBinaryPackage>
-): List<NativeBinaryOption> = listOf(
-    NativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_AUTO,
-        stringResource(R.string.general_acceleration_mode_auto)
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_I8MM,
-        stringResource(R.string.general_native_binary_cpu_i8mm, binaryBaseName),
-        compatible = i8mmEnabled
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_ARMV9,
-        stringResource(R.string.general_native_binary_cpu_armv9, binaryBaseName),
-        compatible = cpuTierCompatible(deviceCpuTier, SettingsRepository.NATIVE_BINARY_CPU_ARMV9)
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_DOTPROD,
-        stringResource(R.string.general_native_binary_cpu_dotprod, binaryBaseName),
-        compatible = cpuTierCompatible(deviceCpuTier, SettingsRepository.NATIVE_BINARY_CPU_DOTPROD)
-    ),
-    cpuNativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_CPU_BASELINE,
-        stringResource(R.string.general_native_binary_cpu_baseline, binaryBaseName),
-        compatible = true
-    ),
-    NativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_VULKAN,
-        stringResource(R.string.general_native_binary_sd_vulkan_experimental),
-        detail = if (acceleratorEnabled) {
-            stringResource(R.string.general_native_binary_available_optimized)
-        } else {
-            stringResource(R.string.general_native_binary_unavailable)
-        },
-        enabled = acceleratorEnabled
-    ),
-    NativeBinaryOption(
-        SettingsRepository.NATIVE_BINARY_SD_SNAPDRAGON_OPENCL,
-        stringResource(R.string.general_native_binary_sd_opencl_experimental),
-        detail = if (acceleratorEnabled) {
-            stringResource(R.string.general_native_binary_available_optimized)
-        } else {
-            stringResource(R.string.general_native_binary_unavailable)
-        },
-        enabled = acceleratorEnabled
-    )
-) + customPackages
-    .filter { it.family == CustomBinaryFamily.STABLE_DIFFUSION }
-    .map {
-        NativeBinaryOption(
-            it.selectionValue,
-            it.name,
-            detail = stringResource(R.string.binary_catalog_custom_picker_detail, it.version)
-        )
-    }
-
-@Composable
-private fun nativeBinaryAcceleratorMessage(
-    isSnapdragonCompatible: Boolean,
-    isInstalled: Boolean,
-    runtimeFailure: String?
-): String? = when {
-    !isSnapdragonCompatible -> stringResource(R.string.general_native_binary_device_unsupported)
-    !isInstalled -> stringResource(R.string.general_native_binary_module_missing)
-    runtimeFailure != null -> stringResource(R.string.general_native_binary_previous_failure, runtimeFailure)
-    else -> null
-}
-
-@Composable
-private fun NativeBinarySelector(
-    label: String,
-    selected: String,
-    options: List<NativeBinaryOption>,
-    onSelected: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = options.firstOrNull { it.value == selected }?.label ?: options.first().label
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Box {
-            OutlinedButton(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = selectedLabel,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = null
-                )
-            }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                options.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    option.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                option.detail?.let { detail ->
-                                    Text(
-                                        detail,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        },
-                        enabled = option.enabled,
-                        onClick = {
-                            onSelected(option.value)
-                            expanded = false
-                        }
-                    )
-                }
-            }
-        }
     }
 }

@@ -30,7 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-class TamaArtworkGenerationService : Service() {
+class TamaArtworkGenerationService : com.example.llamadroid.util.LocalizedService() {
     inner class LocalBinder : Binder() {
         fun getService(): TamaArtworkGenerationService = this@TamaArtworkGenerationService
     }

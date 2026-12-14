@@ -112,4 +112,19 @@ class LlamaRamEstimatorTest {
         assertEquals(18.0 / 32.0, LlamaRamEstimator.kvBytesPerElement("q4_0"), 1e-9)
         assertEquals(2.0, LlamaRamEstimator.kvBytesPerElement("unknown"), 0.0)
     }
+
+    @Test fun cpuExpertsOnMmapArePageableNotResident() {
+        val estimate = LlamaRamEstimator.estimate(inputs(fileBytes = 20 * gib).copy(cpuExpertBytes = 18 * gib))
+        assertEquals(2 * gib, estimate.weightsBytes)
+        assertEquals(18 * gib, estimate.pageableWeightBytes)
+        val dense = LlamaRamEstimator.estimate(inputs(fileBytes = 20 * gib))
+        assertEquals(dense.totalBytes - 18 * gib, estimate.totalBytes)
+    }
+
+    @Test fun cpuExpertsAreResidentWhenFullyResidentAndDenseIsUnchanged() {
+        val pinned = LlamaRamEstimator.estimate(inputs(fileBytes = 20 * gib, resident = true).copy(cpuExpertBytes = 18 * gib))
+        assertEquals(20 * gib, pinned.weightsBytes)
+        assertEquals(0L, pinned.pageableWeightBytes)
+        assertEquals(LlamaRamEstimator.estimate(inputs()), LlamaRamEstimator.estimate(inputs().copy(cpuExpertBytes = 0L)))
+    }
 }

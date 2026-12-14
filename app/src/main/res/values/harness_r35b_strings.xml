@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_marker_stopped">Stopped</string>
+    <string name="harness_marker_interrupted">Interrupted: the model request failed</string>
+    <string name="harness_marker_continue">Continue</string>
+    <string name="harness_marker_continue_hint">Send your message to continue.</string>
+</resources>

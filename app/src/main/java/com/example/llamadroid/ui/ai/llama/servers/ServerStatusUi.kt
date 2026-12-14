@@ -14,6 +14,7 @@ import com.example.llamadroid.R
 import com.example.llamadroid.data.repository.UnifiedServer
 import com.example.llamadroid.data.repository.UnifiedServerKind
 import com.example.llamadroid.data.repository.UnifiedServerStatus
+import com.example.llamadroid.service.LlamaIdleSleepPhase
 
 /** Colour used for a status dot; shared so every surface (strip, list, picker, sheet) agrees. */
 @Composable
@@ -46,6 +47,10 @@ fun ServerStatusDot(
 fun serverStatusLabel(server: UnifiedServer, action: ServerActionState?): String = when {
     action?.busy == true -> stringResource(R.string.llama_card_status_starting)
     server.kind == UnifiedServerKind.REMOTE -> stringResource(R.string.srv_status_remote)
+    server.idlePhase == LlamaIdleSleepPhase.SLEEPING && server.status == UnifiedServerStatus.RUNNING ->
+        stringResource(R.string.llama_card_status_sleeping)
+    server.idlePhase == LlamaIdleSleepPhase.WAKING && server.status == UnifiedServerStatus.STARTING ->
+        stringResource(R.string.llama_card_status_waking)
     server.status == UnifiedServerStatus.RUNNING -> stringResource(R.string.llama_card_status_running, server.port)
     server.status == UnifiedServerStatus.STARTING -> stringResource(R.string.llama_card_status_starting)
     server.status == UnifiedServerStatus.ERROR -> stringResource(R.string.srv_status_error)

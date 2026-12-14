@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_background_warning">Falló una tarea en segundo plano; Harness aún puede iniciarse. Detalles en Ver registro.</string>
+    <string name="harness_background_warning_code">Código: %1$s</string>
+    <string name="harness_background_warning_dismiss">Descartar</string>
+</resources>

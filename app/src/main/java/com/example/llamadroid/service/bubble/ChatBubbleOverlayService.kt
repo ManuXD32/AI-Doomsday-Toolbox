@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
  * A red dot appears when the chat finishes (or fails) while the window is closed. The bubble is
  * hidden while the window is open ([ChatBubbleState.windowOpen]).
  */
-class ChatBubbleOverlayService : Service() {
+class ChatBubbleOverlayService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var trackJob: Job? = null
     private var windowJob: Job? = null

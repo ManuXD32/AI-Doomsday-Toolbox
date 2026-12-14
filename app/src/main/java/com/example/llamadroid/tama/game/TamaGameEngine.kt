@@ -68,7 +68,8 @@ class TamaGameEngine(
     private val farmRepository: FarmRepository,
     private val settingsRepo: SettingsRepository,
     private val petDatabase: TamaDatabase = TamaDatabase.getInstance(context),
-    private val observeAndTick: Boolean = true
+    private val observeAndTick: Boolean = true,
+    private val tickInBackground: Boolean = false, private val runTicks: Boolean = observeAndTick
 ) : ShimejiPresenceSink {
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _pet = MutableStateFlow<TamaPet?>(null)
@@ -160,11 +161,9 @@ class TamaGameEngine(
                 dao.observeActivePet().collectLatest { entity ->
                     if (entity == null) {
                         observedEventsPetId = null
-                        eventSyncJob?.cancel()
-                        eventSyncJob = null
+                        eventSyncJob?.cancel(); eventSyncJob = null
                         _pet.value = null
-                        _events.value = emptyList()
-                        _currentLocation.value = null
+                        _events.value = emptyList(); _currentLocation.value = null
                         return@collectLatest
                     }
 
@@ -189,8 +188,9 @@ class TamaGameEngine(
                 }
             }
 
-            backgroundScope.launch {
+            if (runTicks) backgroundScope.launch {
                 while (true) {
+                    TamaTickGate.awaitTickAllowed(tickInBackground)
                     runCatching {
                         mutate {
                             ensurePetLoadedForBackgroundUpdates()

@@ -298,7 +298,7 @@ class SdDistributedRuntimeTest {
         assertTrue(args.contains("--rpc-servers"))
         assertTrue(args.contains("--auto-fit"))
         assertTrue(args.contains("--max-vram"))
-        assertTrue(args.contains("RPC0=7.5,RPC1=4"))
+        assertTrue(args.contains("7.5")) // R45 W13: RPC budgets rewritten to the largest plain value (native bug)
         assertFalse(args.contains("--backend"))
         assertFalse(args.contains("--params-backend"))
     }

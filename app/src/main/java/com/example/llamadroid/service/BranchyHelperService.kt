@@ -56,7 +56,7 @@ import java.io.File
  * receives (or one the user picked), and a battery guard suspends both processes when the battery is low.
  * The cluster token reaches the native process only through a 0600 file.
  */
-class BranchyHelperService : Service() {
+class BranchyHelperService : com.example.llamadroid.util.LocalizedService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var runJob: Job? = null
     private var foregroundStarted = false

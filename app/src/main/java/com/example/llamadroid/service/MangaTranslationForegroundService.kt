@@ -13,7 +13,7 @@ import com.example.llamadroid.util.WakeLockManager
  * Keeps long manga/PDF translation jobs in foreground priority while the
  * singleton job runner owns the actual coroutine and state flow.
  */
-class MangaTranslationForegroundService : Service() {
+class MangaTranslationForegroundService : com.example.llamadroid.util.LocalizedService() {
     private var taskId: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="srv_api_key_title">Server API key</string>
+    <string name="srv_api_key_copy">Copy API key</string>
+    <string name="srv_api_key_hint">Native tools are on while this server is reachable from your network, so llama-server requires this key. Send it as an Authorization: Bearer header from other devices.</string>
+</resources>

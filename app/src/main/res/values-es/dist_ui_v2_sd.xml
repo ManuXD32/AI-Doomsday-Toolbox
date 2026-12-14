@@ -36,11 +36,6 @@
 
     <string name="sd_ui2_master_none_title">Aún no hay ayudantes</string>
     <string name="sd_ui2_master_none_message">Añade al menos un ayudante para poder repartir el trabajo.</string>
-    <plurals name="sd_ui2_master_ready_title">
-        <item quantity="one">%d ayudante listo</item>
-        <item quantity="many">%d ayudantes listos</item>
-        <item quantity="other">%d ayudantes listos</item>
-    </plurals>
     <string name="sd_ui2_master_ready_message">Elige un modelo abajo y lanza la ejecución.</string>
     <string name="sd_ui2_master_running_title">Generando</string>
     <string name="sd_ui2_master_running_message">El trabajo se está repartiendo entre tus ayudantes activos.</string>

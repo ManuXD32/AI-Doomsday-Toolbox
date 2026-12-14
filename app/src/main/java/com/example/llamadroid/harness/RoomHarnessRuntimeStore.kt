@@ -59,7 +59,7 @@ class RoomHarnessRuntimeStore(
         brokerPid = brokerPid?.toLong(), processGroupId = processGroupId?.toLong(),
         processStartTicks = processStartTicks, childPid = childPid, childStartTicks = childStartTicks,
         nodePid = nodePid, nodeStartTicks = nodeStartTicks,
-        port = port, runtimeVersion = runtimeVersion ?: "0.1.6-alpha.2", startedAt = startedAt,
+        port = port, runtimeVersion = runtimeVersion ?: "0.2.2-rc.5", startedAt = startedAt,
         stopRequestedAt = stopRequestedAt, forceStopRequestedAt = forceStopRequestedAt,
         endedAt = endedAt, errorCode = errorCode, updatedAt = updatedAt
     )

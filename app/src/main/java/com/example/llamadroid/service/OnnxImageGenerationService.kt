@@ -18,6 +18,10 @@ import com.example.llamadroid.onnx.OnnxStorage
 import com.example.llamadroid.onnx.OnnxTxt2ImgPipeline
 import com.example.llamadroid.onnx.computeOnnxImg2ImgEffectiveSteps
 import com.example.llamadroid.onnx.estimateOnnxRamProfile
+import com.example.llamadroid.onnx.qnn.QNN_BACKEND_NAME
+import com.example.llamadroid.onnx.qnn.QnnCpuRetry
+import com.example.llamadroid.onnx.qnn.QnnImageGeneration
+import com.example.llamadroid.onnx.qnn.toQnnRequest
 import com.example.llamadroid.onnx.toDisplayLines
 import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.FormatUtils
@@ -53,14 +57,15 @@ sealed class OnnxImageGenerationState {
         val warningMessage: String? = null,
         val durationMs: Long? = null
     ) : OnnxImageGenerationState()
-    data class Error(val message: String) : OnnxImageGenerationState()
+    /** [cpuRetryable] is true only for NPU (QNN) runtime/accelerator failures where a CPU rerun can help. */
+    data class Error(val message: String, val cpuRetryable: Boolean = false) : OnnxImageGenerationState()
 }
 
 private data class CompletedOnnxGeneration(
     val outputFile: File,
     val seedUsed: Long,
     val warningMessage: String?,
-    val runtimeSummary: com.example.llamadroid.onnx.OnnxRuntimeExecutionSummary,
+    val runtimeSummary: com.example.llamadroid.onnx.OnnxRuntimeExecutionSummary?,
     val preprocessInfo: OnnxImg2ImgPreprocessInfo? = null
 )
 
@@ -146,7 +151,7 @@ object OnnxImageGenerationStateStore {
         get() = imageGen
 }
 
-class OnnxImageGenerationService : Service() {
+class OnnxImageGenerationService : com.example.llamadroid.util.LocalizedService() {
     inner class LocalBinder : Binder() {
         fun getService(): OnnxImageGenerationService = this@OnnxImageGenerationService
     }
@@ -285,7 +290,18 @@ class OnnxImageGenerationService : Service() {
                 }
             }
             try {
-                val result = when (config.mode) {
+                val result = if (config.qnnSampler != null) {
+                    val request = config.toQnnRequest()
+                    val seedUsed = QnnImageGeneration.generate(this@OnnxImageGenerationService, request) { progress, status ->
+                        handleProgress(holder = holder, config = config, progress = progress, status = status)
+                    }
+                    CompletedOnnxGeneration(
+                        outputFile = request.outputFile,
+                        seedUsed = seedUsed,
+                        warningMessage = null,
+                        runtimeSummary = null
+                    )
+                } else when (config.mode) {
                     OnnxImageGenMode.TXT2IMG -> {
                         val pipeline = OnnxTxt2ImgPipeline()
                         pipeline.generate(
@@ -363,7 +379,7 @@ class OnnxImageGenerationService : Service() {
                     initImagePaddingTop = result.preprocessInfo?.paddingTop,
                     strength = config.strength,
                     effectiveSteps = effectiveStepCount(config),
-                    backend = config.backend.name,
+                    backend = if (config.qnnSampler != null) QNN_BACKEND_NAME else config.backend.name,
                     resolvedBackendSummary = result.runtimeSummary,
                     runtimeOptions = config.runtimeOptions,
                     createdAtEpochMs = System.currentTimeMillis(),
@@ -419,7 +435,7 @@ class OnnxImageGenerationService : Service() {
             } catch (e: Exception) {
                 val message = e.message ?: getString(R.string.error_generic)
                 DebugLog.log("[OnnxImageGenerationService] Failed: $message")
-                holder.updateState(OnnxImageGenerationState.Error(message))
+                holder.updateState(OnnxImageGenerationState.Error(message, QnnCpuRetry.isCpuRetryable(e)))
                 notificationTaskId?.let { taskId -> UnifiedNotificationManager.failTask(taskId, message) }
             } finally {
                 etaTickerJob?.cancel()

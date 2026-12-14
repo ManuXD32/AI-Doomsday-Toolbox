@@ -116,6 +116,7 @@ data class MediaGalleryItem(
     val onnxImageMetadata: OnnxGeneratedImageMetadata? = null,
     val backgroundRemovalMetadata: OnnxBackgroundRemovalMetadata? = null,
     val videoMetadata: GeneratedVideoMetadata? = null,
+    val processingMetadata: VideoProcessingMetadata? = null,
     val previewFile: File? = file,
     val remotePath: String? = null
 ) {
@@ -219,9 +220,9 @@ object MediaGalleryIndex {
         scanTamaImages(roots.tamaRoot, ::add)
         scanWorkflowMedia(roots.workflowRoots, ::add)
         scanBackgroundRemoval(roots.backgroundRemovalRoot, ::add)
-        scanVideoRoot(roots.videoUpscaleRoot, MediaGallerySource.VIDEO_PROCESSING, ::add)
-        scanVideoRoot(roots.videoInterpolationRoot, MediaGallerySource.VIDEO_PROCESSING, ::add)
-        scanVideoRoot(roots.subtitleOutputRoot, MediaGallerySource.VIDEO_PROCESSING, ::add)
+        scanVideoRoot(roots.videoUpscaleRoot, MediaGallerySource.VIDEO_PROCESSING, ::add, mode = "upscale")
+        scanVideoRoot(roots.videoInterpolationRoot, MediaGallerySource.VIDEO_PROCESSING, ::add, mode = "interpolation")
+        scanVideoRoot(roots.subtitleOutputRoot, MediaGallerySource.VIDEO_PROCESSING, ::add, mode = "subtitles")
         roots.fastSdRoot?.let {
             scanImageRoot(it, MediaGallerySource.FAST_SD, { MediaGalleryLocation.LOCAL }, ::add)
         }
@@ -664,7 +665,8 @@ object MediaGalleryIndex {
     private fun scanVideoRoot(
         root: File,
         source: MediaGallerySource,
-        add: (MediaGalleryItem) -> Unit
+        add: (MediaGalleryItem) -> Unit,
+        mode: String = ""
     ) {
         if (!root.isDirectory) return
         root.walkTopDown()
@@ -679,7 +681,9 @@ object MediaGalleryIndex {
                         location = MediaGalleryLocation.LOCAL,
                         mimeType = videoMimeType(file),
                         createdAt = file.lastModified(),
-                        title = file.nameWithoutExtension
+                        title = file.nameWithoutExtension,
+                        mode = mode,
+                        processingMetadata = VideoProcessingMetadata.read(file)
                     )
                 )
             }

@@ -162,7 +162,10 @@ enum class ModelType {
     LITERT_AUDIO_COMPONENT,
     // Stable-diffusion.cpp text encoder role. This value is deliberately
     // appended because Room persists ModelType as an ordinal.
-    SD_LLM
+    SD_LLM,
+    // Per-layer embedding (engram/PLE) table GGUF for llama.cpp `--ple`.
+    // Appended for ordinal safety.
+    LLM_ENGRAM
 }
 
 /** True for native llama.cpp speech-generation model rows. */

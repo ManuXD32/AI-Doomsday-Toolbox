@@ -117,7 +117,6 @@ internal object HarnessLatestPage {
                 put("address", address)
                 // The snapshot's records are returned as the newest page, so ask for the same size.
                 put("maxMessages", maxMessages.coerceAtLeast(1))
-                put("assistantStream", false)
             }).first { it.isSnapshot() }.jsonObjectOrNull()
         }
     } catch (cancelled: CancellationException) {

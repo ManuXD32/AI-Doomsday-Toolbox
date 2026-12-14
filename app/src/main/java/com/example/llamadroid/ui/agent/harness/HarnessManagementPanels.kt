@@ -50,8 +50,6 @@ fun HarnessAgentPresetCard(
     selectedSessionId: String?,
     onAction: (NativeHarnessUiAction) -> Unit
 ) {
-    var copyFrom by rememberSaveable { mutableStateOf("") }
-    var copyId by rememberSaveable { mutableStateOf("") }
     AppSectionCard(
         modifier = Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState()),
         shape = AppChromeDefaults.InnerCardShape
@@ -65,32 +63,6 @@ fun HarnessAgentPresetCard(
             Icon(Icons.Default.Refresh, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.harness_refresh_agent_presets))
-        }
-        if (state.authorable) {
-            HarnessSwitchRow(
-                title = stringResource(R.string.harness_agent_preset_mode_selection),
-                description = stringResource(R.string.harness_agent_presets_description),
-                checked = state.modeSelectionEnabled,
-                onCheckedChange = { onAction(NativeHarnessUiAction.SetAgentPresetModeSelection(it)) }
-            )
-            OutlinedTextField(
-                value = copyId,
-                onValueChange = { copyId = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.harness_agent_preset_copy_id)) },
-                placeholder = { Text(stringResource(R.string.harness_agent_preset_copy_hint)) },
-                singleLine = true
-            )
-            Button(
-                onClick = {
-                    onAction(NativeHarnessUiAction.DuplicateAgentPreset(copyFrom, copyId.trim()))
-                    copyId = ""
-                },
-                enabled = copyFrom.isNotBlank() && copyId.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.harness_agent_preset_duplicate))
-            }
         }
         if (state.presets.isEmpty()) {
             Text(stringResource(R.string.harness_agent_presets_empty), style = MaterialTheme.typography.bodySmall)
@@ -151,13 +123,6 @@ fun HarnessAgentPresetCard(
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.harness_agent_preset_read))
                     }
-                    if (preset.trust == "user") {
-                        OutlinedButton(onClick = {
-                            onAction(NativeHarnessUiAction.OpenAgentPresetDirectory(preset.id))
-                        }) {
-                            Text(stringResource(R.string.harness_agent_preset_open_directory))
-                        }
-                    }
                     if (selectedSessionId != null && preset.broken == null) {
                         OutlinedButton(onClick = {
                             onAction(NativeHarnessUiAction.SelectAgentPreset(selectedSessionId, preset.id))
@@ -170,21 +135,6 @@ fun HarnessAgentPresetCard(
                             onAction(NativeHarnessUiAction.SetAgentPresetDefault(preset.id))
                         }) {
                             Text(stringResource(R.string.harness_agent_preset_set_default))
-                        }
-                    }
-                    if (state.authorable && preset.trust == "user") {
-                        OutlinedButton(onClick = {
-                            copyFrom = preset.id
-                            copyId = "${preset.id}-copy"
-                        }) {
-                            Text(stringResource(R.string.harness_agent_preset_duplicate))
-                        }
-                        OutlinedButton(onClick = {
-                            onAction(NativeHarnessUiAction.DeleteAgentPreset(preset.id))
-                        }) {
-                            Icon(Icons.Default.Delete, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.harness_agent_preset_delete))
                         }
                     }
                 }

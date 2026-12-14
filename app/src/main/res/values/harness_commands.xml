@@ -2,8 +2,8 @@
     <string name="harness_command_result">Command result</string>
     <string name="harness_command_unknown">This command is unknown or incomplete. Your draft and attachments have been kept.</string>
     <string name="harness_command_rejected">The command could not be completed. Your draft and attachments have been kept.</string>
-    <string name="harness_command_history_description">Model-run Bash commands and their output for this thread.</string>
-    <string name="harness_commands_no_session">Select a thread to view its commands.</string>
+    <string name="harness_command_history_description">Commands Harness ran in this chat, with their output.</string>
+    <string name="harness_commands_no_session">Select a chat to see its commands.</string>
     <string name="harness_commands_empty">No model-run Bash commands yet.</string>
     <string name="harness_commands_loading">Loading command history…</string>
     <string name="harness_commands_load_failed">Command history could not be refreshed.</string>

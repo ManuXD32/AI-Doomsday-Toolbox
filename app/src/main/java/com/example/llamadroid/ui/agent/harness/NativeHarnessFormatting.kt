@@ -29,9 +29,11 @@ internal fun harnessParseStructuredRecord(record: JsonObject): List<NativeHarnes
 internal fun harnessParseEvent(event: JsonObject): HarnessTranscriptItem? {
     val type = event.string("type") ?: return null
     val data = event["data"] ?: return null
-    val text = harnessTextFromEvent(type, data)
+    val marker = if (type == "assistant/attempt") harnessAttemptMarker(data) else null
+    // Lifecycle/attempt metadata is never user text: the generic key:value fallback would leak raw fields.
+    val text = if (harnessIsMetadataEventType(type)) "" else harnessTextFromEvent(type, data)
     val usage = harnessUsageFromEvent(type, data)
-    if (text.isBlank() && usage == null) return null
+    if (text.isBlank() && usage == null && marker == null) return null
     val role = when {
         type.startsWith("user/") -> HarnessTranscriptRole.USER
         type.startsWith("assistant/") -> HarnessTranscriptRole.ASSISTANT
@@ -54,8 +56,34 @@ internal fun harnessParseEvent(event: JsonObject): HarnessTranscriptItem? {
         usage = usage,
         label = null,
         isStreaming = false,
-        isExpandable = role == HarnessTranscriptRole.TOOL || role == HarnessTranscriptRole.THINKING || text.length > 2_000
+        isExpandable = role == HarnessTranscriptRole.TOOL || role == HarnessTranscriptRole.THINKING || text.length > 2_000,
+        marker = marker,
+        attemptTurn = if (type == "assistant/attempt" || type == "assistant/message") (data as? JsonObject)?.long("turn") else null,
     )
+}
+
+/** Event types whose payload is bookkeeping (turn/step ids, stream chunks), not displayable text. */
+internal fun harnessIsMetadataEventType(type: String): Boolean =
+    type == "assistant/attempt" || type == "assistant/live-chunk" ||
+        type.startsWith("turn/") || type.startsWith("step/") || type.startsWith("llm/")
+
+/**
+ * Classifies an `assistant/attempt` payload. A finish chunk with `reason.kind == error` is an
+ * interrupted provider failure; an attempt with no finish chunk, text or usage was stopped.
+ */
+internal fun harnessAttemptMarker(value: JsonElement): HarnessTranscriptMarker? {
+    val data = value as? JsonObject ?: return null
+    val finish = data.objectArray("stream").mapNotNull { record ->
+        record.objectValue("chunk")?.takeIf { it.string("type") == "finish" }
+    }.lastOrNull()
+    val kind = finish?.objectValue("reason")?.string("kind")
+    return when {
+        kind == "error" -> HarnessTranscriptMarker.INTERRUPTED
+        finish != null -> null
+        data["usage"] != null && data["usage"] !is JsonNull -> null
+        harnessCompactedStreamText(data.objectArray("stream")).isNotBlank() -> null
+        else -> HarnessTranscriptMarker.STOPPED
+    }
 }
 
 internal fun harnessParseTokenUsageProjection(value: JsonElement?): HarnessTokenUsageUi? {
@@ -67,7 +95,7 @@ internal fun harnessParseTokenUsageProjection(value: JsonElement?): HarnessToken
         outputTokens = output,
         cacheReadTokens = usage.long("cacheReadTokens") ?: 0L,
         cacheWriteTokens = usage.long("cacheWriteTokens") ?: 0L,
-        cacheMetricsKnown = usage.containsKey("cacheReadTokens") && usage.containsKey("cacheWriteTokens"),
+        cacheMetricsKnown = usage.containsKey("cacheReadTokens"),
         totalTokens = usage.long("totalTokens")
     )
 }
@@ -81,7 +109,7 @@ private fun harnessParseTurnUsage(value: JsonElement?): HarnessTokenUsageUi? {
         outputTokens = output,
         cacheReadTokens = usage.long("cacheReadTokens") ?: 0L,
         cacheWriteTokens = usage.long("cacheWriteTokens") ?: 0L,
-        cacheMetricsKnown = usage.containsKey("cacheReadTokens") && usage.containsKey("cacheWriteTokens"),
+        cacheMetricsKnown = usage.containsKey("cacheReadTokens"),
         reasoningTokens = usage.long("reasoningTokens"),
         totalTokens = usage.long("totalTokens")
     )

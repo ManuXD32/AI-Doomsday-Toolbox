@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.edit
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,15 @@ fun AppTaskActionFooter(
     }
 }
 
+/** Remembers whether an advanced section was left expanded, across screen re-entries. */
+fun advancedSectionExpandedPref(context: android.content.Context, key: String): Boolean =
+    context.getSharedPreferences("advanced_section_state", android.content.Context.MODE_PRIVATE).getBoolean(key, false)
+
+fun advancedSectionExpandedPref(context: android.content.Context, key: String, expanded: Boolean) {
+    context.getSharedPreferences("advanced_section_state", android.content.Context.MODE_PRIVATE)
+        .edit { putBoolean(key, expanded) }
+}
+
 /**
  * A saveable disclosure section for expert controls and optional drafts.
  * Only the expanded flag is saved, so callers can safely keep draft state in
@@ -98,9 +108,13 @@ fun AppAdvancedSection(
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
     revealContent: Boolean = false,
+    persistKey: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val persistContext = androidx.compose.ui.platform.LocalContext.current
+    var expanded by rememberSaveable {
+        mutableStateOf(initiallyExpanded || (persistKey != null && advancedSectionExpandedPref(persistContext, persistKey)))
+    }
     LaunchedEffect(revealContent) { if (revealContent) expanded = true }
     val stateHolder = rememberSaveableStateHolder()
     val expansionDescription = stringResource(
@@ -120,7 +134,10 @@ fun AppAdvancedSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .clickable {
+                        expanded = !expanded
+                        persistKey?.let { advancedSectionExpandedPref(persistContext, it, expanded) }
+                    }
                     .heightIn(min = 48.dp)
                     .semantics {
                         role = Role.Button

@@ -7,7 +7,7 @@
     <string name="harness_turn_branch_unavailable">Rama no disponible</string>
     <string name="harness_turn_usage">Uso del turno</string>
     <string name="harness_turn_time">Tiempo del turno</string>
-    <string name="harness_turn_input">Tokens de entrada: %1$d</string>
+    <string name="harness_turn_input">Tokens de entrada (sin caché): %1$d</string>
     <string name="harness_turn_output">Tokens de salida: %1$d</string>
     <string name="harness_turn_cache_read">Lectura de caché: %1$d</string>
     <string name="harness_turn_cache_write">Escritura de caché: %1$d</string>

@@ -1,5 +1,6 @@
 package com.example.llamadroid.ui.agent.harness
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -115,22 +121,35 @@ internal fun filterHarnessPluginInventory(
     }
 }
 
+private data class HarnessExtensionSection(
+    val id: String,
+    @androidx.annotation.StringRes val title: Int,
+    @androidx.annotation.StringRes val description: Int,
+    val icon: ImageVector,
+)
+
 @Composable
 fun HarnessExtensionsTab(
     state: NativeHarnessUiState,
     onAction: (NativeHarnessUiAction) -> Unit,
+    onOpenJobs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var section by rememberSaveable { mutableStateOf<String?>(null) }
+    // System Back goes up one level (section -> section list) before leaving Extensions.
+    BackHandler(enabled = section != null) { section = null }
     val sections = listOf(
-        "plugins" to R.string.harness_plugins_title, "cordis" to R.string.harness_cordis_title,
-        "skills" to R.string.harness_skills_title, "commands" to R.string.harness_commands_title,
-        "jobs" to R.string.harness_jobs_title, "subagents" to R.string.harness_subagents_title,
-        "trajectory" to R.string.harness_trajectory_title,
+        HarnessExtensionSection("plugins", R.string.harness_plugins_title, R.string.harness_extensions_desc_plugins, Icons.Default.Extension),
+        HarnessExtensionSection("cordis", R.string.harness_cordis_title, R.string.harness_extensions_desc_cordis, Icons.Default.Memory),
+        HarnessExtensionSection("skills", R.string.harness_skills_title, R.string.harness_extensions_desc_skills, Icons.Default.AutoFixHigh),
+        HarnessExtensionSection("commands", R.string.harness_commands_title, R.string.harness_extensions_desc_commands, Icons.Default.Terminal),
+        HarnessExtensionSection("jobs", R.string.harness_jobs_title, R.string.harness_extensions_desc_jobs, Icons.Default.Schedule),
+        HarnessExtensionSection("subagents", R.string.harness_subagents_title, R.string.harness_extensions_desc_subagents, Icons.Default.Groups),
+        HarnessExtensionSection("trajectory", R.string.harness_trajectory_title, R.string.harness_extensions_desc_trajectory, Icons.Default.Timeline),
     )
     LazyColumn(
-        modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (section == null) 4.dp else 12.dp)
     ) {
         state.notice?.let { notice -> item { HarnessNoticeBanner(notice, onAction) } }
         val load = state.managementLoads[HarnessManagementArea.EXTENSIONS]
@@ -142,12 +161,14 @@ fun HarnessExtensionsTab(
             }
         } }
         if (section == null) {
-            sections.forEach { (id, label) -> item(key = id) {
-                AppSectionCard(shape = AppChromeDefaults.InnerCardShape) {
-                    TextButton(onClick = { section = id }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(label))
-                    }
-                }
+            sections.forEach { entry -> item(key = entry.id) {
+                HarnessSettingsListRow(
+                    icon = entry.icon,
+                    title = stringResource(entry.title),
+                    description = stringResource(entry.description),
+                    onClick = { section = entry.id },
+                    modifier = Modifier.testTag("harness_extensions_section_${entry.id}"),
+                )
             } }
         } else {
             item { TextButton(onClick = { section = null }) { Text(stringResource(R.string.harness_extensions_back)) } }
@@ -157,7 +178,7 @@ fun HarnessExtensionsTab(
                 "cordis" -> HarnessCordisCard(state.extensions.cordis, onAction)
                 "skills" -> HarnessSkillsCard(state.extensions.skills, onAction)
                 "commands" -> HarnessCommandsCard(state, onAction)
-                "jobs" -> HarnessJobsCard(state.extensions.jobs, onAction)
+                "jobs" -> HarnessJobsCard(state.extensions.jobs.count { it.isRunning() }, onOpenJobs)
                 "subagents" -> HarnessSubagentsCard(state.extensions.subagents, onAction)
                 "trajectory" -> HarnessTrajectoryCard(state.extensions.trajectory, onAction)
             } }
@@ -647,53 +668,19 @@ private fun HarnessSkillsCard(
 }
 
 @Composable
-private fun HarnessJobsCard(
-    jobs: List<HarnessJobUi>,
-    onAction: (NativeHarnessUiAction) -> Unit
+internal fun HarnessJobsCard(
+    runningCount: Int,
+    onOpenJobs: () -> Unit
 ) {
     AppSectionCard(shape = AppChromeDefaults.InnerCardShape) {
         HarnessSectionHeading(title = stringResource(R.string.harness_jobs_title), icon = Icons.Default.Terminal)
         Text(stringResource(R.string.harness_jobs_description), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(
-            onClick = { onAction(NativeHarnessUiAction.RefreshJobs) },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.Refresh, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.harness_refresh_jobs))
-        }
-        if (jobs.isEmpty()) {
-            Text(stringResource(R.string.harness_jobs_empty), style = MaterialTheme.typography.bodySmall)
-        }
-        jobs.forEach { job ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(job.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(job.statusLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    job.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                }
-                if (job.canRead) {
-                    OutlinedButton(onClick = { onAction(NativeHarnessUiAction.ReadJob(job.id)) }) {
-                        Text(stringResource(R.string.harness_read_job))
-                    }
-                }
-                if (job.canKill) {
-                    OutlinedButton(onClick = { onAction(NativeHarnessUiAction.KillJob(job.id)) }) {
-                        Text(stringResource(R.string.harness_kill_job))
-                    }
-                }
-            }
-            if (job != jobs.last()) HorizontalDivider()
-        }
+        HarnessJobsLinkCard(runningCount, onOpenJobs)
     }
 }
 
 @Composable
-private fun HarnessSubagentsCard(
+internal fun HarnessSubagentsCard(
     state: HarnessSubagentUiState,
     onAction: (NativeHarnessUiAction) -> Unit
 ) {

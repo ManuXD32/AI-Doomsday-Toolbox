@@ -47,7 +47,6 @@ import com.example.llamadroid.ui.chat.ChatWebViewHolder
 import com.example.llamadroid.ui.settings.DailySupportPrompt
 import com.example.llamadroid.ui.settings.SettingsHubScreen
 import com.example.llamadroid.ui.settings.GeneralSettingsScreen
-import com.example.llamadroid.ui.settings.LLMSettingsScreen
 import com.example.llamadroid.ui.ai.llama.servers.LocalServerProfileEditorOpener
 import com.example.llamadroid.ui.ai.llama.servers.ServerProfileEditorScreen
 import com.example.llamadroid.ui.ai.llama.servers.serverProfileEditorRoute
@@ -767,7 +766,10 @@ fun LlamaApp(
                 navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null }
             )) { entry -> ModelLibraryScreen(navController, entry.arguments?.getString("family"), entry.arguments?.getString("tab")) }
             composable(Screen.LLMModels.route) { ModelManagerScreen(navController) }
-            composable(Screen.SDModels.route) { SDModelsScreen(navController) }
+            composable(
+                "${Screen.SDModels.route}?type={type}",
+                arguments = listOf(navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry -> SDModelsScreen(navController, initialType = entry.arguments?.getString("type")) }
             composable(
                 route = "${Screen.OnnxModels.route}?tab={tab}",
                 arguments = listOf(navArgument("tab") {
@@ -780,6 +782,7 @@ fun LlamaApp(
                     initialTab = entry.arguments?.getString("tab")
                 )
             }
+            composable(Screen.QnnModels.route) { com.example.llamadroid.ui.models.QnnModelsScreen(navController) }
             composable(Screen.WhisperModels.route) { WhisperModelsScreen(navController) }
             composable("${Screen.LiteRtModels.route}?tab={tab}",
                 arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "installed" })
@@ -787,7 +790,6 @@ fun LlamaApp(
             composable("model_share") { ModelShareScreen(navController) }
             // Settings sub-screens
             composable("settings_general") { GeneralSettingsScreen(navController) }
-            composable("settings_llm") { LLMSettingsScreen(navController) }
             composable(
                 com.example.llamadroid.ui.settings.chat.ChatSettingsSection.ROUTE_PATTERN,
                 arguments = listOf(navArgument("section") { type = NavType.StringType; nullable = true; defaultValue = null })

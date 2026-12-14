@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="r45_npu_iova_draft_failed" tools:ignore="TypographyDashes">El espacio de direcciones de la NPU está lleno incluso con --no-host. Desactiva primero el modelo borrador (borrador especulativo o archivo de borrador MTP) y vuelve a intentarlo. Si sigue fallando, cambia el motor a Automático o CPU, o usa una cuantización o un contexto más pequeños.</string>
+    <plurals name="r45_idle_stop_line">
+        <item quantity="one">Detenido tras %1$d min inactivo</item>
+        <item quantity="many">Detenido tras %1$d min inactivo</item>
+        <item quantity="other">Detenido tras %1$d min inactivo</item>
+    </plurals>
+</resources>

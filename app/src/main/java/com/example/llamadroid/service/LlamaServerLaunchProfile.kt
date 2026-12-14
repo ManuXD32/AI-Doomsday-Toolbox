@@ -143,8 +143,41 @@ data class LlamaServerLaunchProfile(
     val ngramMapKMinHits: Int = 1,
     val ngramMapK4VSizeN: Int = 12,
     val ngramMapK4VSizeM: Int = 48,
-    val ngramMapK4VMinHits: Int = 1
+    val ngramMapK4VMinHits: Int = 1,
+    /** Hexagon engines: null = follow the per-model saved choice, true/false = forced for this server (R36 H1). */
+    val hexagonNoHost: Boolean? = null,
+    /** MoE expert placement / cache / lazy tables (R38b); see [LlamaMoeOptions]. */
+    val moeCpuMode: String = LlamaMoeOptions.MOE_OFF,
+    val moeCpuLayers: Int = 0,
+    val moeCacheMib: Int = 0,
+    val moeCacheCpuShare: Float? = null,
+    val lazyMode: String = LlamaMoeOptions.LAZY_DEFAULT,
+    val engramTablePath: String? = null,
+    /** R41 file-access / repack / cache direct I/O / diagnostics; see [LlamaMoeOptions]. */
+    val mmapAdvice: String = LlamaMoeOptions.ADVICE_NORMAL,
+    val repackMode: String = LlamaMoeOptions.REPACK_AUTO,
+    val cacheDirectIo: String = LlamaMoeOptions.DIRECT_IO_AUTO,
+    val npuOpProfile: Boolean = false,
+    val schedulerDebug: Boolean = false,
+    /** R42 typed options; unset defaults emit nothing (see [LlamaExtraOptions]). */
+    val logLevel: Int? = null,
+    val skipWarmup: Boolean? = null,
+    val fitMode: String = LlamaExtraOptions.FIT_DEFAULT,
+    val npuSessions: Int = 1,
+    val hexOpBatch: Int? = null,
+    val hexOpQueue: Int? = null,
+    val hexOpPoll: Int? = null,
+    /** R43: Verbose NPU log diagnostic (`GGML_HEXAGON_VERBOSE=1`); default off keeps saved servers unchanged. */
+    val npuVerboseLog: Boolean = false
 ) {
+    fun extraOptions(): LlamaExtraOptions =
+        LlamaExtraOptions(logLevel, skipWarmup, fitMode, npuSessions, hexOpBatch, hexOpQueue, hexOpPoll).normalized()
+
+    fun moeOptions(): LlamaMoeOptions = LlamaMoeOptions(
+        moeCpuMode, moeCpuLayers, moeCacheMib, moeCacheCpuShare, lazyMode, engramTablePath,
+        mmapAdvice, repackMode, cacheDirectIo, npuOpProfile, schedulerDebug, npuVerboseLog
+    ).normalized()
+
     fun hasModel(): Boolean = modelPath.isNotBlank()
 
     fun summary(): String = "${modelPath.substringAfterLast('/')} · $contextSize ctx · ${threads} threads"
@@ -227,7 +260,10 @@ data class LlamaServerLaunchProfile(
             openClCpuTargetGpuDraft = openClCpuTargetGpuDraft,
             reasoningPreserve = reasoningPreserve,
             reasoningMode = reasoningMode,
-            reasoningEffort = reasoningEffort
+            reasoningEffort = reasoningEffort,
+            hexagonNoHost = hexagonNoHost == true,
+            moe = moeOptions(),
+            extra = extraOptions()
         )
     }
 
@@ -242,7 +278,7 @@ data class LlamaServerLaunchProfile(
             ?: emptyList()
 
     companion object {
-        const val SCHEMA_VERSION: Int = 6
+        const val SCHEMA_VERSION: Int = 7
         private val gson = Gson()
 
         fun capture(settings: SettingsRepository): LlamaServerLaunchProfile = LlamaServerLaunchProfile(
@@ -316,7 +352,26 @@ data class LlamaServerLaunchProfile(
             ngramMapKMinHits = settings.ngramMapKMinHits.value,
             ngramMapK4VSizeN = settings.ngramMapK4VSizeN.value,
             ngramMapK4VSizeM = settings.ngramMapK4VSizeM.value,
-            ngramMapK4VMinHits = settings.ngramMapK4VMinHits.value
+            ngramMapK4VMinHits = settings.ngramMapK4VMinHits.value,
+            moeCpuMode = settings.llamaMoe.options.value.moeCpuMode,
+            moeCpuLayers = settings.llamaMoe.options.value.moeCpuLayers,
+            moeCacheMib = settings.llamaMoe.options.value.moeCacheMib,
+            moeCacheCpuShare = settings.llamaMoe.options.value.moeCacheCpuShare,
+            lazyMode = settings.llamaMoe.options.value.lazyMode,
+            engramTablePath = settings.llamaMoe.engramTableFor(settings.selectedModelPath.value),
+            mmapAdvice = settings.llamaMoe.options.value.mmapAdvice,
+            repackMode = settings.llamaMoe.options.value.repackMode,
+            cacheDirectIo = settings.llamaMoe.options.value.cacheDirectIo,
+            npuOpProfile = settings.llamaMoe.options.value.npuOpProfile,
+            schedulerDebug = settings.llamaMoe.options.value.schedulerDebug,
+            logLevel = settings.llamaExtra.options.value.logLevel,
+            skipWarmup = settings.llamaExtra.options.value.skipWarmup,
+            fitMode = settings.llamaExtra.options.value.fitMode,
+            npuSessions = settings.llamaExtra.options.value.npuSessions,
+            hexOpBatch = settings.llamaExtra.options.value.hexOpBatch,
+            hexOpQueue = settings.llamaExtra.options.value.hexOpQueue,
+            hexOpPoll = settings.llamaExtra.options.value.hexOpPoll,
+            npuVerboseLog = settings.llamaMoe.options.value.npuVerboseLog
         )
 
         /**
@@ -403,6 +458,12 @@ data class LlamaServerLaunchProfile(
         internal fun migrateJson(root: JsonObject): JsonObject {
             val defaults = gson.toJsonTree(LlamaServerLaunchProfile()).asJsonObject
             root.entrySet().forEach { (key, element) -> defaults.add(key, element.deepCopy()) }
+
+            // Schema 7: a null engine means "use Settings -> General". Before 7 there was no per-server
+            // picker, so a stored value was only a snapshot of the global one; drop it.
+            val storedSchema = root.get("schemaVersion")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0
+            if (storedSchema < 7) defaults.add("nativeBinarySelection", JsonNull.INSTANCE)
 
             defaults.addProperty("schemaVersion", SCHEMA_VERSION)
 
@@ -641,6 +702,9 @@ data class LlamaServerLaunchProfile(
             settings.setNgramMapK4VSizeN(profile.ngramMapK4VSizeN)
             settings.setNgramMapK4VSizeM(profile.ngramMapK4VSizeM)
             settings.setNgramMapK4VMinHits(profile.ngramMapK4VMinHits)
+            settings.llamaMoe.set(profile.moeOptions())
+            settings.llamaExtra.set(profile.extraOptions())
+            settings.llamaMoe.setEngramTable(profile.modelPath, profile.engramTablePath)
         }
     }
 }

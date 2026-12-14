@@ -78,7 +78,7 @@ class HarnessNativeWebConsistencyQaTest {
     private val context = instrumentation.targetContext
 
     @Test
-    fun qaNativeControllerRefreshesAfterAuthenticatedWebMutations() = runBlocking {
+    fun qaNativeControllerRefreshesAfterAuthenticatedWebMutations() = runBlocking<Unit> {
         assumeTrue("Use the explicit x86 Harness QA carrier", BuildConfig.HARNESS_QA_X86)
         assumeTrue("Use the x86_64 Harness QA carrier", Build.SUPPORTED_ABIS.firstOrNull() == "x86_64")
         assumeTrue(

@@ -49,7 +49,8 @@ data class NativeHarnessWorkspaceHooks(
     val isSessionRemoved: suspend (sessionId: String, cwd: String?) -> Boolean = { _, _ -> false },
     /** Persists the authoritative DSH workspace group id for native/WebUI project parity. */
     val reconcileWorkspaceGroup: suspend (HarnessWorkspaceGroupUi) -> Unit = {},
-    val createSessionArgs: suspend () -> JsonObject = { buildJsonObject {} },
+    /** Builds `session/create` args; a non-null id is the explicit target project, null means the active one. */
+    val createSessionArgs: suspend (projectId: String?) -> JsonObject = { _ -> buildJsonObject {} },
     val openWorkspace: suspend (HarnessWorkspaceUiState) -> Unit = { _ -> },
     val openLegacyHistory: suspend () -> Unit = { },
     val openAttachment: suspend (sessionId: String, attachmentId: String) -> Unit = { _, _ -> }
@@ -58,7 +59,6 @@ data class NativeHarnessWorkspaceHooks(
 /** Navigation seams that must remain outside the native Harness surface. */
 data class NativeHarnessNavigationHooks(
     val openOriginalWebUi: suspend () -> Unit = {},
-    val openModelManager: suspend () -> Unit = {},
     /** Opens the canonical managed llama.cpp server manager. */
     val openManagedLocalServers: suspend () -> Unit = {},
 )
@@ -78,11 +78,7 @@ data class NativeHarnessInteractionHooks(
 
 /** Host-owned job operations retained by the app's existing tool services. */
 data class NativeHarnessJobHooks(
-    val canRead: Boolean = false,
     val canKill: Boolean = false,
-    val read: suspend (jobId: String) -> HarnessRpcResult = { jobId ->
-        capabilityUnavailableResult("JOB_READ_UNAVAILABLE", "Job details are not exposed by this Harness release: $jobId")
-    },
     val kill: suspend (jobId: String) -> HarnessRpcResult = { jobId ->
         capabilityUnavailableResult("JOB_KILL_UNAVAILABLE", "Job control is not exposed by this Harness release: $jobId")
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="video_controls_binary_checking">Checking the selected native binary; saved controls remain editable until the result is known.</string>
-    <string name="video_controls_binary_unavailable">Unavailable selected controls: %1$d. Saved values are retained for recovery.</string>
+    <string name="video_controls_binary_unavailable">Saved settings not supported by the selected video engine: %1$d. They are kept and will be used again if you switch to a compatible engine.</string>
     <string name="video_controls_binary_unavailable_selection">The selected Stable Diffusion video binary is unavailable or could not be checked. Choose a media binary in Settings, then retry the check.</string>
     <string name="video_controls_open_binary_settings">Open binary settings</string>
     <string name="video_controls_binary_retry">Retry check</string>

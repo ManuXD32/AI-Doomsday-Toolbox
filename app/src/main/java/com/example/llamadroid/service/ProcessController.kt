@@ -17,6 +17,7 @@ import com.example.llamadroid.util.DebugLog
 import com.example.llamadroid.util.DeviceAcceleration
 import com.example.llamadroid.util.CpuFeatures
 import com.example.llamadroid.service.perf.LockedScreenRuntime
+import com.example.llamadroid.service.ram.GgufModelShapeReader
 import com.example.llamadroid.util.NativeModuleCatalog
 import com.example.llamadroid.util.NativeProcessCleanup
 import java.security.MessageDigest
@@ -191,7 +192,6 @@ class ProcessController {
             args.add("--threads-batch")
             args.add(threadsBatch.toString())
         }
-        
         // Add vision model projector if available
         if (config.mmprojPath != null) {
             args.add("--mmproj")
@@ -297,7 +297,13 @@ class ProcessController {
             }
         }
 
-        if (!forceOpenClCpuTargetGpuDraft &&
+        if (HexagonLaunchSupport.isHexagonBinary(binaryPath)) {
+            // Hexagon (NPU) placement: HTP0 with 99 layers; never the OpenCL `-ngl 999` default.
+            if (config.rpcWorkers.isEmpty()) {
+                args.addAll(HexagonLaunchSupport.llamaPlacementArgs(customFlagsArgs, config.extra.npuSessions))
+                args.addAll(HexagonNoHost.serverArgs(config.hexagonNoHost, hexagon = true, customFlagsArgs = customFlagsArgs))
+            }
+        } else if (!forceOpenClCpuTargetGpuDraft &&
             DeviceAcceleration.isAcceleratorBinary(File(binaryPath)) &&
             config.rpcWorkers.isEmpty() &&
             "-ngl" !in customFlagsText &&
@@ -317,8 +323,20 @@ class ProcessController {
         } else {
             config
         }
-        val speculativeArgs = buildSpeculativeArgs(speculativeConfig)
+        val speculativeArgs = buildSpeculativeArgs(
+            speculativeConfig,
+            HexagonLaunchSupport.draftAcceleratorDevice(binaryPath)
+        )
         args.addAll(speculativeArgs)
+        args.addAll(
+            LlamaMoeOptions.buildArgs(
+                config.moe, managedCustomFlags.loadMode, customFlagsArgs,
+                acceleratorEngine = DeviceAcceleration.isAcceleratorBinary(File(binaryPath)),
+                moeModel = runCatching {
+                    GgufModelShapeReader.read(File(config.modelPath))?.let { it.expertCount > 0 }
+                }.getOrNull() ?: true
+            )
+        )
         if (forceOpenClCpuTargetGpuDraft &&
             !hasAnyCommandFlag(
                 speculativeArgs,
@@ -371,6 +389,7 @@ class ProcessController {
         args.add("--flash-attn")
         args.add(if (config.flashAttention) "on" else "off")
 
+        if (config.rpcWorkers.isEmpty()) args.addAll(LlamaExtraArgs.args(config.extra, customFlagsArgs, config.moe.schedulerDebug || config.moe.npuVerboseLog))
         args.addAll(customFlagsArgs)
 
         if (config.nativeToolsEnabled && !hasAnyCommandFlag(customFlagsText, setOf("--tools"))) {
@@ -419,7 +438,7 @@ class ProcessController {
     }
 
     fun buildCommandString(args: List<String>): String =
-        args.joinToString(" ") { shellEscape(it) }
+        LlamaServerAuth.redact(args).joinToString(" ") { shellEscape(it) }
 
     fun containsDistributedOnlyArgument(args: List<String>): Boolean =
         args.any { token ->
@@ -523,7 +542,8 @@ class ProcessController {
         } else {
             config
         }
-        val speculativeArgs = buildSpeculativeArgs(speculativeConfig)
+        val draftAcceleratorDevice = HexagonLaunchSupport.draftAcceleratorDevice(binaryPath)
+        val speculativeArgs = buildSpeculativeArgs(speculativeConfig, draftAcceleratorDevice)
         val mtpArgs = if (config.speculativeMode == LlamaSpeculativeMode.DRAFT_MTP) speculativeArgs else emptyList()
         val nativeToolsArgs = buildNativeToolsArgs(config.nativeToolsEnabled)
         val videoArgs = NativeLlamaVideoSupport.commandArgs(config)
@@ -590,7 +610,8 @@ class ProcessController {
             "{draft_device_args}" to buildCommandString(
                 buildDraftDeviceArgs(
                     speculativeConfig,
-                    if (forceOpenClCpuTargetGpuDraft) emptyList() else customFlagsArgs
+                    if (forceOpenClCpuTargetGpuDraft) emptyList() else customFlagsArgs,
+                    draftAcceleratorDevice
                 )
             ),
             "{opencl_cpu_target_gpu_draft_args}" to buildCommandString(
@@ -685,7 +706,10 @@ class ProcessController {
         return args + buildLlamaLoraArgs(loras)
     }
 
-    private fun buildSpeculativeArgs(config: LlamaConfig): List<String> {
+    private fun buildSpeculativeArgs(
+        config: LlamaConfig,
+        acceleratorDevice: String = OPENCL_DRAFT_DEVICE
+    ): List<String> {
         return when (config.speculativeMode) {
             null -> emptyList()
             LlamaSpeculativeMode.DRAFT_SIMPLE -> {
@@ -696,7 +720,7 @@ class ProcessController {
                     "--spec-draft-n-max", config.draftMax.coerceAtLeast(1).toString(),
                     "--spec-draft-n-min", config.draftMin.coerceAtLeast(0).toString(),
                     "--spec-draft-p-min", String.format(java.util.Locale.US, "%.2f", config.draftPMin.coerceIn(0f, 1f))
-                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty())
+                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty(), acceleratorDevice)
             }
             LlamaSpeculativeMode.DRAFT_MTP -> buildList {
                 add("--spec-type")
@@ -712,15 +736,15 @@ class ProcessController {
                 add(config.mtpDraftMin.coerceAtLeast(0).toString())
                 add("--spec-draft-p-min")
                 add(String.format(java.util.Locale.US, "%.2f", config.mtpDraftPMin.coerceIn(0f, 1f)))
-                addAll(buildDraftDeviceArgs(config, config.customFlags.orEmpty()))
+                addAll(buildDraftDeviceArgs(config, config.customFlags.orEmpty(), acceleratorDevice))
             }
-            LlamaSpeculativeMode.DRAFT_DFLASH -> {
+            LlamaSpeculativeMode.DRAFT_DFLASH, LlamaSpeculativeMode.DRAFT_DFLASH2 -> {
                 val draftModel = config.draftModelPath ?: return emptyList()
                 listOf(
                     "--spec-type", config.speculativeMode.flagValue,
                     "-md", draftModel,
                     "--spec-draft-n-max", config.draftMax.coerceAtLeast(1).toString()
-                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty())
+                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty(), acceleratorDevice)
             }
             LlamaSpeculativeMode.DRAFT_DSPARK -> {
                 val draftModel = config.draftModelPath ?: return emptyList()
@@ -730,7 +754,7 @@ class ProcessController {
                     "--spec-draft-n-max", config.draftMax.coerceAtLeast(1).toString(),
                     "--spec-draft-n-min", config.draftMin.coerceAtLeast(0).toString(),
                     "--spec-draft-p-min", String.format(java.util.Locale.US, "%.2f", config.draftPMin.coerceIn(0f, 1f))
-                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty())
+                ) + buildDraftThreadArgs(config) + buildDraftDeviceArgs(config, config.customFlags.orEmpty(), acceleratorDevice)
             }
             LlamaSpeculativeMode.NGRAM_MOD -> listOf(
                 "--spec-type", config.speculativeMode.flagValue,
@@ -785,10 +809,18 @@ class ProcessController {
         }
     }
 
-    private fun buildDraftDeviceArgs(config: LlamaConfig, customFlagsText: String): List<String> =
-        buildDraftDeviceArgs(config, splitCommandLine(customFlagsText))
+    private fun buildDraftDeviceArgs(
+        config: LlamaConfig,
+        customFlagsText: String,
+        acceleratorDevice: String = OPENCL_DRAFT_DEVICE
+    ): List<String> =
+        buildDraftDeviceArgs(config, splitCommandLine(customFlagsText), acceleratorDevice)
 
-    private fun buildDraftDeviceArgs(config: LlamaConfig, customFlagsArgs: List<String>): List<String> {
+    private fun buildDraftDeviceArgs(
+        config: LlamaConfig,
+        customFlagsArgs: List<String>,
+        acceleratorDevice: String = OPENCL_DRAFT_DEVICE
+    ): List<String> {
         if (hasAnyCommandFlag(customFlagsArgs, setOf(
                 "--device-draft", "--spec-draft-device", "-devd",
                 "--gpu-layers-draft", "--spec-draft-ngl", "-ngld"
@@ -810,7 +842,7 @@ class ProcessController {
         return when (LlamaDraftDeviceMode.fromValue(config.draftDeviceMode)) {
             LlamaDraftDeviceMode.AUTO -> emptyList()
             LlamaDraftDeviceMode.CPU -> listOf("--device-draft", "none", "--gpu-layers-draft", "0")
-            LlamaDraftDeviceMode.ACCELERATOR -> listOf("--device-draft", "GPUOpenCL", "--gpu-layers-draft", "all")
+            LlamaDraftDeviceMode.ACCELERATOR -> listOf("--device-draft", acceleratorDevice, "--gpu-layers-draft", "all")
         }
     }
 
@@ -885,6 +917,11 @@ class ProcessController {
     fun binarySupportsDflashSpeculative(binaryFile: File): Boolean {
         if (!binaryFile.isFile || !binaryFile.canRead()) return false
         return DFLASH_SPEC_MARKERS.any { marker -> binaryContainsMarker(binaryFile, marker) }
+    }
+
+    fun binarySupportsDflash2Speculative(binaryFile: File): Boolean {
+        if (!binaryFile.isFile || !binaryFile.canRead()) return false
+        return binaryContainsMarker(binaryFile, DFLASH2_SPEC_MARKER)
     }
 
     fun binarySupportsDsparkSpeculative(binaryFile: File): Boolean {
@@ -1005,6 +1042,7 @@ class ProcessController {
     }
 
     private companion object {
+        const val OPENCL_DRAFT_DEVICE = "GPUOpenCL"
         private val AUTO_TEMPERATURE_TEMPLATE_FLAG =
             Regex("""(?<=\s|^)(--temp|--temperature|-temp)(\s+|=)\{temperature\}""")
         private const val DEFAULT_BINARY_SCAN_BUFFER_SIZE = 8192
@@ -1019,6 +1057,7 @@ class ProcessController {
             "llama_model_dflash",
             "dflash"
         ).map { it.toByteArray(Charsets.US_ASCII) }
+        private val DFLASH2_SPEC_MARKER = "draft-dflash2".toByteArray(Charsets.US_ASCII)
         private val DSPARK_SPEC_MARKERS = listOf(
             "draft-dspark",
             "common_speculative_impl_draft_dspark",
@@ -1048,7 +1087,9 @@ class ProcessController {
         logNativeOutputToDebug: Boolean = true,
         /** Lets keyed owners close a stop-before-spawn race without broad process cleanup. */
         shouldStop: (() -> Boolean)? = null,
-        onOwnedProcessStarted: ((pid: Int, processStartTimeTicks: Long?) -> Unit)? = null
+        onOwnedProcessStarted: ((pid: Int, processStartTimeTicks: Long?) -> Unit)? = null,
+        /** Keyed sessions show idle sleep/wake; legacy owners keep Running so chats can still wake the server. */
+        reportIdleSleep: Boolean = false
     ): ProcessRunResult = withContext(Dispatchers.IO) {
         stoppedIntentionally = false
         if (shouldStop?.invoke() == true) {
@@ -1081,11 +1122,13 @@ class ProcessController {
             null
         }
         val lockedScreen = LockedScreenRuntime.create(config, filesDir)
-        val args = NativeChatKvCacheStore.withSlotSavePath(
-            args = customArgs?.let {
-                appendVideoArgsIfNeeded(it, config, enabled = config.videoEnabled)
-            } ?: getCommand(binaryPath, config, binaryCapabilities),
-            filesDir = filesDir
+        val args = LlamaServerAuth.withAutoApiKey(
+            NativeChatKvCacheStore.withSlotSavePath(
+                args = customArgs?.let {
+                    appendVideoArgsIfNeeded(it, config, enabled = config.videoEnabled)
+                } ?: getCommand(binaryPath, config, binaryCapabilities),
+                filesDir = filesDir
+            )
         )
         var launchedProcess: Process? = null
         
@@ -1147,7 +1190,9 @@ class ProcessController {
             pb.environment()["PWD"] = workingDir.absolutePath
             pb.environment()["TMPDIR"] = workingDir.absolutePath
             pb.environment()["PREFIX"] = filesDir.absolutePath
-            if (DeviceAcceleration.isAcceleratorBinary(File(binaryPath))) {
+            if (HexagonLaunchSupport.applyEnvironment(pb.environment(), File(binaryPath), filesDir).also { hexagon -> LlamaChildEnv.applyTo(pb.environment(), LlamaChildEnv.envFor(config.moe, if (hexagon) config.extra.npuSessions else 1, config.extra.takeIf { hexagon })) }) {
+                DebugLog.log("ProcessController: Hexagon HTP environment ADSP_LIBRARY_PATH=${pb.environment()["ADSP_LIBRARY_PATH"]}")
+            } else if (DeviceAcceleration.isAcceleratorBinary(File(binaryPath))) {
                 val ggmlBackendPath = resolveGgmlBackendPathForAccelerator(nativeLibDir, libDir)
                 if (ggmlBackendPath != null) {
                     pb.environment()["GGML_BACKEND_PATH"] = ggmlBackendPath
@@ -1200,6 +1245,7 @@ class ProcessController {
                 )
             }
             lockedScreen.onProcessStarted(activeChildPid)
+            LlamaProcessTelemetry.start(config.port, activeChildPid, onServerLog ?: onLog)
             onOwnedProcessStarted?.invoke(
                 activeChildPid,
                 NativeProcessCleanup.processStartTimeTicks(activeChildPid)
@@ -1245,7 +1291,9 @@ class ProcessController {
             val reader = BufferedReader(InputStreamReader(childProcess.inputStream))
             var line: String?
             var modelLoaded = false
+            var idlePhase: LlamaIdleSleepPhase? = null
             val recentOutput = ArrayDeque<String>()
+            val startedAtMs = System.currentTimeMillis(); val stages = LlamaStartupStages(startedAtMs); val graphSplits = LlamaGraphSplitSummary()
             while (reader.readLine().also { line = it } != null) {
                 _logs.value = line ?: ""
                 Log.d("LlamaServer", line ?: "")
@@ -1263,23 +1311,39 @@ class ProcessController {
                 line?.let { 
                     onLog?.invoke(it) 
                     onServerLog?.invoke(it)
+                    graphSplits.observe(it)?.let { summary -> onServerLog?.invoke(summary) }
                 }
                 
                 // Parse loading progress from server output
                 val currentLine = line ?: ""
-                
+                if (!modelLoaded) stages.observe(currentLine, System.currentTimeMillis())
+
+                // Idle sleep (--sleep-idle-seconds): not a startup; the process stays healthy.
+                if (modelLoaded) {
+                    val phase = LlamaIdleSleepParser.phaseForLine(currentLine)
+                    if (phase != null) {
+                        idlePhase = phase
+                        if (reportIdleSleep) onState?.invoke(ServerState.Loading(-1f, LlamaIdleSleepParser.statusTextFor(phase)))
+                    } else if (idlePhase == LlamaIdleSleepPhase.WAKING &&
+                        LlamaIdleSleepParser.isWakeReady(currentLine)) {
+                        idlePhase = null
+                        if (reportIdleSleep) onState?.invoke(ServerState.Running(config.port))
+                    }
+                }
+                val inIdleSleep = idlePhase != null
+
                 // Detect model loading (llama.cpp outputs loading progress)
-                if (currentLine.contains("loading model")) {
+                if (!inIdleSleep && currentLine.contains("loading model")) {
                     onState?.invoke(ServerState.Loading(-1f, "Loading model..."))
                 }
                 
                 // Detect tensor loading progress (e.g., "llm_load_tensors: tensor")
-                if (currentLine.contains("llm_load_tensors") && !modelLoaded) {
+                if (!inIdleSleep && currentLine.contains("llm_load_tensors") && !modelLoaded) {
                     onState?.invoke(ServerState.Loading(-1f, "Loading tensors..."))
                 }
                 
                 // Detect warming up
-                if (currentLine.contains("warming up")) {
+                if (!inIdleSleep && currentLine.contains("warming up")) {
                     onState?.invoke(ServerState.Loading(-1f, "Warming up model..."))
                 }
                 
@@ -1294,6 +1358,7 @@ class ProcessController {
                             modelLoaded = true
                             onState?.invoke(ServerState.Running(config.port))
                             onReady?.invoke()
+                            stages.summary()?.let { (onServerLog ?: onLog)?.invoke(it) }
                             DebugLog.log("ProcessController: Server is ready and healthy on port ${config.port}")
                         } else {
                             throw IllegalStateException(
@@ -1309,19 +1374,13 @@ class ProcessController {
             runCatching { childProcess.errorStream.close() }
             val exitCode = childProcess.waitFor()
             DebugLog.log("ProcessController: Process exited with code $exitCode")
-            if (process === childProcess) {
-                process = null
-                activeChildPid = -1
-            }
+            LlamaProcessTelemetry.stop(config.port)
+            if (process === childProcess) { process = null; activeChildPid = -1 }
+            val startupFailureDetail = if (!modelLoaded && !stoppedIntentionally) classifyNativeLinkerStartupFailure(recentOutput.toList()) else null
             val appContext = LlamaApplication.instance
-            val startupFailureDetail = if (!modelLoaded && !stoppedIntentionally) {
-                classifyNativeLinkerStartupFailure(recentOutput.toList())
-            } else {
-                null
-            }
             val exitMessage = startupFailureDetail?.let {
                 appContext.getString(R.string.llama_server_native_linker_failure, it.take(220))
-            } ?: appContext.getString(R.string.llama_server_process_exited_unexpectedly, exitCode)
+            } ?: LlamaServerExitClassifier.message(appContext, LlamaServerExitClassifier.classify(exitCode, System.currentTimeMillis() - startedAtMs, recentOutput.toList()))
             val intentionallyStopped = stopRequestedGeneration == thisGeneration
             onState?.invoke(if (intentionallyStopped) ServerState.Stopped else ServerState.Error(exitMessage))
             return@withContext ProcessRunResult(
@@ -1484,8 +1543,7 @@ class ProcessController {
         }
         stoppedIntentionally = true
         stopRequestedGeneration = launchGeneration
-        runCatching { current?.inputStream?.close() }
-        runCatching { current?.errorStream?.close() }
+        // stdout stays open: llama-server prints the MoE cache summary while shutting down.
         if (pid > 0) {
             // Capture and terminate the complete tree before accelerator helpers
             // are reparented and their ownership becomes invisible.

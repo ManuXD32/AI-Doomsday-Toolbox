@@ -1,0 +1,49 @@
+# version: 0.0.0
+# IP-Adapter (sdxl)
+
+var {
+    weights = "/models/sdxl.safetensors"
+    vae_path = "/models/sdxl_vae.safetensors"
+    output_path = "/out/result.png"
+    prompt = "a portrait"
+    negative_prompt = ""
+    seed = 42
+    rng_type = "cuda"
+    steps = 25
+    cfg_scale = 6.0
+    method = "dpm++2m"
+    scheduler = "karras"
+    width = 1024
+    height = 1024
+    vision_encoder_path = "/models/clip_vision_h.safetensors"
+    ip_adapter_path = "/models/ip-adapter_sdxl_vit-h.safetensors"
+    input_path = "/in/reference.png"
+    ip_strength = 0.8
+}
+
+fn main() {
+    unet = load_unet(weights)
+    text = load_text_encoder(weights)
+    vae = load_vae(vae_path, conv_scale = 0.03125)
+    vision = load_vision_encoder(vision_encoder_path)
+    adapter = ip_adapter::load(ip_adapter_path, family = "sdxl")
+    reference = image::load(input_path)
+    embedding = encode_vision(vision, reference, pooled = true)
+    positive_image = ip_adapter::project(adapter, embedding)
+    negative_image = ip_adapter::project(adapter, tensor::zeros_like(embedding))
+    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    positive_text = encode_prompt(text, prompt, width = width, height = height)
+    negative_text = encode_prompt(text, negative_prompt, width = width, height = height)
+    positive_ip = ip_adapter::apply(positive_text, adapter, positive_image, strength = ip_strength)
+    negative_ip = ip_adapter::apply(negative_text, adapter, negative_image, strength = ip_strength)
+    pos = predictor(unet, positive_ip)
+    neg = predictor(unet, negative_ip)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    sigmas = make_sigmas(guided, latent = base, scheduler = scheduler, steps = steps)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = guided, method = method, rng = rng)
+    image = vae_decode(vae, unet_to_vae_latents(vae, latent), tiling = tiling(tile_size_w = 256, tile_size_h = 256, target_overlap = 0.5))
+    image::save(output_path, image)
+    return { image = image, latent = latent, image_tokens = positive_image }
+}

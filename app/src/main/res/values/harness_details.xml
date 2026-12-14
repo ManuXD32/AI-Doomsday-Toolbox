@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_details_title">Details</string>
+    <string name="harness_details_model_permission">Model &amp; permission</string>
+    <string name="harness_details_activity">Activity</string>
+    <string name="harness_details_session_tools">Chat tools</string>
+    <string name="harness_details_model">Model</string>
+    <string name="harness_details_not_selected">Not selected</string>
+    <string name="harness_details_preset">Preset</string>
+    <string name="harness_details_preset_locked">The preset can\'t change once a chat has started. Start a new chat to change it.</string>
+    <string name="harness_details_plan_mode">Plan mode</string>
+    <string name="harness_details_plan_mode_description">Research and propose a plan before editing anything.</string>
+    <string name="harness_details_start_plan">Start plan</string>
+    <plurals name="harness_details_pending_plans">
+        <item quantity="one">%1$d plan awaiting review</item>
+        <item quantity="other">%1$d plans awaiting review</item>
+    </plurals>
+    <string name="harness_details_tool_plan">Plan</string>
+    <string name="harness_details_tool_changes">Changes</string>
+    <string name="harness_details_tool_requests">Requests</string>
+    <string name="harness_details_tool_commands">Commands</string>
+    <string name="harness_details_tool_log">Tools log</string>
+    <string name="harness_details_tool_export">Export chat log</string>
+</resources>

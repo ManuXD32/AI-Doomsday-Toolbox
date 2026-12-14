@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.llamadroid.service.LastUsedServerStarter
 import com.example.llamadroid.service.LlamaServerLauncher
 import com.example.llamadroid.service.LlamaService
 import com.example.llamadroid.service.ServerState
 import com.example.llamadroid.util.SystemMonitor
 import com.example.llamadroid.util.SystemStats
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
@@ -39,8 +42,22 @@ class DashboardViewModel(
     // Bind to service state. LlamaService owns the process lifecycle.
     val serverState = LlamaService.state 
 
-    fun startServer(context: Context, modelPath: String? = null) {
-        LlamaServerLauncher.start(context, modelPath)
+    private val _startMessage = MutableStateFlow<String?>(null)
+
+    /** Localized reason the last start request did not start a server (for example no server yet). */
+    val startMessage: StateFlow<String?> = _startMessage
+
+    /** Starts the last-used chat server through the managed path; never uses global LLM settings. */
+    fun startServer(context: Context) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            val starter = LastUsedServerStarter(appContext)
+            _startMessage.value = starter.messageFor(starter.start())
+        }
+    }
+
+    fun clearStartMessage() {
+        _startMessage.value = null
     }
 
     fun stopServer(context: Context) {

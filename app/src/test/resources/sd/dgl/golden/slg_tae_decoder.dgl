@@ -1,0 +1,39 @@
+# version: 0.0.0
+# Skip-layer guidance
+
+var {
+    weights = "/models/sd15.safetensors"
+    tae_path = "/models/taesd.safetensors"
+    output_path = "/out/result.png"
+    prompt = "a portrait, best quality"
+    negative_prompt = "lowres, bad anatomy"
+    seed = 42
+    rng_type = "cuda"
+    steps = 20
+    cfg_scale = 7.0
+    method = "euler_a"
+    scheduler = "karras"
+    width = 512
+    height = 512
+}
+
+fn main() {
+    unet = load_unet(weights)
+    text = load_text_encoder(weights)
+    vae = load_tae(tae_path)
+    base = tensor::zeros(latent_shape(vae, width = width, height = height))
+    positive_text = encode_prompt(text, prompt, width = width, height = height)
+    negative_text = encode_prompt(text, negative_prompt, width = width, height = height)
+    pos = predictor(unet, positive_text)
+    neg = predictor(unet, negative_text)
+    guided = cfg(pos, neg, scale = cfg_scale)
+    skipped = predictor(unet, positive_text, skip_layers = [7])
+    pred = slg(guided, pos, skipped, scale = 2.5, start_step_fraction = 0.01, stop_step_fraction = 0.2)
+    sigmas = make_sigmas(guided, latent = base, scheduler = scheduler, steps = steps)
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(guided, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = pred, method = method, rng = rng)
+    image = vae_decode(vae, unet_to_vae_latents(vae, latent))
+    image::save(output_path, image)
+    return { image = image, latent = latent }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="harness_schedule_kind_daily">Diaria</string>
+    <string name="harness_schedule_kind_weekly">Semanal</string>
+    <string name="harness_schedule_kind_cron">Programación cron</string>
+    <string name="harness_schedule_kind_rrule">Regla de calendario</string>
+    <string name="harness_schedule_kind_recurring">Recurrente</string>
+</resources>

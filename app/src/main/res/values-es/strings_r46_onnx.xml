@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onnx_image_gen_xnnpack_label">Aceleración de CPU XNNPACK (experimental)</string>
+    <string name="onnx_image_gen_xnnpack_hint">Experimental. Solo afecta al backend de CPU; mide la velocidad, puede ser más lenta en algunos teléfonos. Si no puede iniciarse, se usa la CPU normal.</string>
+    <string name="onnx_qnn_retry_on_cpu">Reintentar en CPU</string>
+</resources>

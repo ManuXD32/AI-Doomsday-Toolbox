@@ -56,6 +56,7 @@
     <string name="model_library_status_rejected">Rechazado</string>
     <string name="model_library_status_cancelled">Cancelado</string>
     <string name="model_library_status_failed">Fallido</string>
+    <string name="model_library_discard_artifact_done">Archivo descartado</string>
     <string name="model_library_discard_artifact">Descartar archivo</string>
     <string name="model_library_discard_artifact_title">¿Descartar archivo pendiente?</string>
     <string name="model_library_discard_artifact_body">Se eliminará «%1$s» del almacenamiento de modelos gestionado. Las fuentes guardadas, las definiciones de paquetes y la procedencia seguirán disponibles.</string>

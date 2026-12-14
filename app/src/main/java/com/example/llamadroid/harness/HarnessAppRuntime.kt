@@ -61,14 +61,19 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     val runtimeId: String = HarnessRuntimeScope.id(context)
     val dao get() = database.harnessDao(runtimeId)
     val database = AppDatabase.getDatabase(context)
-    private val mutableError = MutableStateFlow<String?>(null)
-    val errorCode: StateFlow<String?> = mutableError.asStateFlow()
+    private val errors: HarnessErrorTracker = HarnessErrorTracker(runtimeId) { event -> diagnostics.record(event) }
+    val errorCode: StateFlow<String?> = errors.error
+    /** Latest background-task failure code; dismissible and never blocks Start. */
+    val backgroundWarning: StateFlow<String?> = errors.warning
+    fun dismissBackgroundWarning() = errors.dismissWarning()
     private val mutableStarting = MutableStateFlow(false)
     val startupInProgress: StateFlow<Boolean> = mutableStarting.asStateFlow()
     private val mutableReinstall = MutableStateFlow(HarnessRuntimeReinstallState())
     val reinstallState: StateFlow<HarnessRuntimeReinstallState> = mutableReinstall.asStateFlow()
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
-        mutableError.value = harnessLifecycleErrorCode(error)
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+        // Background coroutines (follow, previews, transfers, imports) degrade to a recorded warning;
+        // only lifecycle operations may set the sticky error on the start screen.
+        errors.background(error)
     })
     private val credentials = HarnessCredentialStore(context)
     val workspaces = HarnessWorkspaceRepository(context, database, credentials)
@@ -76,7 +81,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     val models = HarnessLocalModels(context, database)
     /** Android-owned context/output overrides used by the Harness model editor. */
     val localModelCapabilities = HarnessLocalModelCapabilityStore(context)
-    val diagnostics = HarnessDiagnostics(database, scope, HarnessRuntimeJournal(
+    val diagnostics: HarnessDiagnostics = HarnessDiagnostics(database, scope, HarnessRuntimeJournal(
         com.example.llamadroid.harness.runtime.HarnessRuntimeScope.dataFile(context, "agent_harness/runtime-diagnostics.json")
     ), runtimeId)
     init { HarnessModelFailureLog.get(context, runtimeId).journalSink = diagnostics::modelFailure }
@@ -109,6 +114,12 @@ class HarnessAppRuntime private constructor(private val context: Context) {
         else com.example.llamadroid.service.AgentWorkspaceBackendType.LOCAL_PROOT
     }
     val projectRuns by lazy { HarnessProjectRuns(this) }
+    private val uiSessions = HarnessUiSessionHolder { revision -> buildHarnessUiSession(this, revision) }
+    /**
+     * The screen-independent UI state (controller, open project, chat and tab) of this installation.
+     * A different content revision replaces it; runtime stop does not (offline chats stay readable).
+     */
+    internal fun uiSession(revision: Long): HarnessUiSession = uiSessions.get(revision)
     private val store = RoomHarnessRuntimeStore(database, runtimeId)
     val status: StateFlow<HarnessRuntimeEntity?> = database.harnessDao(runtimeId).observeRuntime()
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -210,16 +221,27 @@ class HarnessAppRuntime private constructor(private val context: Context) {
             val result = HarnessRuntimeReinstaller(context, logger = diagnostics).reinstall { state ->
                 mutableReinstall.value = state
             }
-            if (!result.success) mutableError.value = result.errorCode
+            if (!result.success) result.errorCode?.let { errors.fail(it) }
         } else {
-            workspaces.importLegacyWorkspaces()
+            // A failed legacy import must not poison initialization: every Start awaits it.
+            try { workspaces.importLegacyWorkspaces() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { errors.background(failure) }
             // Finish reconciling the previous process before an explicit Start may claim ownership.
-            if (store.current() != null) runtime.recover()
+            try { if (store.current() != null) runtime.recover() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { errors.background(failure) }
         }
         cleanupInference()
     }
 
-    init { scope.launch { initialization.await(); sessionDeletion.wake() } }
+    init {
+        scope.launch {
+            try { initialization.await(); sessionDeletion.wake() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { errors.background(failure) }
+        }
+    }
 
     suspend fun start() = performLifecycle { startOwned() }
 
@@ -266,7 +288,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
                             context = context,
                             logger = diagnostics,
                         ).reinstall { state -> mutableReinstall.value = state }
-                        mutableError.value = result.errorCode
+                        result.errorCode?.let { errors.fail(it) } ?: errors.clear()
                         result
                     } finally {
                         maintenanceStopping = false
@@ -286,7 +308,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
         HarnessInstallationManager.get(context).requireAvailable(runtimeId)
         mutableStarting.value = true
         try {
-            mutableError.value = null
+            errors.clear()
             diagnostics.record(HarnessRuntimeLogEvent(
                 "app_start_requested", runtimeId, "app",
                 HarnessRuntimeState.STARTING
@@ -306,6 +328,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
                 }
                 val target = requireNotNull(outcome.endpoint)
                 generation = outcome.record.generation
+                HarnessInstallationManager.get(context).noteRuntimeRunning(runtimeId)
                 appPhase = "catalog_updating"
                 diagnostics.record(HarnessRuntimeLogEvent("phase", runtimeId, generation,
                     HarnessRuntimeState.STARTING, phase = appPhase))
@@ -330,11 +353,12 @@ class HarnessAppRuntime private constructor(private val context: Context) {
                 diagnostics.record(HarnessRuntimeLogEvent("phase", runtimeId, generation,
                     HarnessRuntimeState.RUNNING, phase = "client_connected"))
                 publishRunningStatus(context)
+                // A stale code from an earlier background failure must not outlive a healthy start.
+                errors.clear()
+                HarnessInstallationManager.get(context).onHealthyStart(runtimeId)
             } catch (error: Exception) {
                 if (error !is CancellationException) {
-                    mutableError.value = harnessLifecycleErrorCode(error)
-                    diagnostics.record(HarnessRuntimeLogEvent("app_start_failed", runtimeId, generation,
-                        HarnessRuntimeState.FAILED, phase = appPhase, errorCode = mutableError.value))
+                    errors.fail(harnessLifecycleErrorCode(error), "app_start_failed", appPhase, generation)
                 }
                 if (error !is CancellationException && client == null && store.current()?.state == HarnessRuntimeState.RUNNING) {
                     withContext(NonCancellable) {
@@ -359,8 +383,8 @@ class HarnessAppRuntime private constructor(private val context: Context) {
         lifecycle.runStop<HarnessRuntimeOutcome>({ runtime.stop() }) { result ->
             closeAndroidOperations()
             try {
-                if (result.record.state == HarnessRuntimeState.STOPPED) { mutableError.value = null; finishStopped() }
-                if (result.timedOut) mutableError.value = "HARNESS_STOP_TIMEOUT"
+                if (result.record.state == HarnessRuntimeState.STOPPED) { errors.clear(); finishStopped() }
+                if (result.timedOut) errors.fail("HARNESS_STOP_TIMEOUT")
             } finally {
                 cleanupInference()
                 cleanupRemote()
@@ -375,8 +399,8 @@ class HarnessAppRuntime private constructor(private val context: Context) {
         lifecycle.runStop<HarnessRuntimeOutcome>({ runtime.forceStop() }) { result ->
             closeAndroidOperations()
             try {
-                if (result.record.state == HarnessRuntimeState.STOPPED) { mutableError.value = null; finishStopped() }
-                else mutableError.value = result.record.errorCode ?: "HARNESS_CLEANUP_PENDING"
+                if (result.record.state == HarnessRuntimeState.STOPPED) { errors.clear(); finishStopped() }
+                else errors.fail(result.record.errorCode ?: "HARNESS_CLEANUP_PENDING")
             } finally {
                 cleanupInference()
                 cleanupRemote()
@@ -415,14 +439,12 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     /** Navigation can stop observing an operation without cancelling its foreground owner. */
     private suspend fun performLifecycle(action: suspend () -> Unit) {
         scope.async {
+            // Retry/Start/Stop always begin from a clean slate so the outcome is visible and recorded.
+            errors.clear()
             try { action() }
             catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
-                mutableError.value = harnessLifecycleErrorCode(failure)
-                diagnostics.record(HarnessRuntimeLogEvent(
-                    "app_operation_failed", runtimeId, "app",
-                    HarnessRuntimeState.FAILED, errorCode = mutableError.value
-                ))
+                errors.fail(harnessLifecycleErrorCode(failure))
                 throw failure
             }
         }.await()
@@ -490,7 +512,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     }
 
     suspend fun retryCleanup() = lifecycle.runMaintenance {
-        mutableError.value = null
+        errors.clear()
         val running = store.current()?.state in setOf(HarnessRuntimeState.STARTING, HarnessRuntimeState.RUNNING)
         cleanupInference(retainActiveRuntime = running)
         cleanupRemote(includeActive = false)
@@ -499,11 +521,11 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     private suspend fun cleanupInference(retainActiveRuntime: Boolean = false) {
         try {
             if (withTimeoutOrNull(5_000) { models.releaseOwnedResources(retainActiveRuntime); true } != true) {
-                mutableError.value = "INFERENCE_CLEANUP_PENDING"
+                errors.fail("INFERENCE_CLEANUP_PENDING")
             }
         }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { mutableError.value = "INFERENCE_CLEANUP_PENDING" }
+        catch (_: Exception) { errors.fail("INFERENCE_CLEANUP_PENDING") }
     }
 
     /** Also runs after a timed-out hook, once native termination has had its independent path. */
@@ -544,7 +566,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
     private suspend fun cleanupRemote(includeActive: Boolean = true) {
         val pending = withTimeoutOrNull(10_000) { files.retryCleanup(includeActive) }
             ?: files.pendingCleanupSessions(includeActive)
-        if (pending.isNotEmpty()) mutableError.value = "SSH_CLEANUP_PENDING"
+        if (pending.isNotEmpty()) errors.fail("SSH_CLEANUP_PENDING")
     }
 
     private fun monitorOwnership(generation: String) {
@@ -571,9 +593,9 @@ class HarnessAppRuntime private constructor(private val context: Context) {
                         // Reconcile the process owner before presentation writes: an invalid
                         // history row must never keep orphaned descendants running.
                         val recovery = runtime.recover(observation)
-                        mutableError.value = if (recovery?.timedOut == true) {
+                        errors.fail(if (recovery?.timedOut == true) {
                             recovery.record.errorCode ?: "HARNESS_CLEANUP_PENDING"
-                        } else recovery?.record?.errorCode ?: observedCode
+                        } else recovery?.record?.errorCode ?: observedCode)
                         try {
                             terminals.interrupted()
                         } finally {
@@ -637,6 +659,7 @@ class HarnessAppRuntime private constructor(private val context: Context) {
         fun running(): List<HarnessAppRuntime> = instances.values.filter { it.client != null || it.startupInProgress.value }
         internal fun discard(id: String) {
             instances.remove(id)?.let { runtime ->
+                runtime.uiSessions.close()
                 runtime.client?.close()
                 runtime.scope.cancel()
                 AgentForegroundService.releaseHarness(runtime.context, id)

@@ -62,4 +62,18 @@ class ProcessOutputStreamSupportTest {
         assertEquals(listOf("first line", "second line"), logs)
         assertTrue(rawLog.toString(Charsets.UTF_8.name()).contains("progress 1/2\u001B[K\r"))
     }
+
+    @Test
+    fun `quiet partial carriage return segment is flushed once without waiting for next return`() {
+        val segmenter = ProcessOutputSegmenter()
+        val bar = "\r|####   | 3/20 - 2.1s/it".toCharArray()
+        assertTrue(segmenter.feed(bar, bar.size, 1_000L).isEmpty())
+        assertEquals(null, segmenter.flushIfQuiet(1_100L))
+        assertEquals("|####   | 3/20 - 2.1s/it", segmenter.flushIfQuiet(1_500L)?.text)
+        assertEquals(null, segmenter.flushIfQuiet(2_500L))
+        val next = "\r|#####  | 4/20 - 2.0s/it".toCharArray()
+        // The already-flushed segment is not delivered twice when its terminator arrives.
+        assertTrue(segmenter.feed(next, next.size, 3_000L).isEmpty())
+        assertEquals("|#####  | 4/20 - 2.0s/it", segmenter.flushIfQuiet(3_500L)?.text)
+    }
 }

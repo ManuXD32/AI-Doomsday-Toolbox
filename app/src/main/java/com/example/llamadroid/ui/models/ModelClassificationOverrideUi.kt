@@ -143,6 +143,7 @@ internal fun ModelClassificationMismatchDialog(
 internal fun editableModelTypeOptions(): List<ModelType> = listOf(
     ModelType.LLM,
     ModelType.LLM_DRAFT,
+    ModelType.LLM_ENGRAM,
     ModelType.LORA,
     ModelType.EMBEDDING,
     ModelType.VISION_PROJECTOR,
@@ -157,6 +158,7 @@ internal fun modelTypeLabel(type: ModelType): String = when (type) {
     ModelType.LLM,
     ModelType.VISION -> stringResource(R.string.models_type_llm)
     ModelType.LLM_DRAFT -> stringResource(R.string.models_type_mtp)
+    ModelType.LLM_ENGRAM -> stringResource(R.string.models_type_engram)
     ModelType.LORA -> stringResource(R.string.models_type_lora)
     ModelType.EMBEDDING -> stringResource(R.string.models_type_embedding)
     ModelType.VISION_PROJECTOR,

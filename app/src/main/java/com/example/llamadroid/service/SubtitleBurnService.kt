@@ -27,7 +27,7 @@ import java.io.InputStreamReader
  * Foreground service for burning subtitles into videos using ffmpeg.
  * Continues processing even when app is in background.
  */
-class SubtitleBurnService : Service() {
+class SubtitleBurnService : com.example.llamadroid.util.LocalizedService() {
     // Services do not inherit MainActivity's localized context. Resolve messages
     // from the same persisted language setting, including after a language change.
     private fun localizedString(@StringRes id: Int, vararg args: Any): String =

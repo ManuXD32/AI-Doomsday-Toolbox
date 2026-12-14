@@ -11,6 +11,9 @@ import com.example.llamadroid.data.db.ONNX_CAPABILITY_BACKGROUND_REMOVAL
 import com.example.llamadroid.data.db.ONNX_CAPABILITY_TTS
 import com.example.llamadroid.data.db.ONNX_CAPABILITY_IMG2IMG
 import com.example.llamadroid.data.db.ONNX_CAPABILITY_TXT2IMG
+import com.example.llamadroid.onnx.qnn.QnnBundleValidator
+import com.example.llamadroid.onnx.qnn.QnnDeviceArch
+import com.example.llamadroid.onnx.qnn.QnnModelCatalog
 import com.example.llamadroid.tama.data.TamaPicGenDefaults
 import com.example.llamadroid.data.db.buildOnnxCapabilities
 import com.example.llamadroid.data.db.hasOnnxCapability
@@ -36,6 +39,9 @@ import kotlin.math.abs
 const val ONNX_PIPELINE_FAMILY_SDAI_LOCAL_DIFFUSION = "sdai_local_diffusion"
 const val ONNX_PIPELINE_FAMILY_SUPERTONIC_TTS = "supertonic_tts"
 const val ONNX_PIPELINE_FAMILY_BACKGROUND_REMOVAL = "background_removal"
+const val ONNX_PIPELINE_FAMILY_QNN_SD15 = "qnn_sd15"
+const val ONNX_PIPELINE_FAMILY_QNN_SD21 = "qnn_sd21"
+const val ONNX_ASSET_KIND_QNN_SD15_BUNDLE = "qnn_sd15_bundle"
 const val ONNX_ASSET_KIND_SDAI_CATALOG_BUNDLE = "sdai_catalog_bundle"
 const val ONNX_ASSET_KIND_SUPERTONIC_CATALOG_BUNDLE = "supertonic_catalog_bundle"
 const val ONNX_ASSET_KIND_BACKGROUND_REMOVAL_FILE = "background_removal_file"
@@ -145,7 +151,9 @@ data class OnnxImageGenConfig(
     val runtimeOptions: OnnxRuntimeOptions = OnnxRuntimeOptions(),
     val outputPath: String,
     /** True for runs started by Easy mode; advanced screens ignore the state of such runs. */
-    val easyMode: Boolean = false
+    val easyMode: Boolean = false,
+    /** Non-null selects the Snapdragon NPU runner (value is the QnnSampler name); model path is the bundle dir. */
+    val qnnSampler: String? = null
 ) : Parcelable
 
 data class OnnxCatalogEntry(
@@ -163,6 +171,8 @@ data class OnnxCatalogEntry(
     val pipelineFamily: String = ONNX_PIPELINE_FAMILY_SDAI_LOCAL_DIFFUSION,
     val directDownloadUrl: String? = null,
     val gated: Boolean = false,
+    /** Pinned SHA-256 of the downloaded archive, when the catalog knows it (documentation and audits). */
+    val archiveSha256: String? = null,
     /** Localized style line; [summary] stays as the English fallback. */
     @androidx.annotation.StringRes val summaryRes: Int? = null
 ) {
@@ -402,12 +412,25 @@ object OnnxCatalog {
         bgrEntry("inspyrenet_swinb_full", "InSPyReNet SwinB Full", "OS-Software/InSPyReNet-SwinB-Plus-Ultra-ONNX", "onnx/model.onnx", "MIT-licensed InSPyReNet SwinB Plus Ultra ONNX segmentation model.", 395_000_000L)
     )
 
-    val entries: List<OnnxCatalogEntry> = (sdaiEntries + manuEntries + supertonicEntries + backgroundRemovalEntries)
+    /**
+     * Snapdragon NPU (QNN) AI Hub bundles for every chip. They are registered here so the shared ONNX download
+     * path can resolve them by stable id, but they are listed only on the QNN models screen ([entriesFor] hides them).
+     */
+    private val qnnEntries: List<OnnxCatalogEntry> = QnnModelCatalog.all.map(QnnModelCatalog::toOnnxEntry)
+
+    private val qnnFamilies = setOf(ONNX_PIPELINE_FAMILY_QNN_SD15, ONNX_PIPELINE_FAMILY_QNN_SD21)
+
+    /** True on SM8650 only (cached; the AI Hub binaries are SM8650-specific). */
+    val deviceSupportsQnnSd15: Boolean by lazy {
+        runCatching { QnnDeviceArch.runnerSupported() }.getOrDefault(false)
+    }
+
+    val entries: List<OnnxCatalogEntry> = (sdaiEntries + manuEntries + qnnEntries + supertonicEntries + backgroundRemovalEntries)
         .sortedWith(compareBy<OnnxCatalogEntry> { it.provider.id }.thenBy { it.title.lowercase(Locale.US) })
 
     fun entriesFor(provider: OnnxCatalogProvider): List<OnnxCatalogEntry> =
         entries
-            .filter { it.provider == provider }
+            .filter { it.provider == provider && it.pipelineFamily !in qnnFamilies }
             .sortedBy { it.title.lowercase(Locale.US) }
 
     fun findByStableId(stableId: String): OnnxCatalogEntry? =
@@ -452,7 +475,7 @@ fun resolveOnnxCatalogEntry(model: ModelEntity): OnnxCatalogEntry? {
     val provider = parseOnnxCatalogProvider(model.repoId)
     val bundleId = parseOnnxCatalogBundleId(model.repoId)
     if (provider != null && bundleId != null) {
-        return OnnxCatalog.entriesFor(provider).firstOrNull { it.bundleId == bundleId }
+        return OnnxCatalog.entries.firstOrNull { it.provider == provider && it.bundleId == bundleId }
     }
     return OnnxCatalog.findByLegacyOrStableId(model.filename, provider)
 }
@@ -758,6 +781,7 @@ object OnnxImportSupport {
         ensureActive: () -> Unit = {},
         onProgress: (Float) -> Unit = {}
     ): Long {
+        verifyCatalogArchiveSha256(archiveFile)
         val stagingRoot = installDir.parentFile?.let { File(it, ".staging") }
             ?: archiveFile.parentFile?.let { File(it, ".staging") }
             ?: error("Missing staging root for ${installDir.absolutePath}")
@@ -807,7 +831,7 @@ object OnnxImportSupport {
             )
             val imageValidation = OnnxBundleValidator.validateDirectory(installDir)
             val ttsValidation = OnnxTtsBundleValidator.validateDirectory(installDir)
-            require(imageValidation.isValid || ttsValidation.isValid) {
+            require(imageValidation.isValid || ttsValidation.isValid || QnnBundleValidator.validateModels(installDir).isValid) {
                 val missing = if (ttsValidation.missingPaths.size < imageValidation.missingPaths.size) {
                     ttsValidation.missingPaths
                 } else {
@@ -817,7 +841,8 @@ object OnnxImportSupport {
             }
             onPhase("completed")
             onProgress(1f)
-            return progressReporter.extractedBytes
+            // complete() pins copiedBytes to the archive length, so measure the installed tree.
+            return recursiveSize(installDir)
         } catch (e: Exception) {
             deleteRecursively(installDir)
             throw e
@@ -826,23 +851,42 @@ object OnnxImportSupport {
         }
     }
 
+    /**
+     * Download files are named `<stableId>.zip`; when that catalog entry pins `archiveSha256`
+     * the archive is hashed (streaming, no copy) and a mismatch aborts before extraction.
+     */
+    internal fun verifyCatalogArchiveSha256(archiveFile: File) {
+        val expected = OnnxCatalog.findByStableId(archiveFile.nameWithoutExtension)?.archiveSha256 ?: return
+        val actual = QnnBundleValidator.sha256Hex(archiveFile)
+        if (!actual.equals(expected, ignoreCase = true)) {
+            val message = runCatching {
+                com.example.llamadroid.LlamaApplication.instance
+                    .getString(com.example.llamadroid.R.string.onnx_models_archive_checksum_mismatch)
+            }.getOrDefault("Downloaded archive failed its SHA-256 check")
+            throw IllegalStateException(message)
+        }
+    }
+
     private fun locateBundleRoot(stagingDir: File): File? {
         if (OnnxBundleValidator.validateDirectory(stagingDir).isValid ||
-            OnnxTtsBundleValidator.validateDirectory(stagingDir).isValid
+            OnnxTtsBundleValidator.validateDirectory(stagingDir).isValid ||
+            QnnBundleValidator.validateModels(stagingDir).isValid
         ) {
             return stagingDir
         }
         val directChildren = stagingDir.listFiles().orEmpty().filter { it.isDirectory }
         if (directChildren.size == 1 && (
                 OnnxBundleValidator.validateDirectory(directChildren.first()).isValid ||
-                    OnnxTtsBundleValidator.validateDirectory(directChildren.first()).isValid
+                    OnnxTtsBundleValidator.validateDirectory(directChildren.first()).isValid ||
+                    QnnBundleValidator.validateModels(directChildren.first()).isValid
                 )
         ) {
             return directChildren.first()
         }
         return directChildren.firstOrNull {
             OnnxBundleValidator.validateDirectory(it).isValid ||
-                OnnxTtsBundleValidator.validateDirectory(it).isValid
+                OnnxTtsBundleValidator.validateDirectory(it).isValid ||
+                QnnBundleValidator.validateModels(it).isValid
         }
     }
 
